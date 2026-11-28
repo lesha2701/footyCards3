@@ -60,13 +60,16 @@ export interface FocusCollection {
   total: number;
 }
 
-export async function fetchFocusCollections(): Promise<FocusCollection[]> {
-  const { data } = await api.get<FocusCollection[]>("/packs/focus-collections");
+export async function fetchFocusCollections(packId: number): Promise<FocusCollection[]> {
+  const { data } = await api.get<FocusCollection[]>(`/packs/${packId}/focus-collections`);
   return data;
 }
 
-export async function createStarsInvoice(packId: number): Promise<StarsInvoiceCreate> {
-  const { data } = await api.post<StarsInvoiceCreate>(`/packs/${packId}/stars-invoice`);
+export async function createStarsInvoice(packId: number, focusCollectionId: number | null = null): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>(
+    `/packs/${packId}/stars-invoice`, undefined,
+    focusCollectionId != null ? { params: { focus_collection_id: focusCollectionId } } : undefined,
+  );
   return data;
 }
 

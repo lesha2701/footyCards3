@@ -302,15 +302,21 @@ async def _themed_on_sale_ids(db: AsyncSession, now: Optional[datetime] = None) 
     return out
 
 
-async def focus_collections(db: AsyncSession, user_id: Optional[int] = None) -> list[dict]:
-    """The collections a «Скаутский пак» can search: active, with at least one
-    card a regular pack drops, not sold in their own themed pack now. With
-    the player's progress over those cards (owned / total)."""
+def _pack_rarities(pack: Pack) -> list[Rarity]:
+    return [rp.rarity for rp in pack.rarity_probabilities if float(rp.probability) > 0]
+
+
+async def focus_collections(db: AsyncSession, pack: Pack, user_id: Optional[int] = None) -> list[dict]:
+    """The collections this «Скаутский пак» can search: active, with at least
+    one card a regular pack drops at a rarity this pack rolls (a collection of
+    commons is no use to a pack without commons), not sold in their own
+    themed pack now. With the player's progress over those cards."""
     excluded = await _themed_on_sale_ids(db)
+    reachable = and_(_focus_player_filter(), Player.rarity.in_(_pack_rarities(pack)))
     totals = {cid: n for cid, n in (await db.execute(
         select(CardCollection.id, func.count(Player.id))
         .join(Player, Player.collection_id == CardCollection.id)
-        .where(CardCollection.is_active.is_(True), _focus_player_filter())
+        .where(CardCollection.is_active.is_(True), reachable)
         .group_by(CardCollection.id)
     )).all() if cid not in excluded}
     if not totals:
@@ -320,7 +326,7 @@ async def focus_collections(db: AsyncSession, user_id: Optional[int] = None) -> 
         owned = dict((await db.execute(
             select(Player.collection_id, func.count(func.distinct(Player.id)))
             .join(UserCard, UserCard.player_id == Player.id)
-            .where(UserCard.owner_id == user_id, Player.collection_id.in_(list(totals)), _focus_player_filter())
+            .where(UserCard.owner_id == user_id, Player.collection_id.in_(list(totals)), reachable)
             .group_by(Player.collection_id)
         )).all())
     cols = (await db.execute(
@@ -340,7 +346,7 @@ async def resolve_focus(db: AsyncSession, pack: Pack, collection_id: Optional[in
         return None
     if collection_id is None:
         raise ConflictError(FOCUS_REQUIRED, details={"reason": "focus_required"})
-    if collection_id not in {c["id"] for c in await focus_collections(db)}:
+    if collection_id not in {c["id"] for c in await focus_collections(db, pack)}:
         raise ConflictError(FOCUS_UNAVAILABLE, details={"reason": "focus_unavailable"})
     return collection_id
 
@@ -349,7 +355,11 @@ async def _pick_focus_player(db: AsyncSession, rarity: Rarity, collection_id: in
     """A card of the chosen collection at the rolled rarity, or None (the
     slot then stays a regular one — the rarity is never changed)."""
     return (await db.execute(
-        select(Player).where(Player.collection_id == collection_id, Player.rarity == rarity, _focus_player_filter())
+        select(Player).join(CardCollection, Player.collection_id == CardCollection.id)
+        .where(
+            Player.collection_id == collection_id, Player.rarity == rarity, CardCollection.is_active.is_(True),
+            _focus_player_filter(),
+        )
         .order_by(func.random()).limit(1)
     )).scalar_one_or_none()
 
@@ -772,7 +782,8 @@ async def track_pack_opened_tasks(db: AsyncSession, user: User, dup_counts: dict
 
 
 async def grant_bonus_pack_opening(
-    db: AsyncSession, user: User, pack_id: int, idempotency_prefix: str, source: CardSource = CardSource.task
+    db: AsyncSession, user: User, pack_id: int, idempotency_prefix: str, source: CardSource = CardSource.task,
+    focus_collection_id: Optional[int] = None,
 ) -> Optional[PackOpenResult]:
     """Server-initiated pack grant with no payment or purchase-limit checks —
     shared by task rewards, collection-completion rewards, league-tier
@@ -795,7 +806,7 @@ async def grant_bonus_pack_opening(
 
     dup_counts = await _duplicate_counts_snapshot(db, user.id)
     opened_items, opened_coach_items, opened_stadium_items, opened_token_items, opened_muse_items = await roll_and_create_cards(
-        db, user, pack, opening, dup_counts, source,
+        db, user, pack, opening, dup_counts, source, focus_collection_id=focus_collection_id,
     )
     referral_bonus_coins = None
 

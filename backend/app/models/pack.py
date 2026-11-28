@@ -240,4 +240,9 @@ class StarsInvoice(TimestampMixin, Base):
     # "club_pass_renewal", "season_premium:<season_id>", "starter_offer",
     # "cosmetic:<cosmetic_id>".
     shop_product: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # «Скаутский пак ⭐» (with pack_id): the collection picked at the invoice,
+    # used at delivery (pack_service.resolve_focus checked it then).
+    focus_collection_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("card_collections.id", ondelete="SET NULL"), nullable=True
+    )
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

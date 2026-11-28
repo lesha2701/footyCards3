@@ -5,27 +5,19 @@ import { fetchFocusCollections, type FocusCollection } from "@/api/packs";
 import ErrorScreen from "@/components/common/ErrorScreen";
 import LoadingScreen from "@/components/common/LoadingScreen";
 import { staticUrl } from "@/lib/api";
+import { lastScoutPick, rememberScoutPick } from "@/lib/scoutPick";
 import { haptic } from "@/lib/telegram";
 import type { Pack } from "@/types";
-
-const LAST_KEY = "scout.lastCollection";
-
-function lastPick(): number | null {
-  try {
-    const v = Number(localStorage.getItem(LAST_KEY));
-    return Number.isFinite(v) && v > 0 ? v : null;
-  } catch {
-    return null;
-  }
-}
 
 /** «Скаутский пак»: before the opening the player picks the collection the
  * scout searches. Unfinished collections first, the last pick preselected. */
 export default function ScoutPicker({
   pack, onPick, onCancel,
 }: { pack: Pack; onPick: (collectionId: number) => void; onCancel: () => void }) {
-  const { data, isLoading, isError } = useQuery({ queryKey: ["packs", "focus-collections"], queryFn: fetchFocusCollections });
-  const [picked, setPicked] = useState<number | null>(lastPick);
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["packs", "focus-collections", pack.id], queryFn: () => fetchFocusCollections(pack.id),
+  });
+  const [picked, setPicked] = useState<number | null>(lastScoutPick);
 
   if (isLoading) return <LoadingScreen />;
   if (isError || !data) return <ErrorScreen message="Не удалось загрузить коллекции" onRetry={onCancel} />;
@@ -37,11 +29,7 @@ export default function ScoutPicker({
   const confirm = () => {
     if (!selected) return;
     haptic("medium");
-    try {
-      localStorage.setItem(LAST_KEY, String(selected.id));
-    } catch {
-      /* storage unavailable */
-    }
+    rememberScoutPick(selected.id);
     onPick(selected.id);
   };
 
@@ -55,8 +43,8 @@ export default function ScoutPicker({
         <span className="w-16" />
       </div>
       <p className="px-4 pb-3 text-center text-sm text-ink-mist">
-        Куда отправить скаута? Каждая карта с шансом <b className="text-accent-lime">{pct}%</b> придёт из выбранной
-        коллекции. Редкость — как в обычном паке.
+        Куда отправить скаута? {pack.card_count > 1 ? "Каждая карта" : "Карта"} с шансом{" "}
+        <b className="text-accent-lime">{pct}%</b> придёт из выбранной коллекции. Редкость — по шансам пака.
       </p>
 
       <div className="flex-1 overflow-y-auto px-4 pb-4">

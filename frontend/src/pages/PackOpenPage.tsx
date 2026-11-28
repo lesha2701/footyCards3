@@ -30,6 +30,7 @@ import { UserBadge } from "@/components/common/UserBadge";
 import { IconCoin, IconHandshake, IconTag } from "@/components/icons";
 import { fetchPacks, openPack, openPackBulk } from "@/api/packs";
 import ScoutPicker from "@/components/shop/ScoutPicker";
+import { lastScoutPick } from "@/lib/scoutPick";
 import { useStarsPackPurchase } from "@/hooks/useStarsPackPurchase";
 import { ApiRequestError, staticUrl } from "@/lib/api";
 import { RARITY_GRADIENTS, RARITY_GLOW, RARITY_LABELS } from "@/lib/rarity";
@@ -321,7 +322,7 @@ function SinglePackOpenView() {
 
   const handleOpenAnother = () => {
     haptic("light");
-    if (isStarsPack) buyStarsPackAgain();
+    if (isStarsPack) void buyStarsPackAgain(focus ?? lastScoutPick());
     else reopenCoinPack();
   };
 

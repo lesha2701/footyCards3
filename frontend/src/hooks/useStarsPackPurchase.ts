@@ -21,11 +21,12 @@ export function useStarsPackPurchase(packId: number, onPurchased: (result: PackO
   const [phase, setPhase] = useState<StarsPurchasePhase>("idle");
   const [error, setError] = useState<string | null>(null);
 
-  const buy = async () => {
+  /** `focus` — the collection of a «Скаутский пак ⭐» (ignored by other packs). */
+  const buy = async (focus: number | null = null) => {
     setError(null);
     try {
       setPhase("invoicing");
-      const invoice = await createStarsInvoice(packId);
+      const invoice = await createStarsInvoice(packId, focus);
 
       setPhase("waiting");
       const paymentStatus = await openTelegramInvoice(invoice.invoice_link, invoice.payload_token);

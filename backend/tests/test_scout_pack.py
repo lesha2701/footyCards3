@@ -66,15 +66,18 @@ async def test_every_slot_from_the_chosen_collection_at_the_rolled_rarity(client
 async def test_no_card_of_that_rarity_keeps_the_rarity(client, db_session, bot_token):
     for _ in range(2):
         await create_player(db_session, rarity=Rarity.rare)
-    focus = await _collection(db_session, "Скауты B", [Rarity.common])
-    pack = await create_pack(db_session, "scout-b", 100, 3, {Rarity.rare: 1.0}, focus_chance=1.0)
+        await create_player(db_session, rarity=Rarity.epic)
+    # The collection has rares only: an epic slot stays a regular epic.
+    focus = await _collection(db_session, "Скауты B", [Rarity.rare])
+    pack = await create_pack(db_session, "scout-b", 100, 3, {Rarity.rare: 0.5, Rarity.epic: 0.5}, focus_chance=1.0)
     user, headers = await _login(db_session, client, bot_token, 874002)
 
     opened = await client.post(f"/api/v1/packs/{pack.id}/open-bulk", headers=headers,
-                               json={"quantity": 2, "focus_collection_id": focus.id})
+                               json={"quantity": 4, "focus_collection_id": focus.id})
     assert opened.status_code == 200, opened.text
     rows = await _collection_of_cards(db_session, user.id)
-    assert len(rows) == 6 and all(rarity == Rarity.rare and cid != focus.id for cid, rarity in rows)
+    assert len(rows) == 12
+    assert all((cid == focus.id) == (rarity == Rarity.rare) for cid, rarity in rows)
 
 
 async def test_collection_required_and_checked_before_payment(client, db_session, bot_token):
@@ -90,7 +93,7 @@ async def test_collection_required_and_checked_before_payment(client, db_session
     pack = await create_pack(db_session, "scout-c", 100, 1, {Rarity.common: 1.0}, focus_chance=0.4)
     user, headers = await _login(db_session, client, bot_token, 874003)
 
-    listed = (await client.get("/api/v1/packs/focus-collections", headers=headers)).json()
+    listed = (await client.get(f"/api/v1/packs/{pack.id}/focus-collections", headers=headers)).json()
     ids = {c["id"] for c in listed}
     assert focus.id in ids and hidden.id not in ids and themed.id not in ids
     assert next(c for c in listed if c["id"] == focus.id)["total"] == 1
@@ -107,7 +110,7 @@ async def test_collection_required_and_checked_before_payment(client, db_session
     assert ok.status_code == 200, ok.text
     shop = (await client.get("/api/v1/packs", headers=headers)).json()
     assert next(p for p in shop if p["id"] == pack.id)["focus_chance"] == pytest.approx(0.4)
-    progress = next(c for c in (await client.get("/api/v1/packs/focus-collections", headers=headers)).json()
+    progress = next(c for c in (await client.get(f"/api/v1/packs/{pack.id}/focus-collections", headers=headers)).json()
                     if c["id"] == focus.id)
     assert progress["owned"] in (0, 1)
 
@@ -119,3 +122,44 @@ async def test_a_regular_pack_ignores_the_field(client, db_session, bot_token):
     user, headers = await _login(db_session, client, bot_token, 874004)
     opened = await client.post(f"/api/v1/packs/{pack.id}/open", headers=headers, json={"focus_collection_id": focus.id})
     assert opened.status_code == 200, opened.text
+
+
+async def _fake_link(payload_token, title, description, stars_amount, subscription_period=None):
+    return f"https://t.me/invoice/{payload_token}"
+
+
+async def test_stars_scout_pack_keeps_the_collection_on_the_invoice(client, db_session, bot_token, monkeypatch):
+    from app.config import get_settings
+    from app.services import stars_payment_service
+
+    monkeypatch.setattr(stars_payment_service, "_request_telegram_invoice_link", _fake_link)
+    await create_player(db_session, rarity=Rarity.epic)
+    focus = await _collection(db_session, "Скауты E", [Rarity.epic])
+    pack = await create_pack(db_session, "scout-e", 0, 1, {Rarity.epic: 1.0}, stars_price=25, focus_chance=1.0)
+    user, headers = await _login(db_session, client, bot_token, 874005)
+
+    missing = await client.post(f"/api/v1/packs/{pack.id}/stars-invoice", headers=headers)
+    assert missing.status_code == 409 and missing.json()["error"]["details"]["reason"] == "focus_required"
+    invoice = await client.post(f"/api/v1/packs/{pack.id}/stars-invoice?focus_collection_id={focus.id}", headers=headers)
+    assert invoice.status_code == 200, invoice.text
+    delivered = await client.post(
+        "/api/v1/internal/stars-payments/deliver",
+        json={"payload_token": invoice.json()["payload_token"], "telegram_user_id": 874005,
+              "telegram_payment_charge_id": "scout-charge-1", "total_amount": 25},
+        headers={"X-Internal-Secret": get_settings().internal_api_secret},
+    )
+    assert delivered.status_code == 200, delivered.text
+    rows = await _collection_of_cards(db_session, user.id)
+    assert rows == [(focus.id, Rarity.epic)]
+
+
+async def test_only_collections_with_the_pack_rarities(client, db_session, bot_token):
+    commons = await _collection(db_session, "Только обычные", [Rarity.common, Rarity.common])
+    mixed = await _collection(db_session, "Смешанная", [Rarity.common, Rarity.epic])
+    pack = await create_pack(db_session, "scout-f", 3000, 1, {Rarity.rare: 0.5, Rarity.epic: 0.5}, focus_chance=0.3)
+    user, headers = await _login(db_session, client, bot_token, 874006)
+    listed = (await client.get(f"/api/v1/packs/{pack.id}/focus-collections", headers=headers)).json()
+    assert [c["id"] for c in listed if c["id"] in (commons.id, mixed.id)] == [mixed.id]
+    assert next(c for c in listed if c["id"] == mixed.id)["total"] == 1
+    refused = await client.post(f"/api/v1/packs/{pack.id}/open", headers=headers, json={"focus_collection_id": commons.id})
+    assert refused.status_code == 409 and refused.json()["error"]["details"]["reason"] == "focus_unavailable"

@@ -1,5 +1,6 @@
 import logging
 import secrets
+from typing import Optional
 from datetime import datetime, timezone
 
 import httpx
@@ -195,7 +196,9 @@ async def _request_telegram_invoice_link(
     return data["result"]
 
 
-async def create_invoice(db: AsyncSession, user: User, pack_id: int) -> StarsInvoiceCreateOut:
+async def create_invoice(
+    db: AsyncSession, user: User, pack_id: int, focus_collection_id: Optional[int] = None,
+) -> StarsInvoiceCreateOut:
     pack = await db.get(Pack, pack_id)
     if not pack:
         raise NotFoundError("Pack not found")
@@ -216,10 +219,15 @@ async def create_invoice(db: AsyncSession, user: User, pack_id: int) -> StarsInv
     from app.services.pack_service import assert_daily_limit
 
     await assert_daily_limit(db, pack, user.id)  # «Легенда дня»: one a day
+    from app.services.pack_service import resolve_focus
+
+    # «Скаутский пак ⭐»: the collection is checked now and frozen on the invoice.
+    focus = await resolve_focus(db, pack, focus_collection_id)
 
     payload_token = secrets.token_urlsafe(16)
     invoice = StarsInvoice(
         user_id=user.id, pack_id=pack.id, payload_token=payload_token, stars_amount=pack.stars_price,
+        focus_collection_id=focus,
     )
     db.add(invoice)
     await db.flush()
@@ -476,6 +484,7 @@ async def deliver_payment(
         # StarsInvoice.telegram_payment_charge_id's unique constraint.
         granted = await grant_bonus_pack_opening(
             db, user, pack.id, idempotency_prefix=f"stars-{payload_token}", source=CardSource.stars_purchase,
+            focus_collection_id=invoice.focus_collection_id,
         )
         if granted is None:
             raise NotFoundError("Pack not found")
