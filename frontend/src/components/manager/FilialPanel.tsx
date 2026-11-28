@@ -35,7 +35,7 @@ const starsOf = (n: number) => "★".repeat(n) + "☆".repeat(Math.max(0, 5 - n)
 const seasons = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "сезон" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "сезона" : "сезонов"}`;
 const STATUS: Record<string, string> = { retired: "завершил карьеру", released: "отпущен", sold: "продан рынку", club: "в клубе" };
 
-type Ask = { title: string; text: string; label: string; run: () => void };
+export type Ask = { title: string; text: string; label: string; run: () => void };
 
 /** «🌍 Филиал академии» of «Кабинет президента»: a youth branch in a region
  * of the world. A release of candidates every few seasons while a contract
@@ -105,7 +105,7 @@ function OpenFilial({ view, busy, confirm, open }: {
         стареют и уходят на пенсию: 1 сезон = 1 год. Регион выбирается один раз.
       </p>
       {!region ? (
-        <WorldMap view={view} onPick={(code) => { setRegion(code); setCountry(""); }} />
+        <WorldMap regions={view.regions} onPick={(code) => { setRegion(code); setCountry(""); }} />
       ) : (
         <div className="relative overflow-hidden rounded-xl bg-gradient-to-br from-teal-900/70 to-bg-raised" data-testid="filial-region">
           {art ? <img src={art} alt="" className="aspect-video w-full object-cover" /> : <div className="aspect-video w-full" />}
@@ -146,21 +146,25 @@ const PINS: Record<string, { x: number; y: number }> = {
 // The map has little room: the long region names get a short label there.
 const PIN_LABEL: Record<string, string> = { north_america: "Сев. и Центр. Америка", south_america: "Юж. Америка" };
 
-/** The world map with a pin per region: a tap opens the region. */
-function WorldMap({ view, onPick }: { view: ManagerFilialView; onPick: (code: string) => void }) {
+/** The world map with a pin per region: a tap opens the region (the filial's and the scout's brief). */
+export function WorldMap({ regions, onPick, mark }: {
+  regions: { code: string; name: string; emoji: string }[]; onPick: (code: string) => void;
+  /** A region to light up (the scout's home ground). */
+  mark?: string | null;
+}) {
   const map = REGION_ART.world_map;
   return (
     <div className="relative aspect-[1568/1003] w-full overflow-hidden rounded-xl bg-gradient-to-br from-sky-900 via-teal-900 to-indigo-950 ring-1 ring-white/10"
       data-testid="filial-map">
       {map && <img src={map} alt="" className="absolute inset-0 h-full w-full object-cover" />}
       {!map && <p className="absolute inset-x-0 bottom-1 text-center text-[10px] text-white/40">выбери регион на карте</p>}
-      {view.regions.map((x) => {
+      {regions.map((x) => {
         const pin = PINS[x.code] ?? { x: 50, y: 50 };
         return (
           <button key={x.code} onClick={() => onPick(x.code)} aria-label={x.name}
             style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
             className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5 transition active:scale-95">
-            <span className="grid h-12 w-12 place-items-center rounded-full bg-amber-300/10 shadow-[0_0_20px_rgba(251,191,36,0.6)]">
+            <span className={`grid h-12 w-12 place-items-center rounded-full bg-amber-300/10 shadow-[0_0_20px_rgba(251,191,36,0.6)] ${mark === x.code ? "ring-2 ring-emerald-300" : ""}`}>
               <MIcon code={`filial_pin_${x.code}`} emoji={x.emoji} className="h-12 w-12" emojiClass="text-2xl" />
             </span>
             <span className="max-w-[5.5rem] rounded-md bg-black/65 px-1.5 py-0.5 text-center text-[9px] font-bold leading-tight text-white">{PIN_LABEL[x.code] ?? x.name}</span>
@@ -250,20 +254,25 @@ function Alumni({ view, busy, confirm, run }: Part) {
   return (
     <div className="flex flex-col gap-2" data-testid="filial-alumni">
       <p className="px-1 text-micro font-bold uppercase tracking-wide text-ink-mist">🧑‍🎓 Выпускники в клубе</p>
-      {view.alumni.map((a) => <AlumnusRow key={a.id} a={a} view={view} busy={busy} confirm={confirm} run={run} />)}
+      {view.alumni.map((a) => (
+        <AlumnusRow key={a.id} a={a} windowOpen={view.window_open} sold={view.filial!.sold_this_season} busy={busy} confirm={confirm} run={run} />
+      ))}
     </div>
   );
 }
 
-function AlumnusRow({ a, view, busy, confirm, run }: Part & { a: ManagerAlumnus }) {
+/** A footballer of the club's own making — a filial alumnus or a scout find: his career and the deals. */
+export function AlumnusRow({ a, windowOpen, sold, busy, confirm, run }: {
+  a: ManagerAlumnus; windowOpen: boolean; sold: boolean; busy: boolean;
+  confirm: (a: Ask) => void; run: (f: () => Promise<ManagerFilialView>) => void;
+}) {
   const [price, setPrice] = useState(a.price ?? a.price_min);
   const [sell, setSell] = useState(false);
-  const f = view.filial!;
   const phase = a.phase === "рост" ? "text-emerald-300" : a.phase === "пик" ? "text-amber-300" : "text-rose-300";
   return (
     <div className="flex flex-col gap-1.5 rounded-2xl bg-bg-surface p-3">
       <div className="flex items-center gap-2">
-        <MIcon code="filial_graduate" emoji={a.flag} className="h-8 w-8" emojiClass="text-xl" />
+        <MIcon code={a.source === "scout" ? "scout_find" : "filial_graduate"} emoji={a.flag} className="h-8 w-8" emojiClass="text-xl" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-caption font-bold text-ink-chalk">{a.flag} {a.name} · {a.position}</p>
           <p className="text-micro text-ink-mist">
@@ -271,13 +280,20 @@ function AlumnusRow({ a, view, busy, confirm, run }: Part & { a: ManagerAlumnus 
             {a.goals > 0 && ` · ⚽ ${a.goals}`}
           </p>
           <p className="text-micro text-ink-mist">потенциал <span className="text-amber-300">{starsOf(a.stars)}</span> · до пенсии {seasons(a.retire_in)}</p>
+          {a.source === "scout" && (
+            <p className="mt-0.5 flex flex-wrap gap-1 text-[10px]">
+              {a.trait && <span className="rounded-md bg-violet-400/15 px-1.5 py-0.5 text-violet-200" title={a.trait.about}>{a.trait.emoji} {a.trait.name}</span>}
+              {a.tempo ? <span className="rounded-md bg-sky-400/15 px-1.5 py-0.5 text-sky-200">{a.tempo.emoji} темп: {a.tempo.name}</span>
+                : <span className="rounded-md bg-bg-raised px-1.5 py-0.5 text-ink-mist">❔ темп роста — через {seasons(a.tempo_in ?? 0)}</span>}
+            </p>
+          )}
         </div>
         <button onClick={() => setSell((s) => !s)} className="rounded-lg bg-bg-raised px-2 py-1 text-micro text-ink-chalk">⋯</button>
       </div>
       {a.price != null && <p className="text-micro text-teal-200">🛒 На рынке за {eur(a.price)}</p>}
       {sell && (
         <div className="flex flex-col gap-1.5 rounded-xl bg-bg-raised p-2">
-          {!view.window_open && <p className="text-micro text-amber-200">🔒 Окно закрыто — сделки в межсезонье.</p>}
+          {!windowOpen && <p className="text-micro text-amber-200">🔒 Окно закрыто — сделки в межсезонье.</p>}
           <div className="flex items-center gap-1.5">
             <input type="range" min={a.price_min} max={a.price_max} step={Math.max(1, Math.round((a.price_max - a.price_min) / 40))}
               value={price} onChange={(e) => setPrice(Number(e.target.value))} className="flex-1" aria-label="Цена" />
@@ -289,13 +305,13 @@ function AlumnusRow({ a, view, busy, confirm, run }: Part & { a: ManagerAlumnus 
               className="rounded-lg bg-teal-300 px-2 py-1 text-micro font-bold text-bg-base disabled:opacity-50">Выставить</button>
             {a.price != null && <button disabled={busy} onClick={() => run(() => priceManagerAlumnus(a.id, null))}
               className="rounded-lg bg-bg-surface px-2 py-1 text-micro text-ink-chalk">Снять</button>}
-            {a.sell_back != null && <button disabled={busy || f.sold_this_season || !view.window_open}
+            {a.sell_back != null && <button disabled={busy || sold || !windowOpen}
               onClick={() => confirm({ title: `Продать ${a.name} рынку?`, label: "Продать",
-                text: `Рынок заплатит ${eur(a.sell_back!)}. Рынку — один выпускник за сезон.`, run: () => run(() => sellManagerAlumnus(a.id)) })}
+                text: `Рынок заплатит ${eur(a.sell_back!)}. Рынку — один свой игрок за сезон.`, run: () => run(() => sellManagerAlumnus(a.id)) })}
               className="rounded-lg bg-amber-400 px-2 py-1 text-micro font-bold text-bg-base disabled:opacity-50">
-              {f.sold_this_season ? "рынку — уже в этом сезоне" : `Рынку за ${eur(a.sell_back)}`}
+              {sold ? "рынку — уже в этом сезоне" : `Рынку за ${eur(a.sell_back)}`}
             </button>}
-            <button disabled={busy || !view.window_open} onClick={() => confirm({ title: `Отпустить ${a.name}?`, label: "Отпустить",
+            <button disabled={busy || !windowOpen} onClick={() => confirm({ title: `Отпустить ${a.name}?`, label: "Отпустить",
               text: "Он уйдёт бесплатно, контракт освободится.", run: () => run(() => releaseManagerAlumnus(a.id)) })}
               className="rounded-lg bg-bg-surface px-2 py-1 text-micro text-rose-300">Отпустить</button>
           </div>

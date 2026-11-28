@@ -150,14 +150,29 @@ def age_at(al: ManagerAlumnus, key: str) -> int:
     return al.start_age + max(0, seasons_between(al.joined_key, key))
 
 
+TEMPO_POWER = {"early": 0.6, "normal": 1.0, "late": 1.7}
+
+
+def grow_gap(al: ManagerAlumnus, config) -> int:
+    """How far under the peak he starts: the filial's gap, a scout's find by
+    his profile (a ready one — 21+ at the signing — is almost there)."""
+    c = _cfg(config)
+    if getattr(al, "source", None) == "scout":
+        return int(c["scout_ready_gap"] if al.start_age >= 21 else c["scout_grow_gap"])
+    return int(c["filial_grow_gap"])
+
+
 def rating_at(al: ManagerAlumnus, key: str, config) -> int:
     """The career curve: grow_gap under the peak at the start, linear to the
     peak at `peak_age`, the peak until `decline_age`, then −decline a season."""
     age = age_at(al, key)
-    start = al.peak - int(_cfg(config)["filial_grow_gap"])
+    start = al.peak - grow_gap(al, config)
     if age < al.peak_age:
         span = max(1, al.peak_age - al.start_age)
-        return round(start + (al.peak - start) * (age - al.start_age) / span)
+        share = (age - al.start_age) / span
+        # A scout's find grows by his tempo: early fast at first, late slow then fast.
+        share = share ** TEMPO_POWER.get(al.tempo or "", 1.0)
+        return round(start + (al.peak - start) * share)
     if age <= al.decline_age:
         return al.peak
     return max(40, round(al.peak - float(_cfg(config)["filial_decline"]) * (age - al.decline_age)))
@@ -265,7 +280,7 @@ async def on_promotion(db: AsyncSession, club, key: str, config) -> list[tuple[s
         if age_at(al, key) >= al.peak_age:
             continue
         if al.filial_id not in filials:
-            filials[al.filial_id] = await db.get(ManagerFilial, al.filial_id)
+            filials[al.filial_id] = await db.get(ManagerFilial, al.filial_id) if al.filial_id else None
         cap = ms._division_rating(club.division, config) + al.potential + _level(filials[al.filial_id], "fields")
         add = min(step, cap - al.peak)
         if add > 0:
@@ -301,6 +316,17 @@ def _flag(country: str) -> str:
     return "🌍"
 
 
+def scout_extras(al: ManagerAlumnus, age: int) -> dict:
+    from app.services import manager_scout as scout
+
+    trait = scout.TRAITS.get(al.trait or "")
+    shown = age - al.start_age >= scout.TEMPO_SHOWS
+    tempo = scout.TEMPOS.get(al.tempo or "") if shown else None
+    return {"trait": {"code": al.trait, **trait} if trait else None,
+            "tempo": {"code": al.tempo, "name": tempo[0], "emoji": tempo[1]} if tempo else None,
+            "tempo_in": 0 if shown else scout.TEMPO_SHOWS - (age - al.start_age)}
+
+
 def _al_out(al: ManagerAlumnus, key: str, config, mine: bool = True) -> dict:
     from app.services import manager_service as ms
 
@@ -313,7 +339,9 @@ def _al_out(al: ManagerAlumnus, key: str, config, mine: bool = True) -> dict:
         "age": age, "rating": rating, "value": value, "stars": stars(al.potential, config), "status": al.status,
         "peak_age": al.peak_age, "retire_in": max(0, al.retire_age - age),
         "phase": "рост" if age < al.peak_age else "пик" if age <= al.decline_age else "спад",
-        "price": al.price, "goals": al.goals,
+        "price": al.price, "goals": al.goals, "source": al.source or "filial",
+        # A scout's find: his trait at once, his growth tempo once it shows.
+        **(scout_extras(al, age) if al.source == "scout" else {}),
         "sell_back": ms._nice(value * config.manager_sell_back_pct / 100) if mine else None,
         "price_min": ms._nice(value * int(c["filial_min_price_pct"]) / 100),
         "price_max": ms._nice(value * int(c["filial_max_price_pct"]) / 100),

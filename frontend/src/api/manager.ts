@@ -1458,6 +1458,12 @@ export interface ManagerAlumnus {
   id: number; name: string; country: string; flag: string; position: string; age: number; rating: number; value: number;
   stars: number; status: string; peak_age: number; retire_in: number; phase: string; price: number | null; goals: number;
   sell_back: number | null; price_min: number; price_max: number;
+  /** «filial» or «scout» (a find of the club's scout). */
+  source?: string;
+  /** A scout find's character trait and growth tempo (the tempo shows after a few seasons). */
+  trait?: ManagerScoutTrait | null;
+  tempo?: { code: string; name: string; emoji: string } | null;
+  tempo_in?: number;
 }
 
 export interface ManagerFilialBuilding {
@@ -1548,5 +1554,79 @@ export async function setManagerFilialName(name: string): Promise<ManagerFilialV
 /** Wears a bought header skin (null = the region's own picture). */
 export async function setManagerFilialSkin(code: string | null): Promise<ManagerFilialView> {
   const { data } = await api.post<ManagerFilialView>("/manager/filial/skin", { code });
+  return data;
+}
+
+// --- «Скаутская миссия» --------------------------------------------------------------------------
+
+export interface ManagerScoutTrait { code: string; name: string; emoji: string; about: string }
+
+export interface ManagerScoutDossier {
+  name: string; country: string; flag: string; position: string; age: number;
+  /** Exact only after «Проверка досье»; otherwise the range lo..hi. */
+  rating: number | null; lo: number; hi: number; trait: ManagerScoutTrait; stars: number;
+}
+
+export interface ManagerScoutReal {
+  status: "offered" | "kept" | "declined"; coins: number; player_id: number; name: string; position: string;
+  rating: number; country: string; photo: string | null; rarity: string;
+}
+
+export interface ManagerScoutTrip {
+  id: number; region: string; region_name: string; country: string; flag: string; line: string; line_name: string;
+  profile: string; length: string; status: "travel" | "report" | "done"; cost: number; started_at: string; ends_at: string;
+  diary: string[]; checked: boolean; signed: number | null; dossiers: ManagerScoutDossier[]; real: ManagerScoutReal | null;
+}
+
+export type ManagerScoutLength = "short" | "long";
+
+export interface ManagerScoutView {
+  enabled: boolean;
+  /** quality 0..4 by the rarity of the resident on the «scout» seat; range = ± of the rating in a dossier. */
+  scout: { name: string | null; quality: number; range: number };
+  /** The region of the club's filial: the scout knows the ground there. */
+  home_region: string | null;
+  free: boolean;
+  costs: Record<ManagerScoutLength, number>; hours: Record<ManagerScoutLength, number>;
+  dossiers: Record<ManagerScoutLength, number>; real_pct: Record<ManagerScoutLength, number>;
+  budget: number; balance: number; division_rating: number; slots: number; slots_used: number;
+  profiles: { code: "young" | "ready"; name: string; emoji: string; about: string }[];
+  lengths: { code: ManagerScoutLength; name: string; emoji: string }[];
+  lines: { code: "GK" | "DEF" | "MID" | "FWD"; name: string }[];
+  regions: ManagerFilialView["regions"];
+  trip: ManagerScoutTrip | null;
+  credits: Record<string, number>;
+  stars: Record<"rush" | "check", ManagerFilialStarItem>;
+  traits: ManagerScoutTrait[];
+  alumni: ManagerAlumnus[];
+  sold_this_season: boolean;
+  window_open: boolean;
+  /** «Зал находок»: the scout's best finds ever. */
+  finds: { id: number; name: string; flag: string; position: string; peak: number; status: string; mine: boolean; trait: string | null; age: number }[];
+}
+
+export interface ManagerScoutBrief {
+  region: string; country: string; line: "GK" | "DEF" | "MID" | "FWD"; profile: "young" | "ready"; length: ManagerScoutLength;
+}
+
+export async function fetchManagerScouting(): Promise<ManagerScoutView> {
+  const { data } = await api.get<ManagerScoutView>("/manager/scouting");
+  return data;
+}
+
+export async function sendManagerScout(brief: ManagerScoutBrief): Promise<ManagerScoutView> {
+  const { data } = await api.post<ManagerScoutView>("/manager/scouting/trip", brief);
+  return data;
+}
+
+/** index = the dossier to sign; null = let them all go (closes the report). */
+export async function signManagerScout(index: number | null): Promise<ManagerScoutView> {
+  const { data } = await api.post<ManagerScoutView>("/manager/scouting/sign", { index });
+  return data;
+}
+
+/** The real «Академия» card on trial: keep it for coins or decline. */
+export async function realManagerScout(keep: boolean): Promise<ManagerScoutView> {
+  const { data } = await api.post<ManagerScoutView>("/manager/scouting/real", { keep });
   return data;
 }

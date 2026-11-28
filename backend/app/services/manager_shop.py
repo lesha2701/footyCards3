@@ -366,6 +366,10 @@ async def stars_order(db: AsyncSession, user_id: int, code: str, config) -> tupl
         from app.services import manager_filial
 
         return await manager_filial.stars_order(db, club, code, config)
+    if code.startswith("scout:"):  # «Скаутская миссия»
+        from app.services import manager_scout
+
+        return await manager_scout.stars_order(db, club, code, config)
     if manager_perks.is_pass(code):
         return manager_perks.pass_order(club, code, config)
     if code == "pro":
@@ -401,6 +405,10 @@ async def validate_stars(db: AsyncSession, invoice, config) -> tuple[bool, str]:
         from app.services import manager_filial
 
         return await manager_filial.validate_stars(db, club, code, invoice.stars_amount, config)
+    if code.startswith("scout:"):
+        from app.services import manager_scout
+
+        return await manager_scout.validate_stars(db, club, code, invoice.stars_amount, config)
     if manager_perks.is_pass(code):
         stars, _days = manager_perks._price(code, config)
         return (stars > 0 and stars == invoice.stars_amount, "Цена изменилась — открой покупку заново")
@@ -435,6 +443,10 @@ async def deliver_stars(db: AsyncSession, user: User, invoice, config) -> dict:
         from app.services import manager_filial
 
         return await manager_filial.deliver_stars(db, club, code, config)
+    if code.startswith("scout:"):
+        from app.services import manager_scout
+
+        return await manager_scout.deliver_stars(db, club, code, config)
     if manager_perks.is_pass(code):
         return manager_perks.deliver_pass(club, code, config)
     if code == "pro":

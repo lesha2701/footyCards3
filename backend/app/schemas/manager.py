@@ -188,3 +188,16 @@ class ManagerFilialNameIn(BaseModel):
 
 class ManagerFilialSkinIn(BaseModel):
     code: Optional[str] = Field(default=None, max_length=16)
+
+
+class ManagerScoutTripIn(BaseModel):
+    """«Скаутская миссия»: the president's brief."""
+    region: str = Field(min_length=2, max_length=24)
+    country: str = Field(min_length=2, max_length=32)
+    line: Literal["GK", "DEF", "MID", "FWD"]
+    profile: Literal["young", "ready"]
+    length: Literal["short", "long"]
+
+
+class ManagerScoutRealIn(BaseModel):
+    keep: bool

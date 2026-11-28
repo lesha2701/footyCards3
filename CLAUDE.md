@@ -192,7 +192,15 @@ Main features:
   credits in `manager_filials.extras`): «Срочный выпуск», «Переброс»,
   «Скаутский отчёт», the academy name and header skins — never strength;
   «Зал выпускников». A second filial is a future
-  idea, not built. Numbers: GameConfig.manager_finance
+  idea, not built. «🔭 Скаутская миссия» (`manager_scout.py`, table
+  `manager_scout_trips`, `/manager/scouting`): the chief scout travels by a
+  brief (region / country / line / young or ready / length; the first trip of
+  a season free, the next from the budget), a seeded report of dossiers with
+  the rating as a range (narrower with the staff scout's rarity), a trait and
+  a hidden growth tempo; one find signs into `scout_slots` as a
+  `manager_alumni` row with source "scout" (no filial), so the alumni's
+  curve, wages and market serve it; maybe a real «Академия» card on trial for
+  coins (one a season); Stars rush / check only. Numbers: GameConfig.manager_finance
   over `manager_finance.DEFAULTS`;
 - «Мой игрок» extras (`my_player_extras.py`): a weekly «Спонсор» (one of
   three brands of `my_player_sponsors`, goals counted by hooks in the

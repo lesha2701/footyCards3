@@ -38,10 +38,12 @@ from app.schemas.manager import (
     ManagerFilialBuildIn,
     ManagerFilialNameIn,
     ManagerFilialSkinIn,
+    ManagerScoutRealIn,
+    ManagerScoutTripIn,
     ManagerFilialOpenIn,
     ManagerFilialPickIn,
 )
-from app.services import manager_assistant, manager_budget, manager_filial, manager_staff
+from app.services import manager_assistant, manager_budget, manager_filial, manager_scout, manager_staff
 from app.services import manager_cup, manager_events, manager_exchange, manager_finance, manager_news, manager_perks, manager_service, manager_shop, manager_today
 
 router = APIRouter(prefix="/manager", tags=["manager"])
@@ -569,3 +571,28 @@ async def filial_market(db: AsyncSession = Depends(get_db), user: User = Depends
 async def buy_alumnus(alumnus_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"manager_filial:{user.id}", max_calls=30, window_seconds=60)
     return await manager_filial.buy(db, user, alumnus_id)
+
+
+# --- «Скаутская миссия» (manager_scout) ---------------------------------------------------------
+
+@router.get("/scouting")
+async def get_scouting(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_scout.view(db, user)
+
+
+@router.post("/scouting/trip")
+async def scout_trip(payload: ManagerScoutTripIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_scout:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_scout.send(db, user, payload.region, payload.country, payload.line, payload.profile, payload.length)
+
+
+@router.post("/scouting/sign")
+async def scout_sign(payload: ManagerFilialPickIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_scout:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_scout.sign(db, user, payload.index)
+
+
+@router.post("/scouting/real")
+async def scout_real(payload: ManagerScoutRealIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_scout:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_scout.real(db, user, payload.keep)

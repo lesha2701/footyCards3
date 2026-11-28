@@ -33,7 +33,7 @@ from app.models.manager_club import (
     ManagerSeason,
     ManagerValueHistory,
 )
-from app.models.manager_filial import ManagerAlumniTrade, ManagerAlumnus, ManagerFilial
+from app.models.manager_filial import ManagerAlumniTrade, ManagerAlumnus, ManagerFilial, ManagerScoutTrip
 from app.models.my_player import MyPlayer, MyPlayerDuel
 from app.models.academy_prospect import AcademyProspect, ProspectDuel, ProspectLedger
 from app.models.my_player_extras import MyPlayerEdition, MyPlayerGift, MyPlayerSponsorContract
@@ -161,6 +161,7 @@ __all__ = [
     "ManagerLeague",
     "ManagerNpc",
     "ManagerFilial",
+    "ManagerScoutTrip",
     "ManagerAlumnus",
     "ManagerAlumniTrade",
     "ManagerSeason",

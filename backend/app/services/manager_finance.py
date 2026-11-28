@@ -80,6 +80,23 @@ DEFAULTS: dict = {
     # filial_min_price_pct..filial_max_price_pct of his value (no dumping),
     # filial_fee_pct of it is burnt, and one pair of clubs trades again only
     # after filial_pair_cooldown_seasons.
+    # «Скаутская миссия» (manager_scout): the chief scout's trips by the
+    # president's brief. A trip costs scout_trip_pct % of the division's
+    # season grant (short, long) — the first of a season is free — and lasts
+    # scout_trip_hours; he brings scout_dossiers bot finds (+1 with a strong
+    # scout or the club's filial in the region), the rating as a range that
+    # narrows with the scout's rarity; a find signs into one of scout_slots
+    # places of his own. A young find: peak = division rating +
+    # 0..scout_potential_max (+1 with the filial there), scout_grow_gap
+    # under it at 16–17; a ready one: scout_ready_gap under the peak at
+    # 21–23. A trip may also bring a real «Академия» card of the country on
+    # trial (scout_real_pct % short / long, one a season): kept for
+    # scout_real_coins coins, declined — gone. Stars (convenience only):
+    # scout_rush_stars brings him back now, scout_check_stars shows the exact
+    # ratings.
+    "scout_enabled": True, "scout_trip_pct": [3, 8], "scout_trip_hours": [24, 72], "scout_dossiers": [2, 3],
+    "scout_slots": 2, "scout_potential_max": 8, "scout_grow_gap": 14, "scout_ready_gap": 3,
+    "scout_real_pct": [15, 40], "scout_real_coins": 3000, "scout_rush_stars": 49, "scout_check_stars": 39,
     "filial_enabled": True, "filial_open_coins": 8000,
     "filial_fields_coins": [5000, 10000, 15000], "filial_internat_coins": [5000, 15000],
     "filial_scout_coins": [5000, 15000], "filial_gym_coins": [5000, 15000],
@@ -449,6 +466,7 @@ KINDS: dict[str, tuple[str, str]] = {
     "fleet": ("expense", "Транспорт клуба"),
     "fleet_upkeep": ("expense", "Содержание транспорта"),
     "staff_order": ("expense", "Поручения штаба"),
+    "scout_trip": ("expense", "Скаутские поездки"),
     "budget_bonus": ("income", "Бонус за бюджет сезона"),
     "hands_on": ("income", "Бонус ручного управления"),
     "achievement": ("income", "Достижения президента"),
@@ -492,7 +510,8 @@ def validate(raw: dict) -> dict:
                 raise ValueError(f"{key}: нужен список объектов с code")
             out[key] = value
         elif key in ("cup_round_hours", "cup_prizes_pct", "sub_minutes", "tired_pct", "filial_fields_coins",
-                     "filial_internat_coins", "filial_scout_coins", "filial_gym_coins", "filial_peak_age", "filial_retire_age"):
+                     "filial_internat_coins", "filial_scout_coins", "filial_gym_coins", "filial_peak_age", "filial_retire_age",
+                     "scout_trip_pct", "scout_trip_hours", "scout_dossiers", "scout_real_pct"):
             if not isinstance(value, list) or not value or not all(isinstance(x, (int, float)) and x >= 0 for x in value):
                 raise ValueError(f"{key}: нужен список неотрицательных чисел")
             out[key] = value
