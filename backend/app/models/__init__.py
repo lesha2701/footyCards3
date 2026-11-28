@@ -126,6 +126,15 @@ from app.models.stars_payment_receipt import StarsPaymentReceipt
 from app.models.duel import DuelHistory, PlayerRivalry
 from app.models.equipment import EquipmentCollection, EquipmentItem, UserEquipment
 from app.models.muse import Muse, MuseAccessory, MuseCollection, MuseDailyClaim, MuseDate, UserMuse, UserMuseAccessory
+from app.models.mascot import (
+    MascotDailyCare,
+    MascotFeeding,
+    MascotFood,
+    MascotOutfit,
+    MascotSpecies,
+    UserMascot,
+    UserMascotOutfit,
+)
 from app.models.monetization import (
     Artifact,
     ClubSubscription,
@@ -146,6 +155,13 @@ from app.models.user_stadium_card import UserStadiumCard
 from app.models.club_stadium_card import ClubStadiumCard
 
 __all__ = [
+    "MascotDailyCare",
+    "MascotFeeding",
+    "MascotFood",
+    "MascotOutfit",
+    "MascotSpecies",
+    "UserMascot",
+    "UserMascotOutfit",
     "AcademyProspect",
     "ProspectDuel",
     "ProspectLedger",

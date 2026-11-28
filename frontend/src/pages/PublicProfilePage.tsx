@@ -10,6 +10,7 @@ import { IconChevronLeft, IconGift, IconSwap } from "@/components/icons";
 import { fetchPublicProfile } from "@/api/profile";
 import AcademyShowcase from "@/components/path/AcademyShowcase";
 import GiftShelf from "@/components/profile/GiftShelf";
+import { PublicMascot } from "@/components/mascots/ProfileMascot";
 import { ProfileFeed, RespectBar } from "@/components/profile/ProfileSocial";
 import { ShowcaseRow } from "@/components/profile/Showcase";
 import { cardStats, modeRows } from "@/lib/profileStats";
@@ -97,6 +98,8 @@ export default function PublicProfilePage() {
           </>
         }
       />
+
+      <PublicMascot userId={profile.id} />
 
       {/* Everything else in one row of tiles; the two that open in place share one panel. */}
       <div className="grid grid-cols-4 gap-2">

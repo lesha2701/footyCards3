@@ -61,6 +61,7 @@ const SECTIONS: Section[] = [
   { group: "Паки и магазин", to: "/admin/gifts", label: "Подарки", Icon: IconGift },
   { group: "Клубы и мир", to: "/admin/lifestyle", label: "Имущество", Icon: IconStar },
   { group: "Клубы и мир", to: "/admin/muses", label: "Музы", Icon: IconStar },
+  { group: "Клубы и мир", to: "/admin/mascots", label: "Талисманы", Icon: IconStar },
   { group: "Клубы и мир", to: "/admin/residents", label: "Жители города", Icon: IconStadium },
   { group: "Паки и магазин", to: "/admin/wheel", label: "Колесо фортуны", Icon: IconGlobe },
   { group: "Паки и магазин", to: "/admin/daily-rewards", label: "Календарь наград", Icon: IconClock },

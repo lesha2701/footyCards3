@@ -24,7 +24,8 @@ from app.services import stars_payment_service
 from app.services.admin_log_service import log_action
 
 # shop_product kinds bound to the buyer's own things.
-_BOUND_PRODUCTS = {"club_emblem", "club_donation", "club_stars", "muse_accessory", "club_pass", "club_pass_renewal"}
+_BOUND_PRODUCTS = {"club_emblem", "club_donation", "club_stars", "muse_accessory", "club_pass", "club_pass_renewal",
+                   "mascot_food"}
 
 
 def gift_block_reason(invoice: StarsInvoice) -> Optional[str]:
@@ -34,7 +35,7 @@ def gift_block_reason(invoice: StarsInvoice) -> Optional[str]:
     if invoice.gift_set_id is not None:
         return "У подарка уже есть получатель"
     if invoice.shop_product and invoice.shop_product.partition(":")[0] in _BOUND_PRODUCTS:
-        return "Этот товар привязан к твоему клубу или музе — подарить его нельзя"
+        return "Этот товар привязан к твоему клубу, музе или талисману — подарить его нельзя"
     return None
 
 

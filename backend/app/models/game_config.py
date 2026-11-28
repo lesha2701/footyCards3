@@ -1847,3 +1847,20 @@ class GameConfig(TimestampMixin, Base):
     agent_license_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     agent_license_min_account_age_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     agent_license_requires_verified: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # «Талисманы» (services/mascot_service.py): growth (XP per login day, per
+    # game up to a daily cap, per daily care; level L→L+1 costs
+    # mascot_xp_per_level × L), the daily care coins (base + per level, then
+    # the species' bonus_pct, capped), coin feedings per day and after how
+    # many days without care the mascot is «грустит» (looks only — no loss).
+    mascots_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    mascot_max_level: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    mascot_xp_per_level: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    mascot_login_xp: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    mascot_game_xp: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    mascot_games_daily_cap: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    mascot_care_xp: Mapped[int] = mapped_column(Integer, default=40, nullable=False)
+    mascot_care_coins_base: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
+    mascot_care_coins_per_level: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    mascot_care_coins_max: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
+    mascot_coin_feeds_per_day: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    mascot_sad_after_days: Mapped[int] = mapped_column(Integer, default=2, nullable=False)

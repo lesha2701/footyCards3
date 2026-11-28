@@ -51,6 +51,7 @@ const AdminLeaguesPage = lazy(() => import("@/admin/pages/AdminLeaguesPage"));
 const AdminGiftsPage = lazy(() => import("@/admin/pages/AdminGiftsPage"));
 const AdminLifestylePage = lazy(() => import("@/admin/pages/AdminLifestylePage"));
 const AdminMusesPage = lazy(() => import("@/admin/pages/AdminMusesPage"));
+const AdminMascotsPage = lazy(() => import("@/admin/pages/AdminMascotsPage"));
 const AdminResidentsPage = lazy(() => import("@/admin/pages/AdminResidentsPage"));
 const AdminDailyRewardsPage = lazy(() => import("@/admin/pages/AdminDailyRewardsPage"));
 const AdminWheelPage = lazy(() => import("@/admin/pages/AdminWheelPage"));
@@ -75,6 +76,7 @@ const StylePage = lazy(() => import("@/pages/StylePage"));
 const ArtifactsPage = lazy(() => import("@/pages/ArtifactsPage"));
 const EquipmentPage = lazy(() => import("@/pages/EquipmentPage"));
 const MusesPage = lazy(() => import("@/pages/MusesPage"));
+const MascotsPage = lazy(() => import("@/pages/MascotsPage"));
 const AdminMonetizationPage = lazy(() => import("@/admin/pages/AdminMonetizationPage"));
 const AdminMatchDayPage = lazy(() => import("@/admin/pages/AdminMatchDayPage"));
 const BlackjackPage = lazy(() => import("@/pages/BlackjackPage"));
@@ -323,6 +325,7 @@ export default function App() {
         <Route path="gifts" element={<AdminGiftsPage />} />
         <Route path="lifestyle" element={<AdminLifestylePage />} />
         <Route path="muses" element={<AdminMusesPage />} />
+        <Route path="mascots" element={<AdminMascotsPage />} />
         <Route path="residents" element={<AdminResidentsPage />} />
         <Route path="wheel" element={<AdminWheelPage />} />
         <Route path="halloween" element={<AdminHalloweenPage />} />
@@ -467,6 +470,7 @@ export default function App() {
         <Route path="/artifacts" element={<ArtifactsPage />} />
         <Route path="/equipment" element={<EquipmentPage />} />
         <Route path="/muses" element={<MusesPage />} />
+        <Route path="/mascots" element={<MascotsPage />} />
         <Route path="/upgrade" element={<UpgradePage />} />
         <Route path="/bingo" element={<BingoPage />} />
         <Route path="/ranking" element={<RankingPage />} />

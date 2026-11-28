@@ -1516,6 +1516,44 @@ export async function grantAdminMuse(museId: number, userId: number): Promise<{ 
   return data;
 }
 
+// --- «Талисманы» (backend routers/admin_mascots.py) ---
+export type AdminMascotKind = "species" | "foods" | "outfits";
+const MASCOT_FIELDS: Record<AdminMascotKind, readonly string[]> = {
+  species: [
+    "name", "description", "emoji", "rarity", "is_starter", "coins_price", "stars_price", "bonus_pct", "max_supply",
+    "is_active", "sort_order",
+  ],
+  foods: ["name", "description", "emoji", "xp", "coins_price", "stars_price", "is_active", "sort_order"],
+  outfits: [
+    "name", "description", "emoji", "slot", "rarity", "coins_price", "stars_price", "max_supply", "is_active", "sort_order",
+  ],
+};
+
+export async function fetchAdminMascots(): Promise<import("@/admin/types").AdminMascotCatalog> {
+  const { data } = await api.get("/admin/mascots");
+  return data;
+}
+export async function saveAdminMascotRow<T extends { id?: number }>(kind: AdminMascotKind, row: T): Promise<T> {
+  const body = pick(row, MASCOT_FIELDS[kind]);
+  const { data } = row.id ? await api.put(`/admin/mascots/${kind}/${row.id}`, body) : await api.post(`/admin/mascots/${kind}`, body);
+  return data;
+}
+export async function deleteAdminMascotRow(kind: AdminMascotKind, id: number): Promise<void> {
+  await api.delete(`/admin/mascots/${kind}/${id}`);
+}
+export async function uploadAdminMascotImage(kind: AdminMascotKind, id: number, file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  const { data } = await api.post(`/admin/mascots/${kind}/${id}/image`, formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return data;
+}
+export async function grantAdminMascot(speciesId: number, userId: number): Promise<{ user_mascot_id: number; serial_number: number | null }> {
+  const { data } = await api.post(`/admin/mascots/species/${speciesId}/grant`, { user_id: userId });
+  return data;
+}
+
 // --- «Жители города» (backend: routers/admin_town.py; numbers live on GameConfig) ---
 const RESIDENT_FIELDS = [
   "name", "title", "description", "icon", "rarity", "bonus", "bonus_value", "drop_weight", "is_pack_droppable",

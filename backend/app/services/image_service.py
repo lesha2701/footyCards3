@@ -26,6 +26,7 @@ CLUB_BASE_DIR = STATIC_DIR / "club_base" / "uploads"
 EQUIPMENT_DIR = STATIC_DIR / "equipment" / "uploads"
 COSMETICS_DIR = STATIC_DIR / "cosmetics" / "uploads"
 MUSES_DIR = STATIC_DIR / "muses" / "uploads"
+MASCOTS_DIR = STATIC_DIR / "mascots" / "uploads"
 RESIDENTS_DIR = STATIC_DIR / "residents" / "uploads"
 
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
@@ -50,6 +51,7 @@ MAX_SIDE = {
     "equipment": 512,
     "cosmetics": 512,
     "muses": 768,
+    "mascots": 512,
     "residents": 768,
     "leagues": 384,
     "badges": 256,
@@ -268,6 +270,15 @@ async def save_muse_image(upload: UploadFile, name: str) -> str:
 
 
 def delete_muse_image(relative_path: str | None) -> None:
+    _delete_static(relative_path)
+
+
+async def save_mascot_image(upload: UploadFile, name: str) -> str:
+    """Validates and stores an uploaded «Талисманы» picture (species, food or outfit)."""
+    return await _save_upload(upload, MASCOTS_DIR, "mascots/uploads", name, "mascots")
+
+
+def delete_mascot_image(relative_path: str | None) -> None:
     _delete_static(relative_path)
 
 

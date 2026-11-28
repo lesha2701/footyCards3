@@ -1,0 +1,107 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Mascot, MascotSpecies, MascotView } from "@/api/mascots";
+import { PublicMascot } from "@/components/mascots/ProfileMascot";
+import MascotsPage from "@/pages/MascotsPage";
+
+const species = (patch: Partial<MascotSpecies>): MascotSpecies => ({
+  id: 1, name: "Лисёнок", description: "", emoji: "🦊", image_path: null, rarity: "common", is_starter: true,
+  coins_price: 2500, stars_price: 0, bonus_pct: 0, max_supply: null, sold_count: 0, sold_out: false, owned: false,
+  ...patch,
+});
+
+const mascot: Mascot = {
+  id: 7, species_id: 1, name: "Рыжик", nickname: "Рыжик", species_name: "Лисёнок", emoji: "🦊", image_path: null,
+  rarity: "common", bonus_pct: 0, level: 3, max_level: 30, is_max_level: false, xp: 50, xp_to_next: 300, total_xp: 350,
+  mood: "sad", mood_label: "Грустит", is_active: true, serial_number: null, max_supply: null,
+  outfit: [{ slot: "head", id: 3, name: "Кепка", emoji: "🧢", image_path: null }], care_coins: 35,
+};
+
+const base: MascotView = {
+  enabled: true, active: null, mascots: [], can_pick_starter: true,
+  species: [species({}), species({ id: 2, name: "Щенок", emoji: "🐶" }),
+    species({ id: 3, name: "Грифон", emoji: "🪽", rarity: "legendary", is_starter: false, coins_price: 0, stars_price: 399, max_supply: 300, sold_count: 12 })],
+  foods: [{ id: 1, name: "Косточка", description: "", emoji: "🦴", image_path: null, xp: 30, coins_price: 300, stars_price: 0 }],
+  outfits: [], slots: [{ code: "head", label: "Голова" }],
+  care: { cared_today: false, xp: 40, coins: 35 },
+  growth: { login_xp: 30, game_xp: 10, games_daily_cap: 10, games_today: 2 },
+  coin_feeds_left: 5, balance: 1000,
+};
+
+const api = vi.hoisted(() => ({
+  view: null as unknown as MascotView,
+  pickStarterMascot: vi.fn(),
+  careForMascot: vi.fn(),
+  feedMascot: vi.fn(),
+}));
+vi.mock("@/api/mascots", () => ({
+  fetchMascots: async () => api.view,
+  fetchPublicMascot: async () => ({ enabled: true, active: mascot, count: 1 }),
+  pickStarterMascot: api.pickStarterMascot,
+  careForMascot: api.careForMascot,
+  feedMascot: api.feedMascot,
+  buyMascotSpecies: vi.fn(),
+  buyMascotOutfit: vi.fn(),
+  setActiveMascot: vi.fn(),
+  renameMascot: vi.fn(),
+  equipMascotOutfit: vi.fn(),
+  createMascotStarsInvoice: vi.fn(),
+}));
+
+function wrap(node: ReactNode) {
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>{node}</MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("mascots page", () => {
+  beforeEach(() => {
+    api.pickStarterMascot.mockReset();
+    api.careForMascot.mockReset();
+    api.feedMascot.mockReset();
+  });
+
+  it("offers only the free starters first and picks one", async () => {
+    api.view = base;
+    api.pickStarterMascot.mockResolvedValue({ ...base, can_pick_starter: false, active: mascot, mascots: [mascot] });
+    wrap(<MascotsPage />);
+    expect(await screen.findByText("Выбери первого талисмана")).toBeInTheDocument();
+    expect(screen.queryByText("Грифон")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Щенок"));
+    await waitFor(() => expect(api.pickStarterMascot).toHaveBeenCalledWith(2));
+  });
+
+  it("shows the active mascot, its mood and care; feeding sends a key", async () => {
+    api.view = { ...base, can_pick_starter: false, active: mascot, mascots: [mascot] };
+    api.careForMascot.mockResolvedValue({ ...api.view, care: { ...base.care, cared_today: true }, cared_xp: 40, cared_coins: 35 });
+    api.feedMascot.mockResolvedValue({ ...api.view, fed_xp: 30 });
+    wrap(<MascotsPage />);
+    expect(await screen.findByText("Грустит — давно не было заботы")).toBeInTheDocument();
+    expect(screen.getByText("50 / 300 опыта")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Кепка" })).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Позаботиться: \+40 опыта/));
+    expect(await screen.findByText("+40 опыта и +35 монет")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /300/ }));
+    await waitFor(() => expect(api.feedMascot).toHaveBeenCalledWith(1, expect.any(String)));
+  });
+
+  it("lists rare species with the limited edition left", async () => {
+    api.view = { ...base, can_pick_starter: false, active: mascot, mascots: [mascot] };
+    wrap(<MascotsPage />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Виды/ }));
+    expect(screen.getByText("Осталось 288 из 300")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "399 ⭐" })).toBeInTheDocument();
+  });
+
+  it("shows someone's mascot on their profile", async () => {
+    wrap(<PublicMascot userId={5} />);
+    expect(await screen.findByText("Рыжик")).toBeInTheDocument();
+    expect(screen.getByText(/Лисёнок · Обычная · Грустит/)).toBeInTheDocument();
+  });
+});

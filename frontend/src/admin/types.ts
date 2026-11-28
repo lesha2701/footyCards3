@@ -879,6 +879,19 @@ export interface GameConfig {
   muse_date_coins: number;
   muse_date_required: boolean;
   muse_inspiration_hours: number;
+  // «Талисманы»
+  mascots_enabled: boolean;
+  mascot_max_level: number;
+  mascot_xp_per_level: number;
+  mascot_login_xp: number;
+  mascot_game_xp: number;
+  mascot_games_daily_cap: number;
+  mascot_care_xp: number;
+  mascot_care_coins_base: number;
+  mascot_care_coins_per_level: number;
+  mascot_care_coins_max: number;
+  mascot_coin_feeds_per_day: number;
+  mascot_sad_after_days: number;
   // «Академия»
   path_enabled: boolean;
   path_title: string;
@@ -1490,6 +1503,44 @@ export interface AdminMuseCatalog {
   collections: AdminMuseCollection[];
   muses: AdminMuse[];
   accessories: AdminMuseAccessory[];
+}
+
+/** «Талисманы» admin catalog (backend routers/admin_mascots.py). */
+interface AdminMascotBase {
+  id?: number;
+  name: string;
+  description: string;
+  emoji: string;
+  image_path?: string | null;
+  coins_price: number;
+  stars_price: number;
+  is_active: boolean;
+  sort_order: number;
+}
+export interface AdminMascotSpecies extends AdminMascotBase {
+  rarity: string;
+  is_starter: boolean;
+  bonus_pct: number;
+  max_supply: number | null;
+  sold_count?: number;
+  owners?: number;
+}
+export interface AdminMascotFood extends AdminMascotBase {
+  xp: number;
+}
+export interface AdminMascotOutfit extends AdminMascotBase {
+  slot: string;
+  slot_label?: string;
+  rarity: string;
+  max_supply: number | null;
+  sold_count?: number;
+}
+export interface AdminMascotCatalog {
+  rarities: string[];
+  slots: { code: string; label: string }[];
+  species: AdminMascotSpecies[];
+  foods: AdminMascotFood[];
+  outfits: AdminMascotOutfit[];
 }
 
 export interface ServerErrorGroup {

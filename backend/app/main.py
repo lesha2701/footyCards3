@@ -43,6 +43,7 @@ from app.routers import (
     admin_log,
     admin_equipment,
     admin_muses,
+    admin_mascots,
     admin_town,
     admin_monetization,
     admin_packs,
@@ -98,6 +99,7 @@ from app.routers import (
     leaderboard,
     equipment,
     muses,
+    mascots,
     events,
     monetization,
     leagues,
@@ -293,10 +295,12 @@ app.include_router(wallet.router, prefix=API_PREFIX)
 app.include_router(monetization.router, prefix=API_PREFIX)
 app.include_router(equipment.router, prefix=API_PREFIX)
 app.include_router(muses.router, prefix=API_PREFIX)
+app.include_router(mascots.router, prefix=API_PREFIX)
 app.include_router(events.router, prefix=API_PREFIX)
 app.include_router(events.admin_router, prefix=API_PREFIX)
 app.include_router(admin_equipment.router, prefix=API_PREFIX)
 app.include_router(admin_muses.router, prefix=API_PREFIX)
+app.include_router(admin_mascots.router, prefix=API_PREFIX)
 app.include_router(admin_town.router, prefix=API_PREFIX)
 app.include_router(admin_monetization.router, prefix=API_PREFIX)
 

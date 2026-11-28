@@ -15,6 +15,7 @@ import {
 } from "@/api/profile";
 import ShareButton from "@/components/common/ShareButton";
 import { UserBadge } from "@/components/common/UserBadge";
+import ProfileMascot from "@/components/mascots/ProfileMascot";
 import ProfileMuse from "@/components/muses/ProfileMuse";
 import { MyPlayerEntry } from "@/components/myPlayer/MyPlayerEntry";
 import AcademyShowcase from "@/components/path/AcademyShowcase";
@@ -421,6 +422,8 @@ export default function ProfilePage() {
           </div>
         }
       />
+
+      <ProfileMascot />
 
       {/* The four groups */}
       <div className="grid grid-cols-4 gap-2">

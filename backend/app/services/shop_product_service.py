@@ -11,7 +11,7 @@ Keys: "calendar_catchup:<YYYY-MM-DD>", "cosmetic:<id>", "club_pass",
 "club_stars:<club_id>", "muse_accessory:<user_muse_id>:<accessory_id>",
 "free_kick_refill:<YYYY-MM-DD>", "agent_license", "streak_save:<saved days>",
 "magic_run:<mode>:<YYYY-MM-DD>", "magic_retry:<run_id>", "magic_pack:1", "magic_heal:1",
-"lucky_board:1"."""
+"lucky_board:1", "mascot_species:<id>", "mascot_food:<id>", "mascot_outfit:<id>"."""
 import secrets
 from datetime import date
 from typing import Optional
@@ -54,6 +54,9 @@ LABELS = {
     "magic_pack": "Мяч и Магия: магический пак",
     "magic_heal": "Мяч и Магия: лечение раненых",
     "lucky_board": "Табло удачи",
+    "mascot_species": "Талисманы",
+    "mascot_food": "Талисманы: угощения",
+    "mascot_outfit": "Талисманы: наряды",
 }
 
 
@@ -193,6 +196,10 @@ async def validate(db: AsyncSession, invoice: StarsInvoice) -> tuple[bool, str]:
         from app.services import lucky_board_service
 
         return await lucky_board_service.validate_stars(db, invoice)
+    if kind in ("mascot_species", "mascot_food", "mascot_outfit"):
+        from app.services import mascot_service
+
+        return await mascot_service.validate_stars(db, invoice)
     return False, "Unknown order"
 
 
@@ -300,4 +307,8 @@ async def deliver(
         from app.services import lucky_board_service
 
         return await lucky_board_service.deliver_stars(db, user)
+    if kind in ("mascot_species", "mascot_food", "mascot_outfit"):
+        from app.services import mascot_service
+
+        return await mascot_service.deliver_stars(db, user, invoice)
     raise NotFoundError("Unknown product")

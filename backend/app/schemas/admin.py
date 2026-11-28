@@ -1078,6 +1078,18 @@ class GameConfigOut(BaseModel):
     muse_spare_coins: dict[str, int] = {}
     muse_date_games: list[str] = []
     muse_date_coins: int = 150
+    mascots_enabled: bool = True
+    mascot_max_level: int = 30
+    mascot_xp_per_level: int = 100
+    mascot_login_xp: int = 30
+    mascot_game_xp: int = 10
+    mascot_games_daily_cap: int = 10
+    mascot_care_xp: int = 40
+    mascot_care_coins_base: int = 20
+    mascot_care_coins_per_level: int = 5
+    mascot_care_coins_max: int = 300
+    mascot_coin_feeds_per_day: int = 5
+    mascot_sad_after_days: int = 2
     muse_date_required: bool = True
     muse_inspiration_hours: int = 36
     pity_packs: int = 0
@@ -2064,6 +2076,18 @@ class GameConfigUpdate(BaseModel):
     agent_license_days: Optional[int] = Field(default=None, ge=1, le=365)
     agent_license_min_account_age_days: Optional[int] = Field(default=None, ge=0, le=3650)
     agent_license_requires_verified: Optional[bool] = None
+    mascots_enabled: Optional[bool] = None
+    mascot_max_level: Optional[int] = Field(default=None, ge=1, le=200)
+    mascot_xp_per_level: Optional[int] = Field(default=None, ge=1, le=100_000)
+    mascot_login_xp: Optional[int] = Field(default=None, ge=0, le=10_000)
+    mascot_game_xp: Optional[int] = Field(default=None, ge=0, le=10_000)
+    mascot_games_daily_cap: Optional[int] = Field(default=None, ge=0, le=1000)
+    mascot_care_xp: Optional[int] = Field(default=None, ge=0, le=10_000)
+    mascot_care_coins_base: Optional[int] = Field(default=None, ge=0, le=100_000)
+    mascot_care_coins_per_level: Optional[int] = Field(default=None, ge=0, le=10_000)
+    mascot_care_coins_max: Optional[int] = Field(default=None, ge=0, le=100_000)
+    mascot_coin_feeds_per_day: Optional[int] = Field(default=None, ge=0, le=1000)
+    mascot_sad_after_days: Optional[int] = Field(default=None, ge=1, le=365)
 
     @field_validator("ptour_place_skill_tokens")
     @classmethod
