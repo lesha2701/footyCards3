@@ -61,12 +61,20 @@ def test_pity_counts_misses_and_resets_on_a_natural_legendary():
     assert user.pity_counter == 0
 
 
-def test_pity_ignores_packs_without_a_legendary_chance_stars_packs_and_when_off():
+def test_pity_ignores_packs_without_a_legendary_chance_switched_off_packs_and_when_off():
     user = SimpleNamespace(pity_counter=9)
     assert apply_pity(user, _pack(legendary=0), [Rarity.common], pity_packs=3) == [Rarity.common]
-    assert apply_pity(user, _pack(stars_price=5), [Rarity.common], pity_packs=3) == [Rarity.common]
+    off = _pack()
+    off.pity_enabled = False  # the coin «Скаутский пак»
+    assert apply_pity(user, off, [Rarity.common], pity_packs=3) == [Rarity.common]
     assert apply_pity(user, _pack(), [Rarity.common], pity_packs=0) == [Rarity.common]
     assert user.pity_counter == 9
+
+
+def test_pity_counts_stars_packs_too():
+    user = SimpleNamespace(pity_counter=2)
+    assert apply_pity(user, _pack(stars_price=25), [Rarity.rare], pity_packs=3) == [Rarity.legendary]
+    assert user.pity_counter == 0
 
 
 async def test_shop_listing_shows_packs_left_until_the_guaranteed_legendary(client, db_session, bot_token):

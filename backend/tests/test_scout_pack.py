@@ -166,3 +166,39 @@ async def test_a_collection_of_commons_is_offered_and_gives_regular_cards(client
     assert opened.status_code == 200, opened.text
     rows = await _collection_of_cards(db_session, user.id)
     assert len(rows) == 1 and rows[0][1] == Rarity.rare and rows[0][0] != commons.id
+
+
+async def test_stars_pack_moves_the_pity_and_the_coin_scout_pack_does_not(client, db_session, bot_token, monkeypatch):
+    from app.config import get_settings
+    from app.services import stars_payment_service
+    from app.services.game_config_service import get_config
+
+    monkeypatch.setattr(stars_payment_service, "_request_telegram_invoice_link", _fake_link)
+    config = await get_config(db_session)
+    config.pity_packs = 3
+    await db_session.commit()
+    await create_player(db_session, rarity=Rarity.rare)
+    await create_player(db_session, rarity=Rarity.legendary)
+    odds = {Rarity.rare: 0.999, Rarity.legendary: 0.001}
+    stars = await create_pack(db_session, "stars-g", 0, 1, odds, stars_price=25)
+    coins = await create_pack(db_session, "scout-g", 100, 1, odds, pity_enabled=False)
+    user, headers = await _login(db_session, client, bot_token, 874007)
+    user.pity_counter = 2
+    await db_session.commit()
+
+    # The coin pack with the pity off neither forces nor counts.
+    assert (await client.post(f"/api/v1/packs/{coins.id}/open", headers=headers, json={})).status_code == 200
+    await db_session.refresh(user)
+    assert user.pity_counter == 2
+
+    invoice = (await client.post(f"/api/v1/packs/{stars.id}/stars-invoice", headers=headers)).json()
+    delivered = await client.post(
+        "/api/v1/internal/stars-payments/deliver",
+        json={"payload_token": invoice["payload_token"], "telegram_user_id": 874007,
+              "telegram_payment_charge_id": "pity-charge-1", "total_amount": 25},
+        headers={"X-Internal-Secret": get_settings().internal_api_secret},
+    )
+    assert delivered.status_code == 200, delivered.text
+    assert delivered.json()["result"]["cards"][0]["card"]["player"]["rarity"] == "legendary"
+    await db_session.refresh(user)
+    assert user.pity_counter == 0

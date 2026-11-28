@@ -482,9 +482,14 @@ async def deliver_payment(
         # actual once-only guarantee for this payment still comes from the
         # row lock + completed_at check above and
         # StarsInvoice.telegram_payment_charge_id's unique constraint.
+        # A Stars pack moves the legendary pity (User.pity_counter) like a
+        # coin one: under the user lock.
+        from app.services.game_config_service import get_config
+
+        user = await lock_user_for_update(db, user.id)
         granted = await grant_bonus_pack_opening(
             db, user, pack.id, idempotency_prefix=f"stars-{payload_token}", source=CardSource.stars_purchase,
-            focus_collection_id=invoice.focus_collection_id,
+            focus_collection_id=invoice.focus_collection_id, pity_packs=(await get_config(db)).pity_packs,
         )
         if granted is None:
             raise NotFoundError("Pack not found")

@@ -555,9 +555,11 @@ async def _duplicate_stadium_counts_snapshot(db: AsyncSession, user_id: int) -> 
 
 
 def pity_eligible(pack: Pack) -> bool:
-    """The legendary pity counts only coin packs that can drop a legendary
-    at all — a starter pack without one never forces it."""
-    return getattr(pack, "pity_enabled", True) and pack.stars_price is None and any(
+    """The legendary pity counts paid packs — for coins or Stars — that can
+    drop a legendary at all (a starter pack without one never forces it),
+    unless switched off on the pack (Pack.pity_enabled; off on the coin
+    «Скаутский пак», migration 0345)."""
+    return bool(getattr(pack, "pity_enabled", True)) and any(
         rp.rarity == Rarity.legendary and float(rp.probability) > 0 for rp in pack.rarity_probabilities
     )
 
@@ -780,12 +782,13 @@ async def track_pack_opened_tasks(db: AsyncSession, user: User, dup_counts: dict
 
 async def grant_bonus_pack_opening(
     db: AsyncSession, user: User, pack_id: int, idempotency_prefix: str, source: CardSource = CardSource.task,
-    focus_collection_id: Optional[int] = None,
+    focus_collection_id: Optional[int] = None, pity_packs: int = 0,
 ) -> Optional[PackOpenResult]:
     """Server-initiated pack grant with no payment or purchase-limit checks —
     shared by task rewards, collection-completion rewards, league-tier
     rewards, and wheel-of-fortune bonus packs. Precondition: `user` must
-    already be a row-locked User (this function does not lock it itself)."""
+    already be a row-locked User (this function does not lock it itself).
+    pity_packs only for a paid Stars pack (gifts never move the pity)."""
     result = await db.execute(
         select(Pack).where(Pack.id == pack_id).options(joinedload(Pack.rarity_probabilities))
     )
@@ -803,7 +806,7 @@ async def grant_bonus_pack_opening(
 
     dup_counts = await _duplicate_counts_snapshot(db, user.id)
     opened_items, opened_coach_items, opened_stadium_items, opened_token_items, opened_muse_items = await roll_and_create_cards(
-        db, user, pack, opening, dup_counts, source, focus_collection_id=focus_collection_id,
+        db, user, pack, opening, dup_counts, source, pity_packs=pity_packs, focus_collection_id=focus_collection_id,
     )
     referral_bonus_coins = None
 
