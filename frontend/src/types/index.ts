@@ -323,6 +323,8 @@ export interface Pack {
   /** "path" = the «Академия» pack (diamond slots drop only path cards). */
   player_pool?: string;
   pity_enabled?: boolean;
+  /** «Скаутский пак»: > 0 = the player picks a collection, each footballer comes from it with this chance. */
+  focus_chance?: number;
   /** Why the pack cannot be bought right now (e.g. no «Академия» players yet). */
   unavailable_reason?: string | null;
   user_purchase_count: number;

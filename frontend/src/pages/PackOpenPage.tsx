@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -28,7 +28,8 @@ import { BuyCoinsModal } from "@/components/shop/CoinPackages";
 import TopUpButton from "@/components/shop/TopUpButton";
 import { UserBadge } from "@/components/common/UserBadge";
 import { IconCoin, IconHandshake, IconTag } from "@/components/icons";
-import { openPack, openPackBulk } from "@/api/packs";
+import { fetchPacks, openPack, openPackBulk } from "@/api/packs";
+import ScoutPicker from "@/components/shop/ScoutPicker";
 import { useStarsPackPurchase } from "@/hooks/useStarsPackPurchase";
 import { ApiRequestError, staticUrl } from "@/lib/api";
 import { RARITY_GRADIENTS, RARITY_GLOW, RARITY_LABELS } from "@/lib/rarity";
@@ -66,7 +67,26 @@ export default function PackOpenPage() {
   // the Stars-purchase flow, which stays single-pack-only) — routed to its
   // own view entirely so the delicate staged single-card reveal animation
   // below is never touched by the bulk path.
-  const quantity = (location.state as { quantity?: number } | null)?.quantity ?? 1;
+  const state = location.state as { quantity?: number; result?: PackOpenResult; focus?: number } | null;
+  const quantity = state?.quantity ?? 1;
+  // «Скаутский пак»: a paid open needs the collection the scout searches —
+  // asked here, so every way into a pack (tile, machine, history, offer,
+  // «Открыть ещё») gets the same picker.
+  const { packId } = useParams<{ packId: string }>();
+  const navigate = useNavigate();
+  const mayNeedFocus = !state?.result && state?.focus == null;
+  const { data: packs, isLoading: packsLoading } = useQuery({ queryKey: ["packs"], queryFn: fetchPacks, enabled: mayNeedFocus });
+  const scoutPack = mayNeedFocus ? packs?.find((p) => p.id === Number(packId) && (p.focus_chance ?? 0) > 0) : undefined;
+  if (mayNeedFocus && packsLoading) return <LoadingScreen />;
+  if (scoutPack) {
+    return (
+      <ScoutPicker
+        pack={scoutPack}
+        onPick={(focus) => navigate(location.pathname, { replace: true, state: { ...state, focus } })}
+        onCancel={() => navigate("/packs", { replace: true })}
+      />
+    );
+  }
   if (quantity > 1) return <BulkPackOpenView quantity={quantity} />;
   // Keyed by the history entry so a queued next pack (see `finish` below)
   // starts from a fresh packshot instead of inheriting this one's phase.
@@ -86,6 +106,8 @@ function SinglePackOpenView() {
   const queue = (location.state as { queue?: PackOpenResult[] } | null)?.queue ?? [];
   // Bought from the shop's "Предложение дня" — the server applies the discount.
   const dailyOffer = !!(location.state as { dailyOffer?: boolean } | null)?.dailyOffer;
+  // «Скаутский пак»: the collection picked in ScoutPicker (kept for «Открыть ещё»).
+  const focus = (location.state as { focus?: number } | null)?.focus ?? null;
   // A gift pack that belongs to a flow (the «Путь дебютанта»): no «Открыть ещё»
   // or upsell, «Дальше» goes back to where it came from.
   const returnTo = (location.state as { returnTo?: string } | null)?.returnTo ?? null;
@@ -143,7 +165,7 @@ function SinglePackOpenView() {
     if (hasStartedRef.current) return;
     hasStartedRef.current = true;
 
-    openPack(Number(packId), idempotencyKey, dailyOffer)
+    openPack(Number(packId), idempotencyKey, dailyOffer, focus)
       .then((data) => {
         updateBalance(data.new_balance);
         setRequestState({ status: "success", data });
@@ -274,7 +296,7 @@ function SinglePackOpenView() {
     idempotencyKeyRef.current = `pack-${packId}-${crypto.randomUUID()}`;
     resetForReopen();
     setRequestState({ status: "pending" });
-    openPack(Number(packId), idempotencyKeyRef.current)
+    openPack(Number(packId), idempotencyKeyRef.current, false, focus)
       .then((data) => {
         updateBalance(data.new_balance);
         setRequestState({ status: "success", data });
@@ -311,7 +333,7 @@ function SinglePackOpenView() {
   const upsell =
     !result || isStarsPack || queue.length > 0 || returnTo ? undefined : balance >= coinPrice * 5 ? (
       <button
-        onClick={() => navigate(`/packs/${result.pack.id}/open`, { replace: true, state: { quantity: 5 } })}
+        onClick={() => navigate(`/packs/${result.pack.id}/open`, { replace: true, state: { quantity: 5, focus } })}
         className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-white/5 py-3 text-sm font-bold text-ink-chalk ring-1 ring-white/10 active:scale-95"
       >
         Открыть сразу ×5 · <IconCoin size={13} className="text-accent-lime" /> {(coinPrice * 5).toLocaleString("ru-RU")}
@@ -519,6 +541,7 @@ function SinglePackOpenView() {
 function BulkPackOpenView({ quantity }: { quantity: number }) {
   const { packId } = useParams<{ packId: string }>();
   const navigate = useNavigate();
+  const focus = (useLocation().state as { focus?: number } | null)?.focus ?? null;
   const updateBalance = useAuthStore((s) => s.updateBalance);
   const balance = useAuthStore((s) => s.user?.balance ?? 0);
 
@@ -539,7 +562,7 @@ function BulkPackOpenView({ quantity }: { quantity: number }) {
   const runOpen = () => {
     if (!packId) return;
     setRequestState({ status: "pending" });
-    openPackBulk(Number(packId), quantity, idempotencyKeyRef.current!)
+    openPackBulk(Number(packId), quantity, idempotencyKeyRef.current!, focus)
       .then((data) => {
         updateBalance(data.new_balance);
         setRequestState({ status: "success", data });

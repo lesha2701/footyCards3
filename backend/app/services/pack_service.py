@@ -3,7 +3,7 @@ import random
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
@@ -266,6 +266,94 @@ async def _pick_collection_player(db: AsyncSession, rarity: Rarity, collection_i
     return player
 
 
+# ---- «Скаутский пак» ---------------------------------------------------------
+
+FOCUS_REQUIRED = "Выбери коллекцию, которую будет искать скаут"
+FOCUS_UNAVAILABLE = "Скаут не ищет эту коллекцию — выбери другую"
+
+
+def is_focus_pack(pack: Pack) -> bool:
+    return float(getattr(pack, "focus_chance", 0) or 0) > 0
+
+
+def _focus_player_filter():
+    """The cards a scout may bring: exactly the ones a regular pack can drop
+    (pack-droppable, not «Академия», edition still open) — so an event or
+    themed-only card never leaks out through the scout."""
+    return and_(
+        Player.is_active.is_(True), Player.is_pack_droppable.is_(True), Player.path_talent_code.is_(None),
+        edition_open_filter(),
+    )
+
+
+async def _themed_on_sale_ids(db: AsyncSession, now: Optional[datetime] = None) -> set[int]:
+    """Collections sold right now in a themed pack of their own (a fresh or
+    event release): the scout leaves them to that pack."""
+    rows = (await db.execute(
+        select(Pack).where(Pack.is_active.is_(True), Pack.player_pool.like("collection:%"))
+    )).scalars().all()
+    out: set[int] = set()
+    for pack in rows:
+        if is_on_sale(pack, now):
+            try:
+                out.add(int(pack.player_pool.split(":", 1)[1]))
+            except ValueError:
+                continue
+    return out
+
+
+async def focus_collections(db: AsyncSession, user_id: Optional[int] = None) -> list[dict]:
+    """The collections a «Скаутский пак» can search: active, with at least one
+    card a regular pack drops, not sold in their own themed pack now. With
+    the player's progress over those cards (owned / total)."""
+    excluded = await _themed_on_sale_ids(db)
+    totals = {cid: n for cid, n in (await db.execute(
+        select(CardCollection.id, func.count(Player.id))
+        .join(Player, Player.collection_id == CardCollection.id)
+        .where(CardCollection.is_active.is_(True), _focus_player_filter())
+        .group_by(CardCollection.id)
+    )).all() if cid not in excluded}
+    if not totals:
+        return []
+    owned: dict[int, int] = {}
+    if user_id is not None:
+        owned = dict((await db.execute(
+            select(Player.collection_id, func.count(func.distinct(Player.id)))
+            .join(UserCard, UserCard.player_id == Player.id)
+            .where(UserCard.owner_id == user_id, Player.collection_id.in_(list(totals)), _focus_player_filter())
+            .group_by(Player.collection_id)
+        )).all())
+    cols = (await db.execute(
+        select(CardCollection).where(CardCollection.id.in_(list(totals)))
+        .order_by(CardCollection.sort_order.desc(), CardCollection.id.desc())
+    )).scalars().all()
+    return [
+        {"id": c.id, "name": c.name, "image_path": c.image_path, "owned": owned.get(c.id, 0), "total": totals[c.id]}
+        for c in cols
+    ]
+
+
+async def resolve_focus(db: AsyncSession, pack: Pack, collection_id: Optional[int]) -> Optional[int]:
+    """Before any payment: a «Скаутский пак» needs an eligible collection;
+    any other pack ignores the field."""
+    if not is_focus_pack(pack):
+        return None
+    if collection_id is None:
+        raise ConflictError(FOCUS_REQUIRED, details={"reason": "focus_required"})
+    if collection_id not in {c["id"] for c in await focus_collections(db)}:
+        raise ConflictError(FOCUS_UNAVAILABLE, details={"reason": "focus_unavailable"})
+    return collection_id
+
+
+async def _pick_focus_player(db: AsyncSession, rarity: Rarity, collection_id: int) -> Optional[Player]:
+    """A card of the chosen collection at the rolled rarity, or None (the
+    slot then stays a regular one — the rarity is never changed)."""
+    return (await db.execute(
+        select(Player).where(Player.collection_id == collection_id, Player.rarity == rarity, _focus_player_filter())
+        .order_by(func.random()).limit(1)
+    )).scalar_one_or_none()
+
+
 async def pick_random_coach(db: AsyncSession, rarity: Rarity) -> Coach:
     # `selectinload(Coach.boosts)` — like admin_coaches.py's own list query — since
     # CoachOut nests boosts and callers serialize the returned Coach straight into
@@ -494,6 +582,7 @@ async def roll_and_create_cards(
     dup_counts: dict[int, int],
     source: CardSource,
     pity_packs: int = 0,
+    focus_collection_id: Optional[int] = None,
 ) -> tuple[
     list[OpenedCardOut], list[OpenedCoachCardOut], list[OpenedStadiumCardOut], list[OpenedSkillTokenOut], list[OpenedMuseOut],
 ]:
@@ -648,7 +737,11 @@ async def roll_and_create_cards(
                 kind="resident",
             ))
         else:
-            player = await pick_random_player(db, rarity, getattr(pack, "player_pool", "default") or "default")
+            player = None
+            if focus_collection_id is not None and random.random() < float(pack.focus_chance or 0):
+                player = await _pick_focus_player(db, rarity, focus_collection_id)
+            if player is None:
+                player = await pick_random_player(db, rarity, getattr(pack, "player_pool", "default") or "default")
             is_new = dup_counts.get(player.id, 0) == 0 and player.id not in seen_this_opening
             seen_this_opening.add(player.id)
             dup_counts[player.id] = dup_counts.get(player.id, 0) + 1
@@ -715,6 +808,7 @@ async def grant_bonus_pack_opening(
 
 async def open_pack(
     db: AsyncSession, user: User, pack_id: int, idempotency_key: Optional[str], daily_offer: bool = False,
+    focus_collection_id: Optional[int] = None,
 ) -> PackOpenResult:
     if idempotency_key:
         existing = (
@@ -730,6 +824,7 @@ async def open_pack(
     pack = await _get_pack_or_404(db, pack_id)
     _assert_pack_available(pack)
     await assert_pool_ready(db, pack)
+    focus = await resolve_focus(db, pack, focus_collection_id)
     await _assert_purchase_limit(db, pack, user.id)
 
     locked_user = await lock_user_for_update(db, user.id)
@@ -765,6 +860,7 @@ async def open_pack(
     dup_counts = await _duplicate_counts_snapshot(db, locked_user.id)
     opened_items, opened_coach_items, opened_stadium_items, opened_token_items, opened_muse_items = await roll_and_create_cards(
         db, locked_user, pack, opening, dup_counts, CardSource.pack, pity_packs=(await get_config(db)).pity_packs,
+        focus_collection_id=focus,
     )
     await track_pack_opened_tasks(db, locked_user, dup_counts)
     collection_rewards = await collection_service.grant_collection_rewards_for_new_cards(
@@ -885,7 +981,8 @@ async def _get_bulk_opening_result(
 
 
 async def open_pack_bulk(
-    db: AsyncSession, user: User, pack_id: int, quantity: int, idempotency_key: Optional[str]
+    db: AsyncSession, user: User, pack_id: int, quantity: int, idempotency_key: Optional[str],
+    focus_collection_id: Optional[int] = None,
 ) -> PackBulkOpenResult:
     """Opens `quantity` copies of the same pack in one atomic request —
     quantity is validated here regardless of what the frontend already
@@ -912,6 +1009,7 @@ async def open_pack_bulk(
 
     _assert_pack_available(pack)
     await assert_pool_ready(db, pack)
+    focus = await resolve_focus(db, pack, focus_collection_id)
     await _assert_purchase_limit(db, pack, user.id, quantity=quantity)
 
     locked_user = await lock_user_for_update(db, user.id)
@@ -944,6 +1042,7 @@ async def open_pack_bulk(
         await db.flush()
         opened_items, opened_coach_items, opened_stadium_items, opened_token_items, opened_muse_items = await roll_and_create_cards(
             db, locked_user, pack, opening, dup_counts, CardSource.pack, pity_packs=config.pity_packs,
+            focus_collection_id=focus,
         )
         opening_ids.append(opening.id)
         all_opened_items.extend(opened_items)

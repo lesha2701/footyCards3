@@ -46,6 +46,8 @@ class PackOut(BaseModel):
     # "default" | "path" | "collection:<id>" — see Pack.player_pool.
     player_pool: str = "default"
     pity_enabled: bool = True
+    # «Скаутский пак»: the chance of each footballer from the chosen collection.
+    focus_chance: float = 0.0
     user_purchase_count: int = 0
     # Bought today (only counted for a pack with daily_limit_per_user).
     user_today_count: int = 0
@@ -91,6 +93,7 @@ class PackCreate(BaseModel):
     resident_drop_chance: float = Field(default=0.0, ge=0, le=1)
     player_pool: str = Field(default="default", pattern=r"^(default|path|collection:\d{1,9})$")
     pity_enabled: bool = True
+    focus_chance: float = Field(default=0.0, ge=0, le=1)
 
 
 class PackUpdate(BaseModel):
@@ -116,6 +119,7 @@ class PackUpdate(BaseModel):
     resident_drop_chance: Optional[float] = Field(default=None, ge=0, le=1)
     player_pool: Optional[str] = Field(default=None, pattern=r"^(default|path|collection:\d{1,9})$")
     pity_enabled: Optional[bool] = None
+    focus_chance: Optional[float] = Field(default=None, ge=0, le=1)
 
 
 class UserCoachCardOut(BaseModel):
@@ -203,6 +207,8 @@ class OpenPackRequest(BaseModel):
     idempotency_key: Optional[str] = None
     # Buy today's shop offer at its discount (validated server-side).
     daily_offer: bool = False
+    # «Скаутский пак»: the collection the scout searches (required there).
+    focus_collection_id: Optional[int] = None
 
 
 class DailyOfferOut(BaseModel):
@@ -219,9 +225,21 @@ class PackHistoryItemOut(BaseModel):
     times_opened: int
 
 
+class FocusCollectionOut(BaseModel):
+    """A collection the «Скаутский пак» can search, with the player's progress
+    over the cards a pack can drop."""
+
+    id: int
+    name: str
+    image_path: Optional[str] = None
+    owned: int
+    total: int
+
+
 class OpenPackBulkRequest(BaseModel):
     quantity: int = Field(ge=1, le=100)
     idempotency_key: Optional[str] = None
+    focus_collection_id: Optional[int] = None
 
 
 class PackBulkOpenResult(BaseModel):

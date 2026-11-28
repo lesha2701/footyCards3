@@ -32,6 +32,8 @@ interface PackForm {
   skill_token_drop_chance: number;
   muse_drop_chance: number;
   resident_drop_chance: number;
+  /** «Скаутский пак», %: 0 = a regular pack. */
+  focus_chance: number;
   /** "path" = the «Академия» pack: diamond slots drop only path cards. */
   player_pool: "default" | "path" | `collection:${number}`;
   guaranteed_min_rarity: Rarity | "";
@@ -60,6 +62,7 @@ function packToForm(p?: Pack): PackForm {
     skill_token_drop_chance: (p?.skill_token_drop_chance ?? 0) * 100,
     muse_drop_chance: (p?.muse_drop_chance ?? 0) * 100,
     resident_drop_chance: (p?.resident_drop_chance ?? 0) * 100,
+    focus_chance: (p?.focus_chance ?? 0) * 100,
     player_pool: (p?.player_pool as PackForm["player_pool"]) ?? "default",
     guaranteed_min_rarity: p?.guaranteed_min_rarity ?? "",
     pity_enabled: p?.pity_enabled ?? true,
@@ -111,6 +114,7 @@ export default function AdminPacksPage() {
     skill_token_drop_chance: form.skill_token_drop_chance / 100,
     muse_drop_chance: form.muse_drop_chance / 100,
     resident_drop_chance: form.resident_drop_chance / 100,
+    focus_chance: form.focus_chance / 100,
     player_pool: form.player_pool,
     guaranteed_min_rarity: form.guaranteed_min_rarity || null,
     pity_enabled: form.pity_enabled,
@@ -216,6 +220,7 @@ export default function AdminPacksPage() {
               <NumField label="Шанс жетона навыка вместо игрока (%) — 100 = пак навыков; что выпадает — в «Навыки карточек»" value={form.skill_token_drop_chance} min={0} max={100} onChange={(v) => setForm({ ...form, skill_token_drop_chance: v })} />
               <NumField label="Шанс музы вместо игрока (%) — пак «Музы»: 10; кто выпадает — в «Музы»" value={form.muse_drop_chance} min={0} max={100} onChange={(v) => setForm({ ...form, muse_drop_chance: v })} />
               <NumField label="Шанс жителя города вместо игрока (%) — паки «Жители»: 100; кто выпадает — в «Жители города»" value={form.resident_drop_chance} min={0} max={100} onChange={(v) => setForm({ ...form, resident_drop_chance: v })} />
+              <NumField label="«Скаутский пак»: шанс карты из выбранной игроком коллекции (%) — редкость не меняется; 0 = обычный пак" value={form.focus_chance} min={0} max={100} onChange={(v) => setForm({ ...form, focus_chance: v })} />
               <label className="flex flex-col gap-1">
                 <span className="text-xs text-slate-400">Пул игроков</span>
                 <select

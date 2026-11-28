@@ -79,6 +79,11 @@ class Pack(TimestampMixin, Base):
     # (town_service.pick_random_resident, the slot's rarity; diamond →
     # legendary). The «Жители» packs have 1.0 — residents only.
     resident_drop_chance: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
+    # «Скаутский пак»: > 0 makes the player pick a collection before a paid
+    # open; each footballer slot then comes from that collection with this
+    # chance — at the rarity already rolled, so the odds of a legendary never
+    # change (pack_service.focus_collections / _pick_focus_player).
+    focus_chance: Mapped[float] = mapped_column(Numeric(5, 4), default=0.0, nullable=False)
 
     rarity_probabilities: Mapped[list["PackRarityProbability"]] = relationship(
         back_populates="pack", cascade="all, delete-orphan"

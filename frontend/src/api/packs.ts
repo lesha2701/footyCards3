@@ -6,10 +6,13 @@ export async function fetchPacks(): Promise<Pack[]> {
   return data;
 }
 
-export async function openPack(packId: number, idempotencyKey: string, dailyOffer = false): Promise<PackOpenResult> {
+export async function openPack(
+  packId: number, idempotencyKey: string, dailyOffer = false, focusCollectionId: number | null = null,
+): Promise<PackOpenResult> {
   const { data } = await api.post<PackOpenResult>(`/packs/${packId}/open`, {
     idempotency_key: idempotencyKey,
     daily_offer: dailyOffer,
+    focus_collection_id: focusCollectionId,
   });
   return data;
 }
@@ -39,10 +42,26 @@ export async function fetchPackHistory(): Promise<PackHistoryItem[]> {
   return data;
 }
 
-export async function openPackBulk(packId: number, quantity: number, idempotencyKey: string): Promise<PackBulkOpenResult> {
+export async function openPackBulk(
+  packId: number, quantity: number, idempotencyKey: string, focusCollectionId: number | null = null,
+): Promise<PackBulkOpenResult> {
   const { data } = await api.post<PackBulkOpenResult>(`/packs/${packId}/open-bulk`, {
-    quantity, idempotency_key: idempotencyKey,
+    quantity, idempotency_key: idempotencyKey, focus_collection_id: focusCollectionId,
   });
+  return data;
+}
+
+/** A collection the «Скаутский пак» can search; owned / total over the cards a pack drops. */
+export interface FocusCollection {
+  id: number;
+  name: string;
+  image_path: string | null;
+  owned: number;
+  total: number;
+}
+
+export async function fetchFocusCollections(): Promise<FocusCollection[]> {
+  const { data } = await api.get<FocusCollection[]>("/packs/focus-collections");
   return data;
 }
 

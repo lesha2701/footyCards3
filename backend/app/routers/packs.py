@@ -9,6 +9,7 @@ from app.database import get_db
 from app.models.user import User
 from app.schemas.pack import (
     DailyOfferOut,
+    FocusCollectionOut,
     OpenPackBulkRequest,
     OpenPackRequest,
     PackBulkOpenResult,
@@ -18,7 +19,7 @@ from app.schemas.pack import (
 )
 from app.schemas.stars import StarsInvoiceCreateOut, StarsInvoiceStatusOut
 from app.services import shop_offer_service, stars_payment_service
-from app.services.pack_service import list_available_packs, open_pack, open_pack_bulk, recent_purchases
+from app.services.pack_service import focus_collections, list_available_packs, open_pack, open_pack_bulk, recent_purchases
 
 router = APIRouter(prefix="/packs", tags=["packs"])
 
@@ -40,6 +41,12 @@ async def get_pack_history(db: AsyncSession = Depends(get_db), user: User = Depe
     return await recent_purchases(db, user.id)
 
 
+@router.get("/focus-collections", response_model=list[FocusCollectionOut])
+async def get_focus_collections(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """The collections a «Скаутский пак» can search, with the player's progress."""
+    return await focus_collections(db, user.id)
+
+
 @router.post("/{pack_id}/open", response_model=PackOpenResult)
 async def open_pack_endpoint(
     pack_id: int,
@@ -48,7 +55,10 @@ async def open_pack_endpoint(
     user: User = Depends(get_current_user),
 ):
     await check_rate_limit(f"open_pack:{user.id}", max_calls=10, window_seconds=60)
-    return await open_pack(db, user, pack_id, payload.idempotency_key, daily_offer=payload.daily_offer)
+    return await open_pack(
+        db, user, pack_id, payload.idempotency_key, daily_offer=payload.daily_offer,
+        focus_collection_id=payload.focus_collection_id,
+    )
 
 
 @router.post("/{pack_id}/open-bulk", response_model=PackBulkOpenResult)
@@ -59,7 +69,9 @@ async def open_pack_bulk_endpoint(
     user: User = Depends(get_current_user),
 ):
     await check_rate_limit(f"open_pack_bulk:{user.id}", max_calls=5, window_seconds=60)
-    return await open_pack_bulk(db, user, pack_id, payload.quantity, payload.idempotency_key)
+    return await open_pack_bulk(
+        db, user, pack_id, payload.quantity, payload.idempotency_key, focus_collection_id=payload.focus_collection_id,
+    )
 
 
 @router.post("/{pack_id}/stars-invoice", response_model=StarsInvoiceCreateOut)
