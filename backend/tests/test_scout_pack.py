@@ -153,13 +153,16 @@ async def test_stars_scout_pack_keeps_the_collection_on_the_invoice(client, db_s
     assert rows == [(focus.id, Rarity.epic)]
 
 
-async def test_only_collections_with_the_pack_rarities(client, db_session, bot_token):
+async def test_a_collection_of_commons_is_offered_and_gives_regular_cards(client, db_session, bot_token):
+    # Every non-event collection is offered; rarities the pack doesn't roll
+    # just never come from it.
+    await create_player(db_session, rarity=Rarity.rare)
     commons = await _collection(db_session, "Только обычные", [Rarity.common, Rarity.common])
-    mixed = await _collection(db_session, "Смешанная", [Rarity.common, Rarity.epic])
-    pack = await create_pack(db_session, "scout-f", 3000, 1, {Rarity.rare: 0.5, Rarity.epic: 0.5}, focus_chance=0.3)
+    pack = await create_pack(db_session, "scout-f", 3000, 1, {Rarity.rare: 1.0}, focus_chance=1.0)
     user, headers = await _login(db_session, client, bot_token, 874006)
     listed = (await client.get(f"/api/v1/packs/{pack.id}/focus-collections", headers=headers)).json()
-    assert [c["id"] for c in listed if c["id"] in (commons.id, mixed.id)] == [mixed.id]
-    assert next(c for c in listed if c["id"] == mixed.id)["total"] == 1
-    refused = await client.post(f"/api/v1/packs/{pack.id}/open", headers=headers, json={"focus_collection_id": commons.id})
-    assert refused.status_code == 409 and refused.json()["error"]["details"]["reason"] == "focus_unavailable"
+    assert next(c for c in listed if c["id"] == commons.id)["total"] == 2
+    opened = await client.post(f"/api/v1/packs/{pack.id}/open", headers=headers, json={"focus_collection_id": commons.id})
+    assert opened.status_code == 200, opened.text
+    rows = await _collection_of_cards(db_session, user.id)
+    assert len(rows) == 1 and rows[0][1] == Rarity.rare and rows[0][0] != commons.id

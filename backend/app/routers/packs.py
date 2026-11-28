@@ -45,7 +45,8 @@ async def get_pack_history(db: AsyncSession = Depends(get_db), user: User = Depe
 @router.get("/{pack_id}/focus-collections", response_model=list[FocusCollectionOut])
 async def get_focus_collections(pack_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     """The collections this «Скаутский пак» can search, with the player's progress."""
-    return await focus_collections(db, await get_pack_or_404(db, pack_id), user.id)
+    await get_pack_or_404(db, pack_id)
+    return await focus_collections(db, user.id)
 
 
 @router.post("/{pack_id}/open", response_model=PackOpenResult)

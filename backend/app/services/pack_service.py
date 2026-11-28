@@ -302,17 +302,14 @@ async def _themed_on_sale_ids(db: AsyncSession, now: Optional[datetime] = None) 
     return out
 
 
-def _pack_rarities(pack: Pack) -> list[Rarity]:
-    return [rp.rarity for rp in pack.rarity_probabilities if float(rp.probability) > 0]
-
-
-async def focus_collections(db: AsyncSession, pack: Pack, user_id: Optional[int] = None) -> list[dict]:
-    """The collections this «Скаутский пак» can search: active, with at least
-    one card a regular pack drops at a rarity this pack rolls (a collection of
-    commons is no use to a pack without commons), not sold in their own
-    themed pack now. With the player's progress over those cards."""
+async def focus_collections(db: AsyncSession, user_id: Optional[int] = None) -> list[dict]:
+    """The collections a «Скаутский пак» can search: every active one with a
+    card a regular pack drops — so not an event's own — and not sold in its
+    own themed pack now. Rarities the pack doesn't roll (commons in a pack
+    without them) simply never come: the slot stays a regular card. With the
+    player's progress over those cards."""
     excluded = await _themed_on_sale_ids(db)
-    reachable = and_(_focus_player_filter(), Player.rarity.in_(_pack_rarities(pack)))
+    reachable = _focus_player_filter()
     totals = {cid: n for cid, n in (await db.execute(
         select(CardCollection.id, func.count(Player.id))
         .join(Player, Player.collection_id == CardCollection.id)
@@ -346,7 +343,7 @@ async def resolve_focus(db: AsyncSession, pack: Pack, collection_id: Optional[in
         return None
     if collection_id is None:
         raise ConflictError(FOCUS_REQUIRED, details={"reason": "focus_required"})
-    if collection_id not in {c["id"] for c in await focus_collections(db, pack)}:
+    if collection_id not in {c["id"] for c in await focus_collections(db)}:
         raise ConflictError(FOCUS_UNAVAILABLE, details={"reason": "focus_unavailable"})
     return collection_id
 
