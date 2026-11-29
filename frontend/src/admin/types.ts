@@ -892,6 +892,9 @@ export interface GameConfig {
   mascot_care_coins_max: number;
   mascot_coin_feeds_per_day: number;
   mascot_sad_after_days: number;
+  mascot_quest_enabled: boolean;
+  mascot_quest_xp_multiplier: number;
+  mascot_quest_coins: number;
   // «Академия»
   path_enabled: boolean;
   path_title: string;

@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { careForMascot, fetchMascots, fetchPublicMascot, type Mascot } from "@/api/mascots";
 import { IconCoin } from "@/components/icons";
 import LevelBar from "@/components/mascots/LevelBar";
 import MascotArt, { SceneBackdrop } from "@/components/mascots/MascotArt";
+import QuestBubble from "@/components/mascots/QuestBubble";
 import { formatGameError } from "@/lib/errors";
 import { RARITY_LABELS } from "@/lib/rarity";
 import { haptic, hapticNotify } from "@/lib/telegram";
@@ -60,6 +61,10 @@ export default function ProfileMascot() {
     onError: (err) => setError(formatGameError(err, "Не получилось")),
   });
 
+  // A finished quest is paid on this very fetch: show the new balance.
+  const balance = data?.balance;
+  useEffect(() => { if (balance != null) updateBalance(balance); }, [balance, updateBalance]);
+
   if (!data?.enabled) return null;
   const open = () => { haptic("light"); navigate("/mascots"); };
   if (!data.active) {
@@ -75,7 +80,9 @@ export default function ProfileMascot() {
     );
   }
   return (
-    <Card mascot={data.active} onOpen={open}>
+    <div className="flex flex-col gap-2">
+      {data.quest && <QuestBubble quest={data.quest} tail="left" />}
+      <Card mascot={data.active} onOpen={open}>
       <button
         onClick={() => care.mutate()}
         disabled={care.isPending || data.care.cared_today}
@@ -84,7 +91,8 @@ export default function ProfileMascot() {
         {data.care.cared_today ? "Сегодня уже позаботился 💚" : <>Позаботиться · +{data.care.coins} <IconCoin size={12} /></>}
       </button>
       {error && <p className="text-micro text-red-400">{error}</p>}
-    </Card>
+      </Card>
+    </div>
   );
 }
 

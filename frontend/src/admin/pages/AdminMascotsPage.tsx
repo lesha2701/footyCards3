@@ -388,7 +388,7 @@ function GrantBlock({ speciesId }: { speciesId: number }) {
 type NumKey =
   | "mascot_max_level" | "mascot_xp_per_level" | "mascot_login_xp" | "mascot_game_xp" | "mascot_games_daily_cap"
   | "mascot_care_xp" | "mascot_care_coins_base" | "mascot_care_coins_per_level" | "mascot_care_coins_max"
-  | "mascot_coin_feeds_per_day" | "mascot_sad_after_days";
+  | "mascot_coin_feeds_per_day" | "mascot_sad_after_days" | "mascot_quest_xp_multiplier" | "mascot_quest_coins";
 const NUMBERS: [NumKey, string][] = [
   ["mascot_max_level", "Максимальный уровень"],
   ["mascot_xp_per_level", "Опыт на уровень (× номер уровня)"],
@@ -401,6 +401,8 @@ const NUMBERS: [NumKey, string][] = [
   ["mascot_care_coins_max", "Монеты за заботу: потолок"],
   ["mascot_coin_feeds_per_day", "Кормлений за монеты в день"],
   ["mascot_sad_after_days", "Грустит после N дней без заботы"],
+  ["mascot_quest_xp_multiplier", "Задание дня: опыт = забота × N"],
+  ["mascot_quest_coins", "Задание дня: монеты"],
 ];
 
 function SettingsBlock() {
@@ -426,6 +428,11 @@ function SettingsBlock() {
       <label className="mb-2 flex items-center gap-2 text-sm">
         <input type="checkbox" checked={value("mascots_enabled")} onChange={(e) => setDraft({ ...draft, mascots_enabled: e.target.checked })} />
         Включить талисманов
+      </label>
+      <label className="mb-2 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={value("mascot_quest_enabled")} onChange={(e) => setDraft({ ...draft, mascot_quest_enabled: e.target.checked })} />
+        Задание дня от талисмана (сыграй в давно забытый режим, выиграй матч, открой пак, сделай обмен) — сейчас
+        {" "}{value("mascot_care_xp") * value("mascot_quest_xp_multiplier")} опыта и {value("mascot_quest_coins")} монет
       </label>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {NUMBERS.map(([k, label]) => (

@@ -1,5 +1,5 @@
 """«Талисманы» on real Postgres: parallel requests end consistent — the
-daily care pays once, a limited edition (species or background, row lock)
+daily care and the daily quest pay once, a limited edition (species or background, row lock)
 never oversells,
 coin feeding with one key charges once, one mascot stays active. Every row
 a test creates is deleted on teardown (real_pg)."""
@@ -14,6 +14,7 @@ from app.models.game_config import GameConfig
 from app.models.mascot import (
     MascotBackground,
     MascotDailyCare,
+    MascotDailyQuest,
     MascotFeeding,
     MascotFood,
     MascotSpecies,
@@ -27,6 +28,7 @@ CONFIG = GameConfig(
     mascots_enabled=True, mascot_max_level=30, mascot_xp_per_level=100, mascot_login_xp=0, mascot_game_xp=0,
     mascot_games_daily_cap=0, mascot_care_xp=40, mascot_care_coins_base=20, mascot_care_coins_per_level=5,
     mascot_care_coins_max=300, mascot_coin_feeds_per_day=5, mascot_sad_after_days=2,
+    mascot_quest_enabled=True, mascot_quest_xp_multiplier=2, mascot_quest_coins=100,
 )
 
 
@@ -143,3 +145,26 @@ async def test_limited_background_never_oversells(real_pg):
             select(UserMascotBackground).where(UserMascotBackground.background_id == bid)
         )).unique().scalars().all()
         assert (await s.get(MascotBackground, bid)).sold_count == 2 and sorted(r.serial_number for r in rows) == [1, 2]
+
+
+async def test_parallel_refresh_asks_one_quest_and_pays_it_once(real_pg, monkeypatch):
+    from app.models.pack import Pack, PackOpening
+
+    monkeypatch.setattr(mascot_service, "QUEST_WEIGHTS", {"open_pack": 1})
+    uid = await _user(real_pg, balance=0)
+    sid = await _species(real_pg, is_starter=True)
+    await _as(real_pg, uid, lambda s, u: mascot_service.pick_starter(s, u, sid))
+    await asyncio.gather(*[_as(real_pg, uid, mascot_service.refresh) for _ in range(4)])
+    async with real_pg() as s:
+        quests = (await s.execute(select(MascotDailyQuest).where(MascotDailyQuest.user_id == uid))).scalars().all()
+        assert len(quests) == 1 and quests[0].kind == "open_pack" and quests[0].completed_at is None
+        pack = Pack(slug=f"quest-{uuid.uuid4().hex[:8]}", name="Пак", price=0)
+        s.add(pack)
+        await s.flush()
+        s.add(PackOpening(user_id=uid, pack_id=pack.id, price_paid=0, created_at=quests[0].created_at))
+        await s.commit()
+    await asyncio.gather(*[_as(real_pg, uid, mascot_service.refresh) for _ in range(4)])
+    async with real_pg() as s:
+        quest = (await s.execute(select(MascotDailyQuest).where(MascotDailyQuest.user_id == uid))).scalar_one()
+        assert quest.completed_at is not None and quest.coins == 100 and quest.xp == 80
+        assert (await s.get(User, uid)).balance == 100

@@ -1864,3 +1864,8 @@ class GameConfig(TimestampMixin, Base):
     mascot_care_coins_max: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
     mascot_coin_feeds_per_day: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     mascot_sad_after_days: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
+    # «Задание талисмана» (one a local day): done → mascot_care_xp ×
+    # mascot_quest_xp_multiplier XP and mascot_quest_coins coins.
+    mascot_quest_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    mascot_quest_xp_multiplier: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
+    mascot_quest_coins: Mapped[int] = mapped_column(Integer, default=100, nullable=False)

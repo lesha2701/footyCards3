@@ -1090,6 +1090,9 @@ class GameConfigOut(BaseModel):
     mascot_care_coins_max: int = 300
     mascot_coin_feeds_per_day: int = 5
     mascot_sad_after_days: int = 2
+    mascot_quest_enabled: bool = True
+    mascot_quest_xp_multiplier: int = 2
+    mascot_quest_coins: int = 100
     muse_date_required: bool = True
     muse_inspiration_hours: int = 36
     pity_packs: int = 0
@@ -2088,6 +2091,9 @@ class GameConfigUpdate(BaseModel):
     mascot_care_coins_max: Optional[int] = Field(default=None, ge=0, le=100_000)
     mascot_coin_feeds_per_day: Optional[int] = Field(default=None, ge=0, le=1000)
     mascot_sad_after_days: Optional[int] = Field(default=None, ge=1, le=365)
+    mascot_quest_enabled: Optional[bool] = None
+    mascot_quest_xp_multiplier: Optional[int] = Field(default=None, ge=0, le=100)
+    mascot_quest_coins: Optional[int] = Field(default=None, ge=0, le=100_000)
 
     @field_validator("ptour_place_skill_tokens")
     @classmethod

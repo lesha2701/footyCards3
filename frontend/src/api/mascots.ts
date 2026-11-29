@@ -129,6 +129,19 @@ export interface MascotBackground extends MascotScene {
   serial_number: number | null;
 }
 
+/** «Задание талисмана»: today's ask; «Перейти» opens `route`. */
+export interface MascotQuest {
+  kind: "play_mode" | "win_match" | "open_pack" | "trade";
+  mode: string | null;
+  title: string;
+  hint: string;
+  route: string;
+  done: boolean;
+  xp: number;
+  coins: number;
+  xp_multiplier: number;
+}
+
 export interface MascotView {
   enabled: boolean;
   active: Mascot | null;
@@ -142,6 +155,7 @@ export interface MascotView {
   care: { cared_today: boolean; xp: number; coins: number };
   growth: { login_xp: number; game_xp: number; games_daily_cap: number; games_today: number };
   coin_feeds_left: number;
+  quest?: MascotQuest | null;
   balance: number;
   new_balance?: number;
   cared_coins?: number;

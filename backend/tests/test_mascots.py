@@ -444,6 +444,7 @@ async def test_backgrounds_free_default_buy_put_on_and_stars(client, db_session,
     assert public["active"]["background"]["id"] == space.id
 
 
+
 async def test_pvp_match_shows_both_players_mascots(client, db_session, bot_token):
     from app.models.enums import PenaltyMatchStatus, PenaltyOpponentType
     from app.models.penalty import PenaltyMatch
@@ -480,6 +481,102 @@ async def test_pvp_match_shows_both_players_mascots(client, db_session, bot_toke
     off = (await client.get(url, headers=a_headers)).json()
     assert off["my_mascot"] is None and off["opponent_mascot"] is None
 
+
+
+# --- «Задание талисмана» -------------------------------------------------------------------------
+
+
+def _penalty(a_id, b_id, **kw):
+    from app.models.enums import PenaltyMatchStatus, PenaltyOpponentType
+    from app.models.penalty import PenaltyMatch
+
+    data = dict(user_id=a_id, opponent_user_id=b_id, opponent_name="Соперник", opponent_type=PenaltyOpponentType.friend,
+                status=PenaltyMatchStatus.in_progress, server_state={})
+    data.update(kw)
+    return PenaltyMatch(**data)
+
+
+PENALTY_MODE = ("Пенальти", "/play/penalty", None)
+
+
+async def test_quest_asks_a_stale_mode_and_pays_once(client, db_session, bot_token, monkeypatch):
+    from app.models.mascot import MascotDailyQuest
+
+    await _config(db_session, mascot_quest_coins=150, mascot_quest_xp_multiplier=3, mascot_care_xp=40,
+                  mascot_game_xp=0, mordoboi_enabled=False)
+    monkeypatch.setattr(mascot_service, "QUEST_WEIGHTS", {"play_mode": 1})
+    # Мордобой is switched off: never asked although never played.
+    monkeypatch.setattr(mascot_service, "QUEST_MODES", {
+        "penalty_pvp": PENALTY_MODE, "mordoboi": ("Мордобой", "/play/mordoboi", "mordoboi_enabled"),
+    })
+    fox = await _species(db_session)
+    headers, user = await _register(client, db_session, 840041, bot_token, balance=1000)
+    _, other = await _register(client, db_session, 840042, bot_token)
+    assert (await client.get(API, headers=headers)).json()["quest"] is None  # no mascot yet
+    await client.post(f"{API}/starter", headers=headers, json={"species_id": fox.id})
+    # Played long ago (as the invited side) — counts as «давно».
+    db_session.add(_penalty(other.id, user.id, created_at=datetime.now(timezone.utc) - timedelta(days=10)))
+    await db_session.commit()
+
+    body = (await client.get(API, headers=headers)).json()
+    quest = body["quest"]
+    assert quest["kind"] == "play_mode" and quest["mode"] == "penalty_pvp" and quest["route"] == "/play/penalty"
+    assert quest["title"] == "Сыграй в «Пенальти»" and not quest["done"]
+    assert quest["xp"] == 120 and quest["coins"] == 150 and quest["xp_multiplier"] == 3
+    xp_before, balance_before = body["active"]["total_xp"], body["balance"]
+    # Nothing new since it was asked → still waiting.
+    assert not (await client.get(API, headers=headers)).json()["quest"]["done"]
+
+    db_session.add(_penalty(user.id, other.id))
+    await db_session.commit()
+    body = (await client.get(API, headers=headers)).json()
+    assert body["quest"]["done"] and body["balance"] == balance_before + 150
+    assert body["active"]["total_xp"] == xp_before + 120
+    # Paid once, one quest a day.
+    body = (await client.get(API, headers=headers)).json()
+    assert body["quest"]["done"] and body["balance"] == balance_before + 150
+    paid = (await db_session.execute(select(func.count()).select_from(CoinTransaction).where(
+        CoinTransaction.user_id == user.id, CoinTransaction.type == TransactionType.mascot_quest_coins,
+    ))).scalar_one()
+    assert paid == 1
+    assert (await db_session.execute(select(func.count()).select_from(MascotDailyQuest))).scalar_one() == 1
+
+
+async def test_quest_prefers_never_played_modes_and_counts_a_win_from_either_side(client, db_session, bot_token, monkeypatch):
+    from app.models.enums import MatchResult
+
+    await _config(db_session, mascot_quest_coins=100)
+    monkeypatch.setattr(mascot_service, "QUEST_MODES", {
+        "penalty_pvp": PENALTY_MODE, "kontra": ("Контратака", "/play/kontra", "kontra_enabled"),
+    })
+    fox = await _species(db_session)
+    a_headers, a = await _register(client, db_session, 840043, bot_token)
+    b_headers, b = await _register(client, db_session, 840044, bot_token)
+    for headers in (a_headers, b_headers):
+        await client.post(f"{API}/starter", headers=headers, json={"species_id": fox.id})
+    db_session.add(_penalty(a.id, b.id, created_at=datetime.now(timezone.utc) - timedelta(days=1)))
+    await db_session.commit()
+
+    monkeypatch.setattr(mascot_service, "QUEST_WEIGHTS", {"play_mode": 1})
+    quest = (await client.get(API, headers=a_headers)).json()["quest"]
+    assert quest["mode"] == "kontra" and quest["route"] == "/play/kontra"  # never played beats «давно»
+
+    monkeypatch.setattr(mascot_service, "QUEST_WEIGHTS", {"win_match": 1})
+    quest = (await client.get(API, headers=b_headers)).json()["quest"]
+    assert quest["kind"] == "win_match" and quest["route"] == "/play"
+    now = datetime.now(timezone.utc)
+    # b invited a and lost (result is from the creator's side) — not a win for b…
+    db_session.add(_penalty(b.id, a.id, result=MatchResult.loss, resolved_at=now))
+    await db_session.commit()
+    assert not (await client.get(API, headers=b_headers)).json()["quest"]["done"]
+    # …a invited b and lost: b won.
+    db_session.add(_penalty(a.id, b.id, result=MatchResult.loss, resolved_at=now))
+    await db_session.commit()
+    body = (await client.get(API, headers=b_headers)).json()
+    assert body["quest"]["done"] and body["quest"]["coins"] == 100
+
+    await _config(db_session, mascot_quest_enabled=False)
+    assert (await client.get(API, headers=b_headers)).json()["quest"] is None
 
 
 # --- admin --------------------------------------------------------------------------------------

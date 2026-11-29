@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Mascot, MascotAnchors, MascotBackground, MascotSpecies, MascotView } from "@/api/mascots";
+import type { Mascot, MascotAnchors, MascotBackground, MascotQuest, MascotSpecies, MascotView } from "@/api/mascots";
 import MatchMascot from "@/components/mascots/MatchMascot";
-import { PublicMascot } from "@/components/mascots/ProfileMascot";
+import ProfileMascot, { PublicMascot } from "@/components/mascots/ProfileMascot";
 import MascotsPage from "@/pages/MascotsPage";
 
 const anchors: MascotAnchors = { head: [50, 17, 32], eyes: [50, 30, 26], neck: [50, 44, 20], back: [50, 42, 44], feet: [50, 95, 26] };
@@ -151,5 +151,37 @@ describe("match mascot", () => {
     expect(screen.getByLabelText("Талисман Рыжик, уровень 12")).toHaveTextContent("12");
     rerender(<MatchMascot mascot={null} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("mascot quest", () => {
+  const quest: MascotQuest = {
+    kind: "play_mode", mode: "stratego", title: "Сыграй в «Футбольное Стратего»", hint: "Давно мы туда не заглядывали!",
+    route: "/play/stratego", done: false, xp: 80, coins: 100, xp_multiplier: 2,
+  };
+
+  it("asks above the mascot on the profile and «Перейти» opens the mode", async () => {
+    api.view = { ...base, can_pick_starter: false, active: mascot, mascots: [mascot], quest };
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/profile"]}>
+          <Routes>
+            <Route path="/profile" element={<ProfileMascot />} />
+            <Route path="/play/stratego" element={<p>stratego page</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Сыграй в «Футбольное Стратего»")).toBeInTheDocument();
+    expect(screen.getByText("Талисман просит")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Перейти" }));
+    expect(await screen.findByText("stratego page")).toBeInTheDocument();
+  });
+
+  it("shows a done quest on the mascot page, no «Перейти»", async () => {
+    api.view = { ...base, can_pick_starter: false, active: mascot, mascots: [mascot], quest: { ...quest, done: true } };
+    wrap(<MascotsPage />);
+    expect(await screen.findByText("Задание выполнено!")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Перейти" })).not.toBeInTheDocument();
   });
 });

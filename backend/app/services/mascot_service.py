@@ -30,12 +30,19 @@ DEFAULT_ANCHORS for the gaps).
 Stars products (shop_product_service): "mascot_species:<id>",
 "mascot_food:<id>" (fed to the active mascot), "mascot_outfit:<id>",
 "mascot_background:<id>".
+«Задание талисмана» (MascotDailyQuest): once a local day the mascot asks
+for one action — play a mode the player hasn't been to for longest, win a
+match, open a pack or make a trade. GET /mascots creates it and checks it
+lazily from the modes' own tables (only what happened after it was asked);
+done → mascot_care_xp × mascot_quest_xp_multiplier XP and
+mascot_quest_coins, once (completed_at under the player's row lock).
 PvP match screens (penalty, Tactico, Stratego, Mordoboi) show both players'
 active mascots next to their names: `match_badges`, cached for _BADGE_TTL
 so a polled match costs no queries (a player's own changes drop his entry).
 Every write takes the player's row lock first (wallet_service).
 `mascots_enabled=False` closes the feature (profiles hide it).
 """
+import random
 import re
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
@@ -52,6 +59,7 @@ from app.models.game_config import GameConfig
 from app.models.mascot import (
     MascotBackground,
     MascotDailyCare,
+    MascotDailyQuest,
     MascotFeeding,
     MascotFood,
     MascotOutfit,
@@ -93,6 +101,19 @@ _REFUND_COINS_PER_STAR = 100
 _GAMES_CATCH_UP_DAYS = 30
 # GET /mascots re-counts logins and games at most this often.
 _SYNC_EVERY = timedelta(seconds=60)
+# «Задание талисмана»: modes it may send the player to (MODE_SOURCES key →
+# name, Mini App route, the GameConfig switch that hides the mode).
+QUEST_MODES: dict[str, tuple[str, str, Optional[str]]] = {
+    "arena": ("Card Arena", "/play/arena", None),
+    "tactico": ("Тактико", "/play/tactico", None),
+    "stratego": ("Футбольное Стратего", "/play/stratego", None),
+    "mordoboi": ("Мордобой", "/play/mordoboi", "mordoboi_enabled"),
+    "kontra": ("Контратака", "/play/kontra", "kontra_enabled"),
+    "magic": ("Мяч и Магия", "/play/magic", "magic_enabled"),
+    "magnate": ("Футбольный магнат", "/play/magnate", None),
+}
+# How often each kind is asked (a trade needs another player: rarer).
+QUEST_WEIGHTS = {"play_mode": 4, "win_match": 2, "open_pack": 2, "trade": 1}
 # Match screens poll every few seconds: a player's badge is reused this long.
 _BADGE_TTL = timedelta(seconds=45)
 _badge_cache: dict[int, tuple[datetime, Optional[dict]]] = {}
@@ -364,6 +385,7 @@ async def view(db: AsyncSession, user: User) -> dict:
     active = next((m for m in mascots if m.is_active), None)
     cared = active is not None and active.last_care_day == today
     feeds = await _coin_feeds_today(db, user.id, today)
+    quest = await _today_quest(db, user.id, today) if active and config.mascot_quest_enabled else None
     return {
         "enabled": config.mascots_enabled,
         "active": mascot_out(active, config, outfits_by_id, today, scenes) if active else None,
@@ -387,6 +409,7 @@ async def view(db: AsyncSession, user: User) -> dict:
             "games_today": active.games_counted if active and active.games_day == today else 0,
         },
         "coin_feeds_left": max(0, config.mascot_coin_feeds_per_day - feeds),
+        "quest": quest_out(quest, config) if quest else None,
         "balance": user.balance,
     }
 
@@ -464,6 +487,170 @@ async def match_sides(db: AsyncSession, viewer_id: int, opponent_user_id: Option
     }
 
 
+# --- «Задание талисмана» -------------------------------------------------------------------
+
+
+def _quest_modes(config: GameConfig) -> list[str]:
+    return [k for k, (_n, _r, flag) in QUEST_MODES.items() if flag is None or getattr(config, flag, True)]
+
+
+def _quest_rewards(config: GameConfig) -> tuple[int, int]:
+    return max(0, config.mascot_care_xp * config.mascot_quest_xp_multiplier), max(0, config.mascot_quest_coins)
+
+
+def quest_out(quest: MascotDailyQuest, config: GameConfig) -> dict:
+    xp, coins = (quest.xp, quest.coins) if quest.completed_at else _quest_rewards(config)
+    if quest.kind == "play_mode":
+        name, route, _ = QUEST_MODES.get(quest.mode or "", (quest.mode or "", "/play", None))
+        title, hint = f"Сыграй в «{name}»", "Давно мы туда не заглядывали!"
+    elif quest.kind == "win_match":
+        title, hint, route = "Выиграй матч", "Арена, Тактико, Стратего, Мордобой или Пенальти", "/play"
+    elif quest.kind == "open_pack":
+        title, hint, route = "Открой пак", "Хочу посмотреть, кто попадётся!", "/packs"
+    else:
+        title, hint, route = "Сделай обмен", "Обменяйся картами с другим игроком", "/trades"
+    return {
+        "kind": quest.kind, "mode": quest.mode, "title": title, "hint": hint, "route": route,
+        "done": quest.completed_at is not None, "xp": xp, "coins": coins,
+        "xp_multiplier": config.mascot_quest_xp_multiplier,
+    }
+
+
+async def _last_played(db: AsyncSession, user_id: int, keys: list[str]) -> dict[str, Optional[datetime]]:
+    from app.services.admin_analytics_service import MODE_SOURCES
+
+    out: dict[str, Optional[datetime]] = {}
+    for src in MODE_SOURCES:
+        if src.key not in keys:
+            continue
+        last = None
+        for col in src.user_cols:
+            q = select(func.max(src.ts)).select_from(src.model)
+            if src.join is not None:
+                q = q.join(*src.join)
+            ts = (await db.execute(q.where(col == user_id))).scalar_one_or_none()
+            if ts is not None and (last is None or ensure_aware(ts) > last):
+                last = ensure_aware(ts)
+        out[src.key] = last
+    return out
+
+
+async def _pick_quest(db: AsyncSession, user_id: int, config: GameConfig, today: date) -> tuple[str, Optional[str]]:
+    """Today's ask: a mode the player has never played or left longest ago
+    (one of the two stalest), or a win / a pack / a trade."""
+    rng = random.Random(f"mascot-quest:{user_id}:{today.isoformat()}")
+    modes = _quest_modes(config)
+    weights = {k: w for k, w in QUEST_WEIGHTS.items() if k != "play_mode" or modes}
+    kind = rng.choices(list(weights), weights=list(weights.values()))[0]
+    if kind != "play_mode":
+        return kind, None
+    last = await _last_played(db, user_id, modes)
+    never = [m for m in modes if last.get(m) is None]
+    if never:
+        return kind, rng.choice(never)
+    stalest = sorted(modes, key=lambda m: last[m])[:2]
+    return kind, rng.choice(stalest)
+
+
+async def _quest_done(db: AsyncSession, quest: MascotDailyQuest) -> bool:
+    """Did the player do what was asked after it was asked?"""
+    since = ensure_aware(quest.created_at)
+    uid = quest.user_id
+    if quest.kind == "play_mode":
+        from app.services.admin_analytics_service import MODE_SOURCES
+
+        src = next((s for s in MODE_SOURCES if s.key == quest.mode), None)
+        if src is None:
+            return False
+        for col in src.user_cols:
+            q = select(src.ts).select_from(src.model)
+            if src.join is not None:
+                q = q.join(*src.join)
+            if (await db.execute(q.where(col == uid, src.ts >= since).limit(1))).first():
+                return True
+        return False
+    if quest.kind == "open_pack":
+        from app.models.pack import PackOpening
+
+        return (await db.execute(
+            select(PackOpening.id).where(PackOpening.user_id == uid, PackOpening.created_at >= since).limit(1)
+        )).first() is not None
+    if quest.kind == "trade":
+        from app.models.enums import TradeStatus
+        from app.models.trade import TradeOffer
+
+        # Only trades that count for tasks (the per-pair daily cap against farms).
+        return (await db.execute(select(TradeOffer.id).where(
+            (TradeOffer.sender_id == uid) | (TradeOffer.receiver_id == uid),
+            TradeOffer.status == TradeStatus.accepted, TradeOffer.resolved_at >= since,
+            TradeOffer.counts_for_progress.is_(True),
+        ).limit(1))).first() is not None
+    if quest.kind == "win_match":
+        from app.models.enums import MatchResult
+        from app.models.match import Match
+        from app.models.mordoboi import MordoboiMatch
+        from app.models.penalty import PenaltyMatch
+        from app.models.stratego import StrategoMatch
+        from app.models.tactico import TacticoMatch
+
+        if (await db.execute(select(Match.id).where(
+            Match.user_id == uid, Match.result == MatchResult.win, Match.created_at >= since,
+        ).limit(1))).first():
+            return True
+        # `result` is from the creator's side: the other side wins on a «loss».
+        for model in (TacticoMatch, StrategoMatch, MordoboiMatch, PenaltyMatch):
+            won = ((model.user_id == uid) & (model.result == MatchResult.win)) | (
+                (model.opponent_user_id == uid) & (model.result == MatchResult.loss))
+            if (await db.execute(select(model.id).where(won, model.resolved_at >= since).limit(1))).first():
+                return True
+        return False
+    return False
+
+
+async def _today_quest(db: AsyncSession, user_id: int, today: date, lock: bool = False) -> Optional[MascotDailyQuest]:
+    q = select(MascotDailyQuest).where(MascotDailyQuest.user_id == user_id, MascotDailyQuest.quest_date == today)
+    if lock:
+        q = q.with_for_update().execution_options(populate_existing=True)
+    return (await db.execute(q)).scalar_one_or_none()
+
+
+async def _quest_tick(db: AsyncSession, user: User, config: GameConfig) -> None:
+    """GET /mascots: asks today's quest, or pays it once it is done.
+    Reads first; takes the player's row lock only to write."""
+    if not config.mascot_quest_enabled:
+        return
+    today = local_today()
+    quest = await _today_quest(db, user.id, today)
+    if quest is not None and (quest.completed_at is not None or not await _quest_done(db, quest)):
+        return
+    locked = await lock_user_for_update(db, user.id)
+    mascot = await _active_locked(db, locked.id)
+    if mascot is None:
+        await db.rollback()
+        return
+    quest = await _today_quest(db, locked.id, today, lock=True)
+    if quest is None:
+        kind, mode = await _pick_quest(db, locked.id, config, today)
+        db.add(MascotDailyQuest(user_id=locked.id, quest_date=today, kind=kind, mode=mode, user_mascot_id=mascot.id))
+    elif quest.completed_at is None and await _quest_done(db, quest):
+        xp, coins = _quest_rewards(config)
+        await _sync(db, mascot, config)
+        add_xp(mascot, xp, config)
+        quest.completed_at = datetime.now(timezone.utc)
+        quest.user_mascot_id, quest.xp, quest.coins = mascot.id, xp, coins
+        db.add(quest)
+        if coins > 0:
+            await credit_coins(
+                db, locked, coins, TransactionType.mascot_quest_coins, "Талисман: задание дня",
+                related_object_type="user_mascot", related_object_id=mascot.id,
+            )
+        forget_badge(locked.id)
+    try:
+        await db.commit()
+    except IntegrityError:  # a parallel request asked today's quest first
+        await db.rollback()
+
+
 # --- actions --------------------------------------------------------------------------------
 
 
@@ -517,6 +704,9 @@ async def refresh(db: AsyncSession, user: User) -> dict:
             if mascot is not None:
                 await _sync(db, mascot, config)
                 await db.commit()
+        if active is not None:
+            await _quest_tick(db, user, config)
+            await db.refresh(user)
     return await view(db, user)
 
 

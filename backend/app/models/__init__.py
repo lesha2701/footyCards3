@@ -129,6 +129,7 @@ from app.models.muse import Muse, MuseAccessory, MuseCollection, MuseDailyClaim,
 from app.models.mascot import (
     MascotBackground,
     MascotDailyCare,
+    MascotDailyQuest,
     MascotFeeding,
     MascotFood,
     MascotOutfit,
@@ -159,6 +160,7 @@ from app.models.club_stadium_card import ClubStadiumCard
 __all__ = [
     "MascotBackground",
     "MascotDailyCare",
+    "MascotDailyQuest",
     "MascotFeeding",
     "MascotFood",
     "MascotOutfit",

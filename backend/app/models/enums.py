@@ -182,6 +182,7 @@ class TransactionType(str, enum.Enum):
     mascot_purchase = "mascot_purchase"
     mascot_care_coins = "mascot_care_coins"
     mascot_refund = "mascot_refund"
+    mascot_quest_coins = "mascot_quest_coins"
     club_reward = "club_reward"
     weekly_cup_prize = "weekly_cup_prize"
     match_day_reward = "match_day_reward"

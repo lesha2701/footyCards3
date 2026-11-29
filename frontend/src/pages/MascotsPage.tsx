@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   buyMascotBackground, buyMascotOutfit, buyMascotSpecies, careForMascot, createMascotStarsInvoice, equipMascotOutfit,
@@ -10,6 +10,7 @@ import EmptyState from "@/components/common/EmptyState";
 import { IconCoin } from "@/components/icons";
 import LevelBar from "@/components/mascots/LevelBar";
 import MascotArt, { MascotPicture } from "@/components/mascots/MascotArt";
+import QuestBubble from "@/components/mascots/QuestBubble";
 import { formatGameError } from "@/lib/errors";
 import { RARITY_LABELS } from "@/lib/rarity";
 import { payShopWithStars } from "@/lib/shopStars";
@@ -79,6 +80,9 @@ export default function MascotsPage() {
   const [error, setError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const { data } = useQuery({ queryKey: ["mascots"], queryFn: fetchMascots });
+  // A finished quest is paid on the fetch itself: keep the header balance in step.
+  const balance = data?.balance;
+  useEffect(() => { if (balance != null) updateBalance(balance); }, [balance, updateBalance]);
 
   const apply = (view: MascotView, message?: string) => {
     queryClient.setQueryData(["mascots"], view);
@@ -162,6 +166,7 @@ export default function MascotsPage() {
         </section>
       ) : active && (
         <section className="flex flex-col items-center rounded-2xl bg-gradient-to-b from-accent-lime/10 to-bg-surface p-4 text-center">
+          {data.quest && <QuestBubble quest={data.quest} className="mb-2.5 w-full max-w-xs text-left" />}
           <MascotArt mascot={active} size={232} frame="scene" />
           {renaming != null ? (
             <form className="mt-2 flex w-full max-w-xs gap-2"

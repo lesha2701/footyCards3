@@ -193,6 +193,30 @@ class MascotDailyCare(Base):
     __table_args__ = (UniqueConstraint("user_id", "care_date", name="uq_mascot_daily_cares_user_day"),)
 
 
+class MascotDailyQuest(Base):
+    """«Задание талисмана»: once a local day the active mascot asks for one
+    action (play a mode the player hasn't been to for long, win a match, open
+    a pack, make a trade). Checked lazily on GET /mascots from the modes'
+    own tables; done → XP and coins once (completed_at set under the
+    player's row lock; the (user, day) unique key keeps one quest a day)."""
+    __tablename__ = "mascot_daily_quests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    quest_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # play_mode | win_match | open_pack | trade
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    # play_mode: the MODE_SOURCES key (mascot_service.QUEST_MODES).
+    mode: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    user_mascot_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_mascots.id", ondelete="SET NULL"), nullable=True)
+    xp: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    coins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (UniqueConstraint("user_id", "quest_date", name="uq_mascot_daily_quests_user_day"),)
+
+
 class MascotFeeding(Base):
     __tablename__ = "mascot_feedings"
 
