@@ -207,7 +207,10 @@ Main features:
   `["loans_in"]` / `["loan_offers"]`): in the window an alumnus up to `loan_max_age` goes for a
   season to a president's club the owner knows; nobody sells him meanwhile, his home place stays
   taken (`out_count`), `return_due` brings him back before the next season's clubs are prepared,
-  +`loan_peak_bonus` peak while he grows. «Раздевалка» (`manager_dressing.py`, no
+  +`loan_peak_bonus` peak while he grows. «Еврокубок» (`manager_euro.py`, a `manager_cups` row
+  keyed "E" + the season — `manager_cup.NOT_EURO` keeps the cup off it): the 8 strongest clubs of
+  a season (division, then XI rating), two seeded groups of four, crosswise semi-finals and the
+  final at `euro_round_hours`; prizes `euro_prizes_pct`, `office["euro_titles"]` in the museum. «Раздевалка» (`manager_dressing.py`, no
   table: `office["captain"]` / `office["favourite"]`, league `state["mood"]`,
   team `dressing`): the captain in the XI lifts every line and calms the
   unrest; a contract / catalog / alumnus footballer out of the matchday squad

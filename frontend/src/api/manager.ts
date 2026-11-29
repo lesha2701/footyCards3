@@ -1733,7 +1733,7 @@ export interface ManagerMuseumView {
   /** +% to the home tickets from the legends (frozen at the season start). */
   legend_pct: number;
   rules: { seasons: number; ticket_pct: number; max_pct: number };
-  titles: number; seasons_played: number; best_division: string | null;
+  titles: number; euro_titles: number; seasons_played: number; best_division: string | null;
   derby_trophies: { vs: string; season: string; streak: number }[];
 }
 
@@ -1774,5 +1774,32 @@ export async function offerManagerLoan(alumnusId: number, clubId: number): Promi
 
 export async function answerManagerLoan(alumnusId: number, accept: boolean): Promise<ManagerLoansView> {
   const { data } = await api.post<ManagerLoansView>("/manager/loans/answer", { alumnus_id: alumnusId, accept });
+  return data;
+}
+
+// --- «Еврокубок» ---------------------------------------------------------------------------------
+
+export interface ManagerEuroMatch {
+  a: string | null; b: string | null; hs: number | null; as: number | null; pens: number[] | null;
+  winner: string | null; mine: boolean; bye: boolean; group: number | null; ko: boolean;
+}
+
+export interface ManagerEuroRow { club_id: number; name: string | null; p: number; w: number; d: number; l: number; gf: number; ga: number; pts: number; mine: boolean }
+
+export interface ManagerEuroView {
+  enabled: boolean; clubs: number; titles: number;
+  prizes: { stage: string; amount: number }[];
+  history: { season_key: string; winner: string | null }[];
+  euro: null | {
+    season_key: string; status: "active" | "finished"; played: number; total: number; next_at: string | null;
+    groups: { name: string; table: ManagerEuroRow[] }[];
+    results: ManagerEuroMatch[][];
+    next: ManagerEuroMatch[];
+    in: boolean; winner: string | null;
+  };
+}
+
+export async function fetchManagerEuro(): Promise<ManagerEuroView> {
+  const { data } = await api.get<ManagerEuroView>("/manager/euro");
   return data;
 }

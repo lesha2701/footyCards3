@@ -18,7 +18,7 @@ export default function MuseumPanel() {
         {data.legend_pct > 0 && <span className="ml-auto rounded-full bg-amber-400/15 px-2 py-0.5 text-micro font-bold text-amber-200">билеты +{data.legend_pct}%</span>}
       </div>
       <div className="grid grid-cols-3 gap-1.5 text-center">
-        <div className="rounded-xl bg-black/25 py-1.5"><p className="text-body font-bold text-ink-chalk">🏆 {data.titles}</p><p className="text-[10px] text-ink-mist">титулов</p></div>
+        <div className="rounded-xl bg-black/25 py-1.5"><p className="text-body font-bold text-ink-chalk">🏆 {data.titles}{data.euro_titles > 0 && <span className="text-sky-300"> · 🌍 {data.euro_titles}</span>}</p><p className="text-[10px] text-ink-mist">титулов</p></div>
         <div className="rounded-xl bg-black/25 py-1.5"><p className="text-body font-bold text-ink-chalk">{data.seasons_played}</p><p className="text-[10px] text-ink-mist">сезонов</p></div>
         <div className="rounded-xl bg-black/25 py-1.5"><p className="truncate px-1 text-caption font-bold text-ink-chalk">{data.best_division ?? "—"}</p><p className="text-[10px] text-ink-mist">лучший дивизион</p></div>
       </div>

@@ -41,6 +41,7 @@ import { CupPanel, NewsPanel } from "@/components/manager/CupNewsPanel";
 import { ListSkeleton } from "@/components/common/Skeleton";
 import { IconCoin, IconProfile, IconSearch, IconTrophy } from "@/components/icons";
 import DressingRoom from "@/components/manager/DressingRoom";
+import EuroPanel from "@/components/manager/EuroPanel";
 import LoansPanel from "@/components/manager/LoansPanel";
 import MuseumPanel from "@/components/manager/MuseumPanel";
 import RivalsPanel from "@/components/manager/RivalsPanel";
@@ -1090,6 +1091,7 @@ function LeagueTab({ view, onError }: { view: ManagerView; onError: (e: unknown)
     <div className="flex flex-col gap-3">
       <NewsPanel />
       <CupPanel />
+      <EuroPanel />
       <RivalsPanel />
       {league ? <div data-focus="table" className="rounded-2xl"><LeagueTable league={league} onClub={setClubId} /></div> : (
         <EmptyState icon={IconTrophy} title="Лиги пока нет" description="Лиги собираются, когда закрывается трансферное окно." />

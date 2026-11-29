@@ -86,6 +86,7 @@ from app.services import manager_coach as coach
 from app.services import manager_dressing as dressing
 from app.services import manager_scout_net as scout_net
 from app.services import manager_loans as loans
+from app.services import manager_euro as euro
 from app.services import manager_rivals as rivals
 from app.services import manager_filial as filial
 from app.services import manager_cup as cup, manager_events as events, manager_perks as perks, manager_exchange as exchange, manager_finance as finance, manager_tactics as tactics, trade_guard_service, wallet_service
@@ -1969,6 +1970,7 @@ async def ensure_season(db: AsyncSession, now: Optional[datetime] = None) -> boo
                     related_object_type=RELATED, related_object_id=club.id,
                 )
     await cup.create(db, key, starts, [p["club"] for p in prepared], config)  # «Кубок менеджеров» of the season
+    await euro.create(db, key, starts, prepared, config)  # «Еврокубок»: the strongest clubs across the divisions
     await _record_values(db, key, config)
     await db.commit()
     return True
@@ -2409,7 +2411,7 @@ async def resolve_all_due(db: AsyncSession, now: Optional[datetime] = None) -> i
     played = sum([await resolve_league(db, league_id, now) for league_id in ids])
     await perks.remind(db, now)
     await assistant.window_sweep(db, now)  # «Помощник»: the window's chores before it closes
-    return played + await cup.resolve(db, now)
+    return played + await cup.resolve(db, now) + await euro.resolve(db, now)
 
 
 # --- view -----------------------------------------------------------------------------------

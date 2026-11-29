@@ -15,7 +15,7 @@ describe("MuseumPanel", () => {
   it("lists the legends and their ticket bonus", async () => {
     fetchManagerMuseum.mockResolvedValue({
       legends: [{ id: 1, name: "Легенда", flag: "🇧🇷", position: "ST", peak: 82, goals: 40, seasons: 12, source: "scout" }],
-      legend_pct: 3, rules: { seasons: 5, ticket_pct: 3, max_pct: 15 }, titles: 2, seasons_played: 20, best_division: "Высшая лига",
+      legend_pct: 3, rules: { seasons: 5, ticket_pct: 3, max_pct: 15 }, titles: 2, euro_titles: 1, seasons_played: 20, best_division: "Высшая лига",
       derby_trophies: [{ vs: "Совы", season: "2026-W47", streak: 3 }],
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

@@ -102,6 +102,7 @@ async def view(db: AsyncSession, user: User) -> dict:
         "legend_pct": legend_pct(len(found), config),
         "rules": {"seasons": int(c["legend_seasons"]), "ticket_pct": int(c["legend_ticket_pct"]), "max_pct": int(c["legend_max_pct"])},
         "titles": int(club.titles or 0),
+        "euro_titles": int(office.get("euro_titles") or 0),
         "seasons_played": int(club.seasons_played or 0),
         "best_division": ms.division_name(club.best_division) if club.best_division else None,
         "derby_trophies": list(reversed(office.get("derby_trophies") or [])),
