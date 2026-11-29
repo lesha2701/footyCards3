@@ -84,6 +84,7 @@ from app.services import manager_assistant as assistant, manager_conflicts as co
 from app.services import manager_budget
 from app.services import manager_coach as coach
 from app.services import manager_dressing as dressing
+from app.services import manager_scout_net as scout_net
 from app.services import manager_rivals as rivals
 from app.services import manager_filial as filial
 from app.services import manager_cup as cup, manager_events as events, manager_perks as perks, manager_exchange as exchange, manager_finance as finance, manager_tactics as tactics, trade_guard_service, wallet_service
@@ -1838,6 +1839,7 @@ async def _prepare_club(db: AsyncSession, club: ManagerClub, key: str, now: date
     # picked from it every round with the club's formation of that moment.
     roster = [{k: e[k] for k in ROSTER_KEYS if k in e} for e in entries]
     dress = await dressing.season_start(db, club, entries, key, config)  # «Раздевалка»: the favourite, a boycott
+    await scout_net.season_start(db, club, key, config)  # «Сеть скаутов»: the retainers, a dossier from each
     return {"club": club, "xi": [{k: p[k] for k in (*ROSTER_KEYS, "slot") if k in p} for p in xi], "roster": roster,
             "filler": filler, "rating": _avg(xi), "notes": notes, "base": snap, "finance": money_state, "dressing": dress}
 

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,12 +10,16 @@ const fetchManagerScouting = vi.fn<() => Promise<ManagerScoutView>>();
 const sendManagerScout = vi.fn();
 const signManagerScout = vi.fn();
 const realManagerScout = vi.fn();
+const hireManagerScoutNet = vi.fn();
+const signManagerScoutNet = vi.fn();
 vi.mock("@/api/manager", async (orig) => ({
   ...(await orig<typeof import("@/api/manager")>()),
   fetchManagerScouting: () => fetchManagerScouting(),
   sendManagerScout: (...a: unknown[]) => sendManagerScout(...a),
   signManagerScout: (...a: unknown[]) => signManagerScout(...a),
   realManagerScout: (...a: unknown[]) => realManagerScout(...a),
+  hireManagerScoutNet: (...a: unknown[]) => hireManagerScoutNet(...a),
+  signManagerScoutNet: (...a: unknown[]) => signManagerScoutNet(...a),
 }));
 
 const base: ManagerScoutView = {
@@ -38,6 +42,7 @@ const base: ManagerScoutView = {
     check: { code: "check", name: "Проверка досье", emoji: "🔎", about: "точный рейтинг", stars: 39 },
   },
   traits: [], alumni: [], sold_this_season: false, window_open: true, finds: [],
+  net: { max: 3, retainer: 40_000, pct: 2, seats: [], inbox: [] },
 };
 
 const report: ManagerScoutTrip = {
@@ -59,7 +64,7 @@ function wrap(node: ReactNode) {
 }
 
 describe("ScoutPanel", () => {
-  beforeEach(() => { [fetchManagerScouting, sendManagerScout, signManagerScout, realManagerScout].forEach((f) => f.mockReset()); });
+  beforeEach(() => { [fetchManagerScouting, sendManagerScout, signManagerScout, realManagerScout, hireManagerScoutNet, signManagerScoutNet].forEach((f) => f.mockReset()); });
 
   it("sends the scout by a brief: region, country, line, profile, length", async () => {
     fetchManagerScouting.mockResolvedValue(base);
@@ -122,5 +127,25 @@ describe("ScoutPanel", () => {
     wrap(<ScoutPanel onError={() => {}} />);
     expect(await screen.findByTestId("scout-alumni")).toBeInTheDocument();
     expect(screen.getAllByText(/Сыграет со следующего сезона/)).toHaveLength(1);
+  });
+
+  it("hires a regional scout and signs his dossier", async () => {
+    const dossier = { ...report.dossiers[0], region: "europe" };
+    fetchManagerScouting.mockResolvedValue({
+      ...base, net: { ...base.net, seats: [{ region: "south_america", region_name: "Южная Америка", emoji: "🌎", country: "Бразилия", flag: "🇧🇷", line: "FWD" }], inbox: [dossier] },
+    });
+    hireManagerScoutNet.mockResolvedValue(base);
+    signManagerScoutNet.mockResolvedValue(base);
+    wrap(<ScoutPanel onError={() => {}} />);
+    const net = await screen.findByTestId("scout-network");
+    expect(within(net).getByTestId("scout-net-seat")).toHaveTextContent("Бразилия");
+    fireEvent.click(within(screen.getByTestId("scout-net-inbox")).getByText("Взять"));
+    await waitFor(() => expect(signManagerScoutNet).toHaveBeenCalledWith(0));
+    const hire = within(net).getByTestId("scout-net-hire");
+    fireEvent.click(within(hire).getByText(/Европа/));
+    fireEvent.click(within(hire).getByText(/Испания/));
+    fireEvent.click(within(hire).getByText("защита"));
+    fireEvent.click(within(hire).getByTestId("scout-net-hire-btn"));
+    await waitFor(() => expect(hireManagerScoutNet).toHaveBeenCalledWith("europe", "Испания", "DEF"));
   });
 });

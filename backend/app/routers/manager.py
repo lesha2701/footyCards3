@@ -38,13 +38,13 @@ from app.schemas.manager import (
     ManagerFilialBuildIn,
     ManagerFilialNameIn,
     ManagerFilialSkinIn,
-    ManagerScoutRealIn,
+    ManagerScoutNetFireIn, ManagerScoutNetIn, ManagerScoutNetSignIn, ManagerScoutRealIn,
     ManagerCaptainIn,
     ManagerScoutTripIn,
     ManagerFilialOpenIn,
     ManagerFilialPickIn,
 )
-from app.services import manager_assistant, manager_budget, manager_dressing, manager_filial, manager_museum, manager_rivals, manager_scout, manager_staff
+from app.services import manager_assistant, manager_budget, manager_dressing, manager_filial, manager_museum, manager_rivals, manager_scout, manager_scout_net, manager_staff
 from app.services import manager_cup, manager_events, manager_exchange, manager_finance, manager_news, manager_perks, manager_service, manager_shop, manager_today
 
 router = APIRouter(prefix="/manager", tags=["manager"])
@@ -597,6 +597,24 @@ async def scout_sign(payload: ManagerFilialPickIn, db: AsyncSession = Depends(ge
 async def scout_real(payload: ManagerScoutRealIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"manager_scout:{user.id}", max_calls=30, window_seconds=60)
     return await manager_scout.real(db, user, payload.keep)
+
+
+@router.post("/scouting/net")
+async def scout_net_hire(payload: ManagerScoutNetIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_scout:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_scout_net.hire(db, user, payload.region, payload.country, payload.line)
+
+
+@router.post("/scouting/net/fire")
+async def scout_net_fire(payload: ManagerScoutNetFireIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_scout:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_scout_net.fire(db, user, payload.region)
+
+
+@router.post("/scouting/net/sign")
+async def scout_net_sign(payload: ManagerScoutNetSignIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_scout:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_scout_net.sign(db, user, payload.index)
 
 
 # --- «Раздевалка» (manager_dressing) -------------------------------------------------------------

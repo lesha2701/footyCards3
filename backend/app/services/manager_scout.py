@@ -314,7 +314,10 @@ async def view(db: AsyncSession, user: User, now: Optional[datetime] = None) -> 
     division_rating = ms._division_rating(club.division, config)
     finds_now = [al for al in await filial.club_alumni(db, club.id, key) if al.source == "scout"]
     waiting = await filial.waiting_ids(db, club, finds_now)
+    from app.services import manager_scout_net as net
+
     return {
+        "net": net.view_part(club, key, config),
         "enabled": bool(c["scout_enabled"]),
         "scout": {"name": scout_name, "quality": quality, "range": max(1, 5 - quality) * 2},
         "home_region": await _filial_region(db, club),
@@ -409,6 +412,25 @@ def _finish(trip: ManagerScoutTrip) -> None:
         trip.status = "done"
 
 
+async def sign_dossier(db: AsyncSession, club: ManagerClub, d: dict, config) -> None:
+    """A dossier (a trip's or a regional scout's) into one of the scout's places."""
+    from app.services import manager_service as ms
+
+    now = datetime.now(timezone.utc)
+    key = ms.season_key(now)
+    if await _slots_used(db, club, key) >= int(_cfg(config)["scout_slots"]):
+        raise ConflictError("Все места для находок скаута заняты — продай или отпусти одного")
+    if await ms._squad_size(db, club) >= config.manager_squad_max:
+        raise ConflictError(f"В заявке не больше {config.manager_squad_max} игроков — освободи место")
+    db.add(ManagerAlumnus(
+        filial_id=None, club_id=club.id, name=d["name"], country=d["country"], position=d["position"],
+        potential=int(d["potential"]), peak=int(d["peak"]), peak_age=int(d["peak_age"]), decline_age=int(d["decline_age"]),
+        retire_age=int(d["retire_age"]), start_age=int(d["start_age"]), joined_key=key, source="scout",
+        tempo=d["tempo"], trait=d["trait"], scout_club_id=club.id,
+    ))
+    await ms._move(db, club, "in", "scout", {"who": d["name"], "position": d["position"], "rating": d["rating"]}, now)
+
+
 async def sign(db: AsyncSession, user: User, index: Optional[int]) -> dict:
     """Signs dossier `index` of the report, or (None) lets them all go."""
     from app.services import manager_service as ms
@@ -425,20 +447,7 @@ async def sign(db: AsyncSession, user: User, index: Optional[int]) -> dict:
         ds = rep.get("dossiers") or []
         if not 0 <= index < len(ds):
             raise NotFoundError("Такого досье нет")
-        now = datetime.now(timezone.utc)
-        key = ms.season_key(now)
-        if await _slots_used(db, club, key) >= int(_cfg(config)["scout_slots"]):
-            raise ConflictError("Все места для находок скаута заняты — продай или отпусти одного")
-        if await ms._squad_size(db, club) >= config.manager_squad_max:
-            raise ConflictError(f"В заявке не больше {config.manager_squad_max} игроков — освободи место")
-        d = ds[index]
-        db.add(ManagerAlumnus(
-            filial_id=None, club_id=club.id, name=d["name"], country=d["country"], position=d["position"],
-            potential=int(d["potential"]), peak=int(d["peak"]), peak_age=int(d["peak_age"]), decline_age=int(d["decline_age"]),
-            retire_age=int(d["retire_age"]), start_age=int(d["start_age"]), joined_key=key, source="scout",
-            tempo=d["tempo"], trait=d["trait"], scout_club_id=club.id,
-        ))
-        await ms._move(db, club, "in", "scout", {"who": d["name"], "position": d["position"], "rating": d["rating"]}, now)
+        await sign_dossier(db, club, ds[index], config)
         rep["signed"] = index
     trip.report = rep
     _finish(trip)

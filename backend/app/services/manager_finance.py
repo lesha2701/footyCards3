@@ -99,6 +99,10 @@ DEFAULTS: dict = {
     "totw_min_matches": 3, "totw_xp": 50,
     "dress_enabled": True, "dress_captain_pct": 2, "dress_captain_calm_pct": 50, "dress_bench_rounds": 3,
     "dress_unrest_pct": 1, "dress_unrest_max_pct": 4, "dress_fav_goals": 3, "dress_boycott_rounds": 3, "dress_boycott_pct": 50,
+    # «Сеть скаутов» (manager_scout_net): up to scout_net_max regional scouts on
+    # a retainer of scout_net_pct % of the division's grant each, paid at the
+    # season start (not enough budget -> he leaves); each sends one dossier a season.
+    "scout_net_max": 3, "scout_net_pct": 2,
     "scout_enabled": True, "scout_trip_pct": [3, 8], "scout_trip_hours": [24, 72], "scout_dossiers": [2, 3],
     "scout_slots": 2, "scout_potential_max": 8, "scout_grow_gap": 14, "scout_ready_gap": 3,
     "scout_real_pct": [15, 40], "scout_real_coins": 3000, "scout_rush_stars": 49, "scout_check_stars": 39,
@@ -472,6 +476,7 @@ KINDS: dict[str, tuple[str, str]] = {
     "fleet_upkeep": ("expense", "Содержание транспорта"),
     "staff_order": ("expense", "Поручения штаба"),
     "scout_trip": ("expense", "Скаутские поездки"),
+    "scout_net": ("expense", "Сеть скаутов"),
     "budget_bonus": ("income", "Бонус за бюджет сезона"),
     "hands_on": ("income", "Бонус ручного управления"),
     "achievement": ("income", "Достижения президента"),

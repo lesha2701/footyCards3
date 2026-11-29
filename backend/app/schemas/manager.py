@@ -205,3 +205,18 @@ class ManagerScoutRealIn(BaseModel):
 
 class ManagerCaptainIn(BaseModel):
     key: Optional[str] = Field(default=None, max_length=32)
+
+
+class ManagerScoutNetIn(BaseModel):
+    """«Сеть скаутов»: a regional scout's brief."""
+    region: str = Field(min_length=2, max_length=24)
+    country: str = Field(min_length=2, max_length=32)
+    line: Literal["GK", "DEF", "MID", "FWD", "any"] = "any"
+
+
+class ManagerScoutNetFireIn(BaseModel):
+    region: str = Field(min_length=2, max_length=24)
+
+
+class ManagerScoutNetSignIn(BaseModel):
+    index: int = Field(ge=0, le=20)

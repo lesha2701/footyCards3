@@ -1607,6 +1607,31 @@ export interface ManagerScoutView {
   window_open: boolean;
   /** «Зал находок»: the scout's best finds ever. */
   finds: { id: number; name: string; flag: string; position: string; peak: number; status: string; mine: boolean; trait: string | null; age: number }[];
+  /** «Сеть скаутов»: regional scouts on a retainer, a dossier from each a season. */
+  net: ManagerScoutNet;
+}
+
+export type ManagerScoutNetLine = "GK" | "DEF" | "MID" | "FWD" | "any";
+
+export interface ManagerScoutNet {
+  max: number; retainer: number; pct: number;
+  seats: { region: string; region_name: string; emoji: string | null; country: string; flag: string; line: ManagerScoutNetLine }[];
+  inbox: (ManagerScoutDossier & { region: string })[];
+}
+
+export async function hireManagerScoutNet(region: string, country: string, line: ManagerScoutNetLine): Promise<ManagerScoutView> {
+  const { data } = await api.post<ManagerScoutView>("/manager/scouting/net", { region, country, line });
+  return data;
+}
+
+export async function fireManagerScoutNet(region: string): Promise<ManagerScoutView> {
+  const { data } = await api.post<ManagerScoutView>("/manager/scouting/net/fire", { region });
+  return data;
+}
+
+export async function signManagerScoutNet(index: number): Promise<ManagerScoutView> {
+  const { data } = await api.post<ManagerScoutView>("/manager/scouting/net/sign", { index });
+  return data;
 }
 
 export interface ManagerScoutBrief {

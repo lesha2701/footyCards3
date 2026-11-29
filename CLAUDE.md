@@ -200,7 +200,10 @@ Main features:
   a hidden growth tempo; one find signs into `scout_slots` as a
   `manager_alumni` row with source "scout" (no filial), so the alumni's
   curve, wages and market serve it; maybe a real «Академия» card on trial for
-  coins (one a season); Stars rush / check only. «Раздевалка» (`manager_dressing.py`, no
+  coins (one a season); Stars rush / check only. «Сеть скаутов»
+  (`manager_scout_net.py`, `office["scout_net"]`): up to `scout_net_max` regional scouts on a
+  retainer paid at the season start, each sends one seeded dossier a season that signs into the
+  same scout places. «Раздевалка» (`manager_dressing.py`, no
   table: `office["captain"]` / `office["favourite"]`, league `state["mood"]`,
   team `dressing`): the captain in the XI lifts every line and calms the
   unrest; a contract / catalog / alumnus footballer out of the matchday squad
