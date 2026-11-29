@@ -71,6 +71,7 @@ from app.services.match_service import BOT_NAMES
 from app.services.notification_service import notify
 from app.services.player_stats_service import card_rating_bonus, effective_card_stats
 from app.services.wallet_service import credit_coins, debit_coins, lock_user_for_update
+from app.services import mascot_service
 
 MATCHMAKING_TIMEOUT_SECONDS = 60
 LOG_IN_RESPONSE = 40
@@ -1198,6 +1199,7 @@ async def _hydrate_match(db: AsyncSession, match: MordoboiMatch, viewer_user: Us
             text=text,
         )
     return MordoboiMatchOut(
+        **(await mascot_service.match_sides(db, viewer_user.id, opponent_user_id)),
         id=match.id, version=match.version, opponent_type=match.opponent_type, opponent_name=opponent_name,
         mode=match.mode, legend_tagline=(state.get("legend") or {}).get("tagline"),
         opponent_user_id=opponent_user_id, status=match.status, viewer_side=viewer,

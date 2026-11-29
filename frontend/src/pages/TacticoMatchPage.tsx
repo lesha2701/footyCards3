@@ -22,6 +22,7 @@ import { RARITY_GLOW, RARITY_GRADIENTS } from "@/lib/rarity";
 import { useAuthStore } from "@/store/authStore";
 import { useMatchGuardStore } from "@/store/matchGuardStore";
 import type { TacticoCard, TacticoMatch, TacticoRound } from "@/types";
+import MatchMascot from "@/components/mascots/MatchMascot";
 
 const LEAVE_WARNING = "Матч ещё не завершён. Если выйдешь сейчас, он будет засчитан как поражение.";
 
@@ -174,11 +175,14 @@ export default function TacticoMatchPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-display text-lg font-bold text-ink-chalk">Тактико</h1>
-          <p className="text-xs text-ink-mist">
-            {OPPONENT_TYPE_LABELS[match.opponent_type]} · {match.opponent_name}
+          <p className="flex items-center gap-1 text-xs text-ink-mist">
+            {OPPONENT_TYPE_LABELS[match.opponent_type]} · {match.opponent_name} <MatchMascot mascot={match.opponent_mascot} />
           </p>
         </div>
-        <ScoreBadge match={match} />
+        <div className="flex items-center gap-2">
+          <MatchMascot mascot={match.my_mascot} label="Ты" />
+          <ScoreBadge match={match} />
+        </div>
       </div>
 
       {error && <p className="rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-400">{error}</p>}

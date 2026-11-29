@@ -444,6 +444,44 @@ async def test_backgrounds_free_default_buy_put_on_and_stars(client, db_session,
     assert public["active"]["background"]["id"] == space.id
 
 
+async def test_pvp_match_shows_both_players_mascots(client, db_session, bot_token):
+    from app.models.enums import PenaltyMatchStatus, PenaltyOpponentType
+    from app.models.penalty import PenaltyMatch
+
+    mascot_service._badge_cache.clear()
+    await _config(db_session)
+    fox = await _species(db_session)
+    cat = await _species(db_session, name="Котёнок", emoji="🐱", rarity="rare")
+    cap = await _outfit(db_session, coins_price=100)
+    a_headers, a = await _register(client, db_session, 840031, bot_token)
+    b_headers, b = await _register(client, db_session, 840032, bot_token)
+    await client.post(f"{API}/starter", headers=a_headers, json={"species_id": fox.id})
+    await client.post(f"{API}/starter", headers=b_headers, json={"species_id": cat.id})
+    match = PenaltyMatch(user_id=a.id, opponent_user_id=b.id, opponent_name="B", opponent_type=PenaltyOpponentType.friend,
+                         status=PenaltyMatchStatus.in_progress, server_state={})
+    db_session.add(match)
+    await db_session.commit()
+
+    url = f"/api/v1/games/penalty/matches/{match.id}"
+    mine = (await client.get(url, headers=a_headers)).json()
+    assert mine["my_mascot"]["name"] == "Лисёнок" and mine["my_mascot"]["level"] == 1
+    assert mine["opponent_mascot"]["name"] == "Котёнок" and mine["opponent_mascot"]["rarity"] == "rare"
+    theirs = (await client.get(url, headers=b_headers)).json()
+    assert theirs["my_mascot"]["name"] == "Котёнок" and theirs["opponent_mascot"]["name"] == "Лисёнок"
+    # A bot has no mascot.
+    vs_bot = await mascot_service.match_sides(db_session, a.id, None)
+    assert vs_bot["my_mascot"]["name"] == "Лисёнок" and vs_bot["opponent_mascot"] is None
+    # Polling reuses the badge; the player's own change shows at once.
+    await client.post(f"{API}/outfits/{cap.id}/buy", headers=a_headers)
+    worn = (await client.get(url, headers=b_headers)).json()["opponent_mascot"]["outfit"]
+    assert [o["slot"] for o in worn] == ["head"]
+    # Mascots off → no badges.
+    await _config(db_session, mascots_enabled=False)
+    off = (await client.get(url, headers=a_headers)).json()
+    assert off["my_mascot"] is None and off["opponent_mascot"] is None
+
+
+
 # --- admin --------------------------------------------------------------------------------------
 
 

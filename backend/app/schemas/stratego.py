@@ -4,6 +4,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from app.models.enums import MatchResult, StrategoMatchStatus, StrategoOpponentType
+from app.schemas.mascot import MascotBadgeOut
 
 StrategoRole = Literal["cup", "wall", "star", "tackler", "provocateur", "speedster", "regular"]
 
@@ -155,6 +156,9 @@ class StrategoMatchOut(BaseModel):
     opponent_name: str
     opponent_user_id: Optional[int] = None
     status: StrategoMatchStatus
+    # Both players' active mascots (None: a bot / no mascot / feature off).
+    my_mascot: Optional[MascotBadgeOut] = None
+    opponent_mascot: Optional[MascotBadgeOut] = None
     viewer_side: Literal["user", "opponent"]
     board_size: int
     # Impassable puddle cells, in the viewer's coordinates.

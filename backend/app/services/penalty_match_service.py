@@ -28,6 +28,7 @@ from app.services.game_config_service import get_config
 from app.services.notification_service import notify
 from app.services.penalty_service import PENALTY_ZONES, _resolve_shot
 from app.services.wallet_service import credit_coins, debit_coins, lock_user_for_update
+from app.services import mascot_service
 
 KICK_TIMEOUT_SECONDS = 10
 MATCH_TIMEOUT_SECONDS = 180
@@ -366,6 +367,7 @@ async def _hydrate_match(db: AsyncSession, match: PenaltyMatch, viewer: User) ->
     )
 
     return PenaltyMatchOut(
+        **(await mascot_service.match_sides(db, viewer.id, opponent_user_id)),
         id=match.id,
         opponent_name=opponent_name,
         opponent_type=match.opponent_type,

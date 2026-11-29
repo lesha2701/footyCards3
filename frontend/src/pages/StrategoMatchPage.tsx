@@ -28,6 +28,7 @@ import VictoryOverlay from "@/components/stratego/VictoryOverlay";
 import { formatGameError } from "@/lib/errors";
 import { haptic, hapticNotify, openTelegramLink } from "@/lib/telegram";
 import type { StrategoCombatPiece, StrategoMatch, StrategoMove, StrategoNoteTag, StrategoPiece } from "@/types";
+import MatchMascot from "@/components/mascots/MatchMascot";
 
 const RESULT_TITLES: Record<string, string> = { win: "Победа!", draw: "Ничья", loss: "Поражение" };
 const DIFFICULTY_LABELS: Record<string, string> = { easy: "Лёгкий бот", normal: "Бот", hard: "Сильный бот" };
@@ -180,8 +181,12 @@ export default function StrategoMatchPage() {
           <IconChevronLeft size={16} />
         </button>
         <div className="min-w-0 flex-1">
-          <p className="truncate font-display text-base font-bold text-ink-chalk">
-            {match.mode === "puzzle" ? match.puzzle?.title ?? "Задача дня" : match.mode === "tutorial" ? "Обучение" : `vs ${match.opponent_name || "…"}`}
+          <p className="flex min-w-0 items-center gap-1.5 font-display text-base font-bold text-ink-chalk">
+            <MatchMascot mascot={match.my_mascot} size={28} />
+            <span className="truncate">
+              {match.mode === "puzzle" ? match.puzzle?.title ?? "Задача дня" : match.mode === "tutorial" ? "Обучение" : `vs ${match.opponent_name || "…"}`}
+            </span>
+            <MatchMascot mascot={match.opponent_mascot} size={28} />
           </p>
           <p className="text-caption text-ink-mist">
             {match.mode === "puzzle"

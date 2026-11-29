@@ -33,6 +33,7 @@ import { haptic, hapticNotify, openTelegramLink } from "@/lib/telegram";
 import { useAuthStore } from "@/store/authStore";
 import type { MordoboiAction, MordoboiExchange, MordoboiMatch } from "@/types";
 import VictoryChoir from "@/components/common/VictoryChoir";
+import MatchMascot from "@/components/mascots/MatchMascot";
 
 const RESULT_TITLES: Record<string, string> = { win: "Победа!", draw: "Ничья", loss: "Поражение" };
 const OPPONENT_LABELS: Record<string, string> = { bot: "Бот", friend: "Друг", online: "Онлайн", chat: "Вызов из чата" };
@@ -243,6 +244,15 @@ export default function MordoboiMatchPage() {
 
       {match.legend_tagline && (
         <p className="rounded-2xl bg-yellow-500/10 px-3 py-2 text-xs text-yellow-200">👑 {match.legend_tagline}</p>
+      )}
+      {(match.my_mascot || match.opponent_mascot) && (
+        <div className="-mb-2 flex items-center justify-between px-1">
+          <MatchMascot mascot={match.my_mascot} label="Ты" />
+          <span className="flex items-center gap-1 text-xs text-ink-mist">
+            {match.opponent_mascot && match.opponent_name}
+            <MatchMascot mascot={match.opponent_mascot} />
+          </span>
+        </div>
       )}
       <BoxingRing me={match.me} opponent={match.opponent} hit={hit} />
       {match.opponent && (

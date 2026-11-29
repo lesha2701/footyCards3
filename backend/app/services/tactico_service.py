@@ -43,6 +43,7 @@ from app.services.notification_service import notify
 from app.services.path_service import is_path_card, is_plain_diamond
 from app.services.player_stats_service import card_rating_bonus, effective_card_stats
 from app.services.wallet_service import credit_coins, debit_coins, lock_user_for_update
+from app.services import mascot_service
 
 SQUAD_SIZE = 11
 FRIEND_TURN_TIMEOUT_SECONDS = 15
@@ -1173,6 +1174,7 @@ async def _hydrate_match(db: AsyncSession, match: TacticoMatch, viewer: User) ->
         rating_delta = state.get("opponent_rating_delta", 0)
 
     return TacticoMatchOut(
+        **(await mascot_service.match_sides(db, viewer.id, opponent_user_id)),
         id=match.id,
         opponent_type=match.opponent_type,
         opponent_name=opponent_name,

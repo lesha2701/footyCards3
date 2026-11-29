@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from app.models.enums import MatchDifficulty, MatchResult, TacticoMatchStatus, TacticoOpponentType
 from app.schemas.card import UserCardOut
+from app.schemas.mascot import MascotBadgeOut
 
 
 class TacticoSquadOut(BaseModel):
@@ -57,6 +58,9 @@ class TacticoMatchOut(BaseModel):
     opponent_name: str
     opponent_user_id: Optional[int] = None
     difficulty: Optional[MatchDifficulty] = None
+    # Both players' active mascots (None: a bot / no mascot / feature off).
+    my_mascot: Optional[MascotBadgeOut] = None
+    opponent_mascot: Optional[MascotBadgeOut] = None
     status: TacticoMatchStatus
     viewer_side: Literal["user", "opponent"]
     user_score: int

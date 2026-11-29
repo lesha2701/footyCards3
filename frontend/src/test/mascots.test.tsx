@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Mascot, MascotAnchors, MascotBackground, MascotSpecies, MascotView } from "@/api/mascots";
+import MatchMascot from "@/components/mascots/MatchMascot";
 import { PublicMascot } from "@/components/mascots/ProfileMascot";
 import MascotsPage from "@/pages/MascotsPage";
 
@@ -136,5 +137,19 @@ describe("mascots page", () => {
     wrap(<PublicMascot userId={5} />);
     expect(await screen.findByText("Рыжик")).toBeInTheDocument();
     expect(screen.getByText(/Лисёнок · Обычная · Грустит/)).toBeInTheDocument();
+  });
+});
+
+describe("match mascot", () => {
+  it("shows the mascot with its outfit and level by a name, nothing for a bot", () => {
+    const { container, rerender } = render(
+      <MatchMascot label="Ты" mascot={{ name: "Рыжик", emoji: "🦊", image_path: null, rarity: "epic", level: 12, outfit: mascot.outfit, anchors }} />,
+    );
+    expect(screen.getByText("Ты")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Рыжик" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Кепка" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Талисман Рыжик, уровень 12")).toHaveTextContent("12");
+    rerender(<MatchMascot mascot={null} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

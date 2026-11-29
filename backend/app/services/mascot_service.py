@@ -30,6 +30,9 @@ DEFAULT_ANCHORS for the gaps).
 Stars products (shop_product_service): "mascot_species:<id>",
 "mascot_food:<id>" (fed to the active mascot), "mascot_outfit:<id>",
 "mascot_background:<id>".
+PvP match screens (penalty, Tactico, Stratego, Mordoboi) show both players'
+active mascots next to their names: `match_badges`, cached for _BADGE_TTL
+so a polled match costs no queries (a player's own changes drop his entry).
 Every write takes the player's row lock first (wallet_service).
 `mascots_enabled=False` closes the feature (profiles hide it).
 """
@@ -90,6 +93,9 @@ _REFUND_COINS_PER_STAR = 100
 _GAMES_CATCH_UP_DAYS = 30
 # GET /mascots re-counts logins and games at most this often.
 _SYNC_EVERY = timedelta(seconds=60)
+# Match screens poll every few seconds: a player's badge is reused this long.
+_BADGE_TTL = timedelta(seconds=45)
+_badge_cache: dict[int, tuple[datetime, Optional[dict]]] = {}
 
 
 # --- growth math ----------------------------------------------------------------------------
@@ -401,6 +407,63 @@ async def public_view(db: AsyncSession, user_id: int) -> dict:
     }
 
 
+def badge_out(mascot: UserMascot, outfits: dict[int, MascotOutfit]) -> dict:
+    """The compact mascot shown by a player's name in a PvP match."""
+    species = mascot.species
+    worn = []
+    for slot in SLOTS:
+        outfit = outfits.get(int((mascot.outfit or {}).get(slot) or 0))
+        if outfit is not None:
+            worn.append({"slot": slot, "id": outfit.id, "name": outfit.name, **_image(outfit)})
+    return {
+        "name": mascot.nickname or species.name, **_image(species), "rarity": species.rarity,
+        "level": mascot.level, "outfit": worn, "anchors": anchors_of(species),
+    }
+
+
+def forget_badge(user_id: int) -> None:
+    _badge_cache.pop(user_id, None)
+
+
+async def match_badges(db: AsyncSession, user_ids: list[Optional[int]]) -> dict[int, Optional[dict]]:
+    """Active mascots of the given players (None = has none), for match
+    screens. Read-only; cached per player for _BADGE_TTL."""
+    config = await get_config(db)
+    ids = {uid for uid in user_ids if uid}
+    if not config.mascots_enabled or not ids:
+        return {}
+    now = datetime.now(timezone.utc)
+    out: dict[int, Optional[dict]] = {}
+    for uid in ids:
+        hit = _badge_cache.get(uid)
+        if hit is not None and now - hit[0] < _BADGE_TTL:
+            out[uid] = hit[1]
+    missing = ids - out.keys()
+    if missing:
+        mascots = (await db.execute(
+            select(UserMascot).where(UserMascot.user_id.in_(missing), UserMascot.is_active.is_(True))
+        )).unique().scalars().all()
+        worn_ids = {int(v) for m in mascots for v in (m.outfit or {}).values() if v}
+        outfits = {o.id: o for o in (await db.execute(
+            select(MascotOutfit).where(MascotOutfit.id.in_(worn_ids))
+        )).scalars().all()} if worn_ids else {}
+        by_user = {m.user_id: m for m in mascots}
+        for uid in missing:
+            mascot = by_user.get(uid)
+            out[uid] = badge_out(mascot, outfits) if mascot is not None else None
+            _badge_cache[uid] = (now, out[uid])
+    return out
+
+
+async def match_sides(db: AsyncSession, viewer_id: int, opponent_user_id: Optional[int]) -> dict:
+    """`my_mascot` / `opponent_mascot` for a match payload (a bot has none)."""
+    badges = await match_badges(db, [viewer_id, opponent_user_id])
+    return {
+        "my_mascot": badges.get(viewer_id),
+        "opponent_mascot": badges.get(opponent_user_id) if opponent_user_id else None,
+    }
+
+
 # --- actions --------------------------------------------------------------------------------
 
 
@@ -428,6 +491,7 @@ async def _own_locked(db: AsyncSession, user_id: int, user_mascot_id: int) -> Us
 
 async def _view_after(db: AsyncSession, locked: User, **extra) -> dict:
     await db.refresh(locked)
+    forget_badge(locked.id)
     out = await view(db, locked)
     out.update(extra)
     out["new_balance"] = locked.balance

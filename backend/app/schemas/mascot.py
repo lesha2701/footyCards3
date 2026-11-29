@@ -3,6 +3,25 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 
+class MascotWornOut(BaseModel):
+    slot: str
+    id: int
+    name: str
+    emoji: str
+    image_path: Optional[str] = None
+
+
+class MascotBadgeOut(BaseModel):
+    """A player's active mascot by his name on a PvP match screen."""
+    name: str
+    emoji: str
+    image_path: Optional[str] = None
+    rarity: str
+    level: int
+    outfit: list[MascotWornOut] = []
+    anchors: dict[str, list[float]] = {}
+
+
 class MascotPickIn(BaseModel):
     species_id: int
 

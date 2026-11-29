@@ -4,6 +4,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel
 
 from app.models.enums import MatchResult, PenaltyMatchStatus, PenaltyOpponentType
+from app.schemas.mascot import MascotBadgeOut
 
 
 class PenaltyRoundOut(BaseModel):
@@ -19,6 +20,9 @@ class PenaltyMatchOut(BaseModel):
     opponent_type: PenaltyOpponentType
     opponent_user_id: Optional[int] = None
     status: PenaltyMatchStatus
+    # Both players' active mascots (None: a bot / no mascot / feature off).
+    my_mascot: Optional[MascotBadgeOut] = None
+    opponent_mascot: Optional[MascotBadgeOut] = None
     viewer_side: Literal["user", "opponent"]
     user_score: int
     opponent_score: int

@@ -27,6 +27,17 @@ export interface MascotScene {
   gradient: string;
 }
 
+/** A player's active mascot by his name on a PvP match screen. */
+export interface MascotBadge {
+  name: string;
+  emoji: string;
+  image_path: string | null;
+  rarity: string;
+  level: number;
+  outfit: MascotWorn[];
+  anchors: MascotAnchors;
+}
+
 export interface Mascot {
   /** user_mascot id */
   id: number;

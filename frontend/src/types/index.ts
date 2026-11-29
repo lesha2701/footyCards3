@@ -1,5 +1,6 @@
 import type { ManagerStyle } from "@/api/manager";
 import type { Muse } from "@/api/muses";
+import type { MascotBadge } from "@/api/mascots";
 export type Rarity = "common" | "rare" | "epic" | "legendary" | "diamond";
 export type Position = "GK" | "LB" | "CB" | "RB" | "LWB" | "RWB" | "CDM" | "CM" | "CAM" | "LM" | "RM" | "LW" | "RW" | "ST";
 export type TradeStatus = "pending" | "accepted" | "rejected" | "cancelled" | "expired";
@@ -1234,6 +1235,9 @@ export interface TacticoMatch {
   id: number;
   opponent_type: TacticoOpponentType;
   opponent_name: string;
+  /** Both players' active mascots (null: a bot / none / mascots off). */
+  my_mascot?: MascotBadge | null;
+  opponent_mascot?: MascotBadge | null;
   opponent_user_id: number | null;
   difficulty: "easy" | "medium" | "hard" | null;
   status: TacticoMatchStatus;
@@ -1894,6 +1898,9 @@ export interface PenaltyRound {
 export interface PenaltyMatch {
   id: number;
   opponent_name: string;
+  /** Both players' active mascots (null: a bot / none / mascots off). */
+  my_mascot?: MascotBadge | null;
+  opponent_mascot?: MascotBadge | null;
   opponent_type: PenaltyOpponentType;
   opponent_user_id: number | null;
   status: PenaltyMatchStatus;
@@ -3411,6 +3418,9 @@ export interface StrategoMatch {
   puzzle: StrategoPuzzleBrief | null;
   opponent_type: "bot" | "friend" | "online" | "chat";
   opponent_name: string;
+  /** Both players' active mascots (null: a bot / none / mascots off). */
+  my_mascot?: MascotBadge | null;
+  opponent_mascot?: MascotBadge | null;
   opponent_user_id: number | null;
   status: StrategoMatchStatus;
   viewer_side: "user" | "opponent";
@@ -3968,6 +3978,9 @@ export interface MordoboiMatch {
   legend_tagline: string | null;
   opponent_type: MordoboiOpponentType;
   opponent_name: string;
+  /** Both players' active mascots (null: a bot / none / mascots off). */
+  my_mascot?: MascotBadge | null;
+  opponent_mascot?: MascotBadge | null;
   opponent_user_id: number | null;
   status: MordoboiMatchStatus;
   viewer_side: "user" | "opponent";

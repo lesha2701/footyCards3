@@ -68,6 +68,7 @@ from app.services.notification_service import notify
 from app.services.player_identity import person_key
 from app.services.player_stats_service import card_rating_bonus, effective_card_stats
 from app.services.wallet_service import credit_coins, debit_coins, lock_user_for_update
+from app.services import mascot_service
 
 MATCHMAKING_TIMEOUT_SECONDS = 60
 HISTORY_IN_RESPONSE = 20
@@ -1296,6 +1297,7 @@ async def _hydrate_match(db: AsyncSession, match: StrategoMatch, viewer_user: Us
     puzzle = state.get("puzzle")
 
     return StrategoMatchOut(
+        **(await mascot_service.match_sides(db, viewer_user.id, opponent_user_id)),
         mode=match.mode, difficulty=state.get("difficulty"), live=bool(state.get("live")),
         notes={int(k): v for k, v in ((state.get("notes") or {}).get(viewer) or {}).items()},
         blocked_move=blocked_move,

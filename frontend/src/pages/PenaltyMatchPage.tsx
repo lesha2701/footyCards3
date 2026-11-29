@@ -18,6 +18,7 @@ import { formatGameError } from "@/lib/errors";
 import { hapticNotify } from "@/lib/telegram";
 import { useMatchGuardStore } from "@/store/matchGuardStore";
 import type { PenaltyDirection, PenaltyMatch, PenaltyRound } from "@/types";
+import MatchMascot from "@/components/mascots/MatchMascot";
 
 const LEAVE_WARNING = "Матч ещё не завершён. Если выйдешь сейчас, он будет засчитан как поражение.";
 
@@ -246,7 +247,8 @@ export default function PenaltyMatchPage() {
   return (
     <div className="flex flex-col items-center gap-4 py-4">
       <div className="flex items-center gap-3">
-        <p className="text-xs text-ink-mist">Против {match.opponent_name}</p>
+        <MatchMascot mascot={match.my_mascot} label="Ты" />
+        <p className="flex items-center gap-1 text-xs text-ink-mist">Против {match.opponent_name} <MatchMascot mascot={match.opponent_mascot} /></p>
         <span className="font-mono text-sm font-bold text-accent-cyan">{match.user_score} : {match.opponent_score}</span>
       </div>
 
