@@ -119,9 +119,12 @@ async def _retired(db: AsyncSession, key: str) -> bool:
 
 async def season_start(db: AsyncSession, club: ManagerClub, entries: list[dict], key: str, config) -> dict:
     """The season's favourite and, if the last one was sold off, the fans' boycott."""
+    from app.services import manager_museum as museum
+
     c = _cfg(config)
+    legend = await museum.season_start(db, club, config)  # «Музей клуба»: the legends' tickets
     if not c["dress_enabled"]:
-        return {}
+        return {"legend_pct": legend}
     office = staff.office(club)
     present = {e.get("key") for e in entries}
     boycott = 0
@@ -143,17 +146,18 @@ async def season_start(db: AsyncSession, club: ManagerClub, entries: list[dict],
            if best is not None and best_goals >= int(c["dress_fav_goals"]) else None)
     office["favourite"] = fav
     staff.save(club, office)
-    return {"boycott": boycott, "favourite": fav}
+    return {"boycott": boycott, "favourite": fav, "legend_pct": legend}
 
 
 def ticket_pct(team: dict, config) -> int:
-    """A home match: the boycott's cut of the tickets (and one boycott match spent)."""
+    """A home match: the legends' bonus and the boycott's cut of the tickets (one boycott match spent)."""
     d = team.get("dressing") or {}
+    pct = 100 + int(d.get("legend_pct", 0))
     if int(d.get("boycott", 0)) <= 0:
-        return 100
+        return pct
     d["boycott"] = int(d["boycott"]) - 1
     team["dressing"] = d
-    return 100 - int(_cfg(config)["dress_boycott_pct"])
+    return pct * (100 - int(_cfg(config)["dress_boycott_pct"])) // 100
 
 
 # --- the view and the captain --------------------------------------------------------------------

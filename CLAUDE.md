@@ -206,7 +206,13 @@ Main features:
   unrest; a contract / catalog / alumnus footballer out of the matchday squad
   `dress_bench_rounds` rounds in a row asks for a transfer and costs every
   line; the club's top scorer is the fans' favourite, selling him brings a
-  ticket boycott for the first home matches of the next season. Numbers: GameConfig.manager_finance
+  ticket boycott for the first home matches of the next season. «Дерби» /
+  «Сборная недели» (`manager_rivals.py`, `office["rivals"]`): head-to-heads with other
+  presidents' clubs, the most-met one is the sworn rival — derby tickets ×`derby_ticket_pct`,
+  a win streak brings a trophy; the settled season's best «Мои игроки» (4-3-3, read from the
+  leagues' `state["players"]`) get XP. «Музей клуба» (`manager_museum.py`): retired alumni /
+  scout finds with `legend_seasons`+ seasons at the club are legends, capped +% to the home
+  tickets. Numbers: GameConfig.manager_finance
   over `manager_finance.DEFAULTS`;
 - «Мой игрок» extras (`my_player_extras.py`): a weekly «Спонсор» (one of
   three brands of `my_player_sponsors`, goals counted by hooks in the

@@ -94,6 +94,9 @@ DEFAULTS: dict = {
     # scout_real_coins coins, declined — gone. Stars (convenience only):
     # scout_rush_stars brings him back now, scout_check_stars shows the exact
     # ratings.
+    "legend_seasons": 5, "legend_ticket_pct": 3, "legend_max_pct": 15,
+    "derby_enabled": True, "derby_min_meetings": 2, "derby_ticket_pct": 200, "derby_streak": 3,
+    "totw_min_matches": 3, "totw_xp": 50,
     "dress_enabled": True, "dress_captain_pct": 2, "dress_captain_calm_pct": 50, "dress_bench_rounds": 3,
     "dress_unrest_pct": 1, "dress_unrest_max_pct": 4, "dress_fav_goals": 3, "dress_boycott_rounds": 3, "dress_boycott_pct": 50,
     "scout_enabled": True, "scout_trip_pct": [3, 8], "scout_trip_hours": [24, 72], "scout_dossiers": [2, 3],

@@ -210,6 +210,8 @@ export interface ManagerNextMatch {
   /** The style my side plays it with (the coach's when he sets the tactics). */
   my_style?: ManagerStyle;
   by_coach?: boolean;
+  /** «Дерби»: the opponent is our sworn rival (or we are theirs). */
+  derby?: boolean;
 }
 
 /** «Главный тренер» with a character (manager_coach). */
@@ -1666,5 +1668,51 @@ export async function fetchManagerDressing(): Promise<ManagerDressingView> {
 /** key = the new captain; null = nobody wears the armband. */
 export async function setManagerCaptain(key: string | null): Promise<ManagerDressingView> {
   const { data } = await api.post<ManagerDressingView>("/manager/dressing/captain", { key });
+  return data;
+}
+
+// --- «Дерби» и «Сборная недели» -----------------------------------------------------------------
+
+export interface ManagerRivalRow {
+  club_id: number; name: string; p: number; w: number; d: number; l: number; gf: number; ga: number;
+  /** + wins in a row, − losses in a row. */
+  streak: number;
+}
+
+export interface ManagerTotwPlayer {
+  user_id: number; name: string; line: ManagerLine; avg: number; goals: number; club: string; division: number;
+}
+
+export interface ManagerRivalsView {
+  enabled: boolean;
+  rival: ManagerRivalRow | null;
+  rows: ManagerRivalRow[];
+  trophies: { vs: string; season: string; streak: number }[];
+  rules: { min_meetings: number; ticket_pct: number; streak: number; totw_xp: number; totw_min_matches: number };
+  team_of_week: { season: string; players: ManagerTotwPlayer[] } | null;
+}
+
+export async function fetchManagerRivals(): Promise<ManagerRivalsView> {
+  const { data } = await api.get<ManagerRivalsView>("/manager/rivals");
+  return data;
+}
+
+// --- «Музей клуба» -------------------------------------------------------------------------------
+
+export interface ManagerLegend {
+  id: number; name: string; flag: string; position: string; peak: number; goals: number; seasons: number; source: string;
+}
+
+export interface ManagerMuseumView {
+  legends: ManagerLegend[];
+  /** +% to the home tickets from the legends (frozen at the season start). */
+  legend_pct: number;
+  rules: { seasons: number; ticket_pct: number; max_pct: number };
+  titles: number; seasons_played: number; best_division: string | null;
+  derby_trophies: { vs: string; season: string; streak: number }[];
+}
+
+export async function fetchManagerMuseum(): Promise<ManagerMuseumView> {
+  const { data } = await api.get<ManagerMuseumView>("/manager/museum");
   return data;
 }

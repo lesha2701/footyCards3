@@ -81,7 +81,8 @@ async def test_favourite_and_the_boycott_after_he_is_sold(client, db_session, bo
     await db_session.flush()
     entry = {"key": f"npc:{npc.id}", "kind": "npc", "ref": npc.id, "name": "Бомбардир"}
     out = await dressing.season_start(db_session, club, [entry], "2026-W40", config)
-    assert out == {"boycott": 0, "favourite": {"key": entry["key"], "name": "Бомбардир", "goals": FC["dress_fav_goals"], "since": "2026-W40"}}
+    assert out == {"boycott": 0, "favourite": {"key": entry["key"], "name": "Бомбардир", "goals": FC["dress_fav_goals"], "since": "2026-W40"},
+                   "legend_pct": 0}
     # Sold in the window: the next season starts with a boycott.
     out = await dressing.season_start(db_session, club, [], "2026-W41", config)
     assert out["boycott"] == FC["dress_boycott_rounds"] and out["favourite"] is None
