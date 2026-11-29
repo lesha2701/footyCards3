@@ -182,11 +182,11 @@ export default function StrategoMatchPage() {
         </button>
         <div className="min-w-0 flex-1">
           <p className="flex min-w-0 items-center gap-1.5 font-display text-base font-bold text-ink-chalk">
-            <MatchMascot mascot={match.my_mascot} size={28} />
+            <MatchMascot mascot={match.my_mascot} size={32} />
             <span className="truncate">
               {match.mode === "puzzle" ? match.puzzle?.title ?? "Задача дня" : match.mode === "tutorial" ? "Обучение" : `vs ${match.opponent_name || "…"}`}
             </span>
-            <MatchMascot mascot={match.opponent_mascot} size={28} />
+            <MatchMascot mascot={match.opponent_mascot} size={32} />
           </p>
           <p className="text-caption text-ink-mist">
             {match.mode === "puzzle"

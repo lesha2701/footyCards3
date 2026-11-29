@@ -4,7 +4,7 @@ import type { Rarity } from "@/types";
 
 /** A player's active mascot (outfits on, level chip) as a small icon by his
  * name on a PvP match screen. Renders nothing for a bot / no mascot. */
-export default function MatchMascot({ mascot, size = 30, label }: {
+export default function MatchMascot({ mascot, size = 36, label }: {
   mascot?: MascotBadge | null;
   size?: number;
   /** Text before the icon, e.g. «Ты». */
