@@ -7,6 +7,7 @@ from app.database import get_db
 from app.models.user import User
 from app.schemas.mascot import (
     MascotActiveIn,
+    MascotBackgroundIn,
     MascotEquipIn,
     MascotFeedIn,
     MascotPickIn,
@@ -79,6 +80,21 @@ async def equip(
 ):
     await _limit(user, "equip")
     return await mascot_service.equip(db, user, user_mascot_id, payload.slot, payload.outfit_id)
+
+
+@router.post("/backgrounds/{background_id}/buy")
+async def buy_background(background_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await _limit(user, "buy")
+    return await mascot_service.buy_background(db, user, background_id)
+
+
+@router.post("/{user_mascot_id}/background")
+async def set_background(
+    user_mascot_id: int, payload: MascotBackgroundIn, db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    await _limit(user, "equip")
+    return await mascot_service.set_background(db, user, user_mascot_id, payload.background_id)
 
 
 @router.post("/stars-invoice", response_model=StarsInvoiceCreateOut)

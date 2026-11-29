@@ -4,12 +4,20 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Mascot, MascotSpecies, MascotView } from "@/api/mascots";
+import type { Mascot, MascotAnchors, MascotBackground, MascotSpecies, MascotView } from "@/api/mascots";
 import { PublicMascot } from "@/components/mascots/ProfileMascot";
 import MascotsPage from "@/pages/MascotsPage";
 
+const anchors: MascotAnchors = { head: [50, 17, 32], eyes: [50, 30, 26], neck: [50, 44, 20], back: [50, 42, 44], feet: [50, 95, 26] };
+
+const scene = (patch: Partial<MascotBackground>): MascotBackground => ({
+  id: 1, name: "Поляна у стадиона", emoji: "🌳", image_path: null, gradient: "#4ade80,#14532d", description: "",
+  rarity: "common", coins_price: 0, stars_price: 0, free: true, max_supply: null, sold_count: 0, sold_out: false,
+  owned: true, serial_number: null, ...patch,
+});
+
 const species = (patch: Partial<MascotSpecies>): MascotSpecies => ({
-  id: 1, name: "Лисёнок", description: "", emoji: "🦊", image_path: null, rarity: "common", is_starter: true,
+  id: 1, name: "Лисёнок", description: "", emoji: "🦊", image_path: null, rarity: "common", is_starter: true, anchors,
   coins_price: 2500, stars_price: 0, bonus_pct: 0, max_supply: null, sold_count: 0, sold_out: false, owned: false,
   ...patch,
 });
@@ -19,6 +27,7 @@ const mascot: Mascot = {
   rarity: "common", bonus_pct: 0, level: 3, max_level: 30, is_max_level: false, xp: 50, xp_to_next: 300, total_xp: 350,
   mood: "sad", mood_label: "Грустит", is_active: true, serial_number: null, max_supply: null,
   outfit: [{ slot: "head", id: 3, name: "Кепка", emoji: "🧢", image_path: null }], care_coins: 35,
+  anchors, background: scene({}),
 };
 
 const base: MascotView = {
@@ -26,7 +35,9 @@ const base: MascotView = {
   species: [species({}), species({ id: 2, name: "Щенок", emoji: "🐶" }),
     species({ id: 3, name: "Грифон", emoji: "🪽", rarity: "legendary", is_starter: false, coins_price: 0, stars_price: 399, max_supply: 300, sold_count: 12 })],
   foods: [{ id: 1, name: "Косточка", description: "", emoji: "🦴", image_path: null, xp: 30, coins_price: 300, stars_price: 0 }],
-  outfits: [], slots: [{ code: "head", label: "Голова" }],
+  outfits: [],
+  backgrounds: [scene({}), scene({ id: 2, name: "Раздевалка", coins_price: 3000, free: false, owned: false })],
+  slots: [{ code: "head", label: "Голова" }],
   care: { cared_today: false, xp: 40, coins: 35 },
   growth: { login_xp: 30, game_xp: 10, games_daily_cap: 10, games_today: 2 },
   coin_feeds_left: 5, balance: 1000,
@@ -37,6 +48,8 @@ const api = vi.hoisted(() => ({
   pickStarterMascot: vi.fn(),
   careForMascot: vi.fn(),
   feedMascot: vi.fn(),
+  buyMascotBackground: vi.fn(),
+  setMascotBackground: vi.fn(),
 }));
 vi.mock("@/api/mascots", () => ({
   fetchMascots: async () => api.view,
@@ -44,6 +57,8 @@ vi.mock("@/api/mascots", () => ({
   pickStarterMascot: api.pickStarterMascot,
   careForMascot: api.careForMascot,
   feedMascot: api.feedMascot,
+  buyMascotBackground: api.buyMascotBackground,
+  setMascotBackground: api.setMascotBackground,
   buyMascotSpecies: vi.fn(),
   buyMascotOutfit: vi.fn(),
   setActiveMascot: vi.fn(),
@@ -65,6 +80,8 @@ describe("mascots page", () => {
     api.pickStarterMascot.mockReset();
     api.careForMascot.mockReset();
     api.feedMascot.mockReset();
+    api.buyMascotBackground.mockReset();
+    api.setMascotBackground.mockReset();
   });
 
   it("offers only the free starters first and picks one", async () => {
@@ -97,6 +114,22 @@ describe("mascots page", () => {
     fireEvent.click(await screen.findByRole("tab", { name: /Виды/ }));
     expect(screen.getByText("Осталось 288 из 300")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "399 ⭐" })).toBeInTheDocument();
+  });
+
+  it("sells backgrounds: the free one is on, a bought one can be put on", async () => {
+    api.view = { ...base, can_pick_starter: false, active: mascot, mascots: [mascot] };
+    const bought = scene({ id: 2, name: "Раздевалка", coins_price: 3000, free: false, owned: true });
+    api.buyMascotBackground.mockResolvedValue({
+      ...api.view, backgrounds: [scene({}), bought], active: { ...mascot, background: bought }, new_balance: 0,
+    });
+    wrap(<MascotsPage />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Фоны/ }));
+    expect(screen.getByRole("button", { name: "Стоит сейчас" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /3\s?000/ }));
+    await waitFor(() => expect(api.buyMascotBackground).toHaveBeenCalledWith(2));
+    expect(await screen.findByText("Фон «Раздевалка» куплен")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Поставить" }));
+    await waitFor(() => expect(api.setMascotBackground).toHaveBeenCalledWith(7, 1));
   });
 
   it("shows someone's mascot on their profile", async () => {

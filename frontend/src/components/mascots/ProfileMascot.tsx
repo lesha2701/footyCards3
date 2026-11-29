@@ -5,28 +5,36 @@ import { useNavigate } from "react-router-dom";
 import { careForMascot, fetchMascots, fetchPublicMascot, type Mascot } from "@/api/mascots";
 import { IconCoin } from "@/components/icons";
 import LevelBar from "@/components/mascots/LevelBar";
-import MascotArt from "@/components/mascots/MascotArt";
+import MascotArt, { SceneBackdrop } from "@/components/mascots/MascotArt";
 import { formatGameError } from "@/lib/errors";
 import { RARITY_LABELS } from "@/lib/rarity";
 import { haptic, hapticNotify } from "@/lib/telegram";
 import { useAuthStore } from "@/store/authStore";
 
+/** The mascot on its scene: the background fills the card, the mascot
+ * stands on the left, the name/level on a dark fade on the right. */
 function Card({ mascot, onOpen, children }: { mascot: Mascot; onOpen?: () => void; children?: React.ReactNode }) {
   return (
-    <section className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-accent-lime/10 via-bg-surface to-bg-surface p-3">
-      <button onClick={onOpen} disabled={!onOpen} className="shrink-0 active:scale-95" aria-label={`Талисман: ${mascot.name}`}>
-        <MascotArt mascot={mascot} size={92} />
-      </button>
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="text-micro font-bold uppercase tracking-wide text-accent-lime">Талисман</p>
-        <p className="truncate font-display text-base font-bold text-ink-chalk">{mascot.name}</p>
-        <p className="truncate text-caption text-ink-mist">
-          {mascot.nickname ? `${mascot.species_name} · ` : ""}{RARITY_LABELS[mascot.rarity]}
-          {mascot.serial_number && mascot.max_supply ? ` · №${mascot.serial_number}/${mascot.max_supply}` : ""}
-          {" · "}{mascot.mood_label}
-        </p>
-        <LevelBar mascot={mascot} className="mt-1" />
-        {children}
+    <section className="relative overflow-hidden rounded-2xl bg-bg-surface">
+      {mascot.background ? <SceneBackdrop scene={mascot.background} /> : (
+        <span className="absolute inset-0 bg-gradient-to-r from-accent-lime/15 to-bg-surface" aria-hidden />
+      )}
+      <span className="absolute inset-0 bg-gradient-to-r from-transparent via-bg-base/40 to-bg-base/90" aria-hidden />
+      <div className="relative flex items-end gap-2 p-2 pr-3">
+        <button onClick={onOpen} disabled={!onOpen} className="-mb-1 shrink-0 active:scale-95" aria-label={`Талисман: ${mascot.name}`}>
+          <MascotArt mascot={mascot} size={138} frame="none" />
+        </button>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 self-center py-2">
+          <p className="text-micro font-bold uppercase tracking-wide text-accent-lime drop-shadow">Талисман</p>
+          <p className="truncate font-display text-base font-bold text-ink-chalk drop-shadow">{mascot.name}</p>
+          <p className="line-clamp-2 text-caption text-ink-chalk/80 drop-shadow">
+            {mascot.nickname ? `${mascot.species_name} · ` : ""}{RARITY_LABELS[mascot.rarity]}
+            {mascot.serial_number && mascot.max_supply ? ` · №${mascot.serial_number}/${mascot.max_supply}` : ""}
+            {" · "}{mascot.mood_label}
+          </p>
+          <LevelBar mascot={mascot} className="mt-1" />
+          {children}
+        </div>
       </div>
     </section>
   );

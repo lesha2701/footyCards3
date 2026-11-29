@@ -6,8 +6,11 @@ import {
   uploadAdminMascotImage, type AdminMascotKind,
 } from "@/admin/api";
 import { useAdminToastStore } from "@/admin/adminToastStore";
-import type { AdminMascotFood, AdminMascotOutfit, AdminMascotSpecies, GameConfig } from "@/admin/types";
-import MascotArt from "@/components/mascots/MascotArt";
+import type {
+  AdminMascotBackground, AdminMascotCatalog, AdminMascotFood, AdminMascotOutfit, AdminMascotSpecies, GameConfig,
+} from "@/admin/types";
+import type { MascotWorn } from "@/api/mascots";
+import MascotArt, { MascotPicture, SceneBackdrop } from "@/components/mascots/MascotArt";
 import { ApiRequestError } from "@/lib/api";
 import { RARITY_LABELS } from "@/lib/rarity";
 import type { Rarity } from "@/types";
@@ -27,19 +30,35 @@ const NEW_OUTFIT: AdminMascotOutfit = {
   max_supply: null, is_active: true, sort_order: 0,
 };
 
-type Tab = "species" | "foods" | "outfits" | "settings";
+const NEW_BACKGROUND: AdminMascotBackground = {
+  name: "", description: "", emoji: "🏟️", gradient: "#1f3b2d,#0b1410", rarity: "common", coins_price: 3000,
+  stars_price: 0, max_supply: null, is_active: true, sort_order: 0,
+};
+
+type Tab = "species" | "foods" | "outfits" | "backgrounds" | "settings";
 type Editing =
   | { kind: "species"; row: AdminMascotSpecies }
   | { kind: "foods"; row: AdminMascotFood }
-  | { kind: "outfits"; row: AdminMascotOutfit };
+  | { kind: "outfits"; row: AdminMascotOutfit }
+  | { kind: "backgrounds"; row: AdminMascotBackground };
+
+/** A small picture (transparent) or the emoji, in a fixed square. */
+function Thumb({ item, size = 44 }: { item: { emoji: string; image_path?: string | null; name: string }; size?: number }) {
+  return (
+    <span className="flex shrink-0 items-center justify-center" style={{ width: size, height: size, fontSize: Math.round(size * 0.6) }}>
+      <MascotPicture emoji={item.emoji} image_path={item.image_path ?? null} name={item.name} />
+    </span>
+  );
+}
 
 const prices = (coins: number, stars: number) =>
   [coins > 0 && `${coins.toLocaleString("ru-RU")} 🪙`, stars > 0 && `${stars} ⭐`].filter(Boolean).join(" · ") || "бесплатно";
 
 /** «Талисманы»: species (rarity, price, free starter, limited edition,
- * bonus to the care coins), food (XP, prices), outfits (slot, prices,
- * edition), pictures, handing a species to a player and the growth
- * numbers on GameConfig. */
+ * bonus to the care coins, where outfits sit on the picture), food (XP,
+ * prices), outfits (slot, prices, edition), backgrounds (the scene behind
+ * the mascot; no price = free for everyone), transparent pictures, handing
+ * a species to a player and the growth numbers on GameConfig. */
 export default function AdminMascotsPage() {
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ["admin-mascots"], queryFn: fetchAdminMascots });
@@ -94,12 +113,36 @@ export default function AdminMascotsPage() {
       onSave: () => save.mutate(editing), onClose: () => setEditing(null), saving: save.isPending, photo,
       onDelete: id ? () => { if (window.confirm("Удалить? Если это уже есть у игроков — сервер откажет, выключи вместо удаления.")) remove.mutate({ kind: editing.kind, id }); } : undefined,
     };
+    if (editing.kind === "backgrounds") {
+      const b = editing.row;
+      const set = (patch: Partial<AdminMascotBackground>) => setEditing({ kind: "backgrounds", row: { ...b, ...patch } });
+      const [from = "#1f3b2d", to = "#0b1410"] = b.gradient.split(",");
+      return (
+        <Editor title={id ? "Фон" : "Новый фон"} {...props}
+          preview={(
+            <span className="relative block h-24 w-24 overflow-hidden rounded-2xl">
+              <SceneBackdrop scene={{ id: id ?? 0, name: b.name, emoji: b.emoji, image_path: b.image_path ?? null, gradient: `${from},${to}` }} />
+            </span>
+          )}>
+          {common(b, set)}
+          <Field label="Градиент: верх"><input type="color" value={from} onChange={(e) => set({ gradient: `${e.target.value},${to}` })} className={`${input} h-9`} /></Field>
+          <Field label="Градиент: низ"><input type="color" value={to} onChange={(e) => set({ gradient: `${from},${e.target.value}` })} className={`${input} h-9`} /></Field>
+          <Field label="Редкость"><select value={b.rarity} onChange={(e) => set({ rarity: e.target.value })} className={input}>{rarityOptions}</select></Field>
+          {priceFields(b, set)}
+          {supply(b.max_supply, (v) => set({ max_supply: v }))}
+          <p className="col-span-2 text-xs text-slate-400">
+            Без цены (0 и 0) — бесплатный, есть у всех; первый бесплатный по порядку — фон по умолчанию. Картинка — квадратная сцена,
+            сохраняется до 768 px.
+          </p>
+        </Editor>
+      );
+    }
     if (editing.kind === "foods") {
       const f = editing.row;
       const set = (patch: Partial<AdminMascotFood>) => setEditing({ kind: "foods", row: { ...f, ...patch } });
       return (
         <Editor title={id ? "Угощение" : "Новое угощение"} {...props}
-          preview={<MascotArt mascot={{ name: f.name, emoji: f.emoji, image_path: f.image_path ?? null, rarity: "common" }} size={72} animate={false} />}>
+          preview={<Thumb item={f} size={72} />}>
           {common(f, set)}
           <Field label="Опыт талисману"><input type="number" min={1} value={f.xp} onChange={(e) => set({ xp: Number(e.target.value) })} className={input} /></Field>
           {priceFields(f, set)}
@@ -111,7 +154,7 @@ export default function AdminMascotsPage() {
       const set = (patch: Partial<AdminMascotOutfit>) => setEditing({ kind: "outfits", row: { ...o, ...patch } });
       return (
         <Editor title={id ? "Наряд" : "Новый наряд"} {...props}
-          preview={<MascotArt mascot={{ name: o.name, emoji: o.emoji, image_path: o.image_path ?? null, rarity: o.rarity as Rarity }} size={72} animate={false} />}>
+          preview={<Thumb item={o} size={72} />}>
           {common(o, set)}
           <Field label="Место"><select value={o.slot} onChange={(e) => set({ slot: e.target.value })} className={input}>
             {data.slots.map((s) => <option key={s.code} value={s.code}>{s.label}</option>)}</select></Field>
@@ -126,7 +169,12 @@ export default function AdminMascotsPage() {
     return (
       <Editor title={id ? "Вид талисмана" : "Новый вид"} {...props}
         preview={<MascotArt mascot={{ name: s.name, emoji: s.emoji, image_path: s.image_path ?? null, rarity: s.rarity as Rarity }} size={88} animate={false} />}
-        footer={id ? <GrantBlock speciesId={id} /> : null}>
+        footer={id ? (
+          <>
+            <AnchorsBlock species={s} catalog={data} onChange={(anchors) => set({ anchors })} />
+            <GrantBlock speciesId={id} />
+          </>
+        ) : null}>
         {common(s, set)}
         <Field label="Редкость"><select value={s.rarity} onChange={(e) => set({ rarity: e.target.value })} className={input}>{rarityOptions}</select></Field>
         {priceFields(s, set)}
@@ -144,11 +192,15 @@ export default function AdminMascotsPage() {
         <h1 className="font-display text-xl font-bold">Талисманы</h1>
         <p className="text-xs text-slate-400">
           Питомец на профиле игрока. Растёт от входов и игр (только активный), раз в день «Позаботиться» даёт опыт и монеты
-          по уровню. Еда ускоряет рост, наряды — только внешний вид. Тираж — нумерованная лимитка.
+          по уровню. Еда ускоряет рост, наряды и фоны — только внешний вид. Тираж — нумерованная лимитка. Картинки — PNG/WebP
+          с прозрачным фоном (кроме фонов): наряды накладываются слоями поверх питомца.
         </p>
       </div>
       <div className="flex flex-wrap gap-1">
-        {([["species", `Виды (${data.species.length})`], ["foods", `Еда (${data.foods.length})`], ["outfits", `Наряды (${data.outfits.length})`], ["settings", "Настройки"]] as [Tab, string][]).map(([id, label]) => (
+        {([
+          ["species", `Виды (${data.species.length})`], ["foods", `Еда (${data.foods.length})`],
+          ["outfits", `Наряды (${data.outfits.length})`], ["backgrounds", `Фоны (${data.backgrounds.length})`], ["settings", "Настройки"],
+        ] as [Tab, string][]).map(([id, label]) => (
           <button key={id} onClick={() => { setTab(id); setEditing(null); }}
             className={`rounded-lg px-3 py-1.5 text-sm ${tab === id ? "bg-accent text-bg-base" : "bg-white/5 text-slate-300"}`}>
             {label}
@@ -175,18 +227,27 @@ export default function AdminMascotsPage() {
         <ListSection title="Еда" onAdd={() => setEditing({ kind: "foods", row: { ...NEW_FOOD } })} addLabel="+ Угощение">
           {data.foods.map((f) => (
             <Row key={f.id} onClick={() => setEditing({ kind: "foods", row: f })}
-              art={<span className="w-11 text-center text-2xl">{f.emoji}</span>}
+              art={<Thumb item={f} />}
               title={<>{f.name} {!f.is_active && <span className="text-xs text-slate-500">(скрыто)</span>}</>}
               subtitle={`+${f.xp} опыта · ${prices(f.coins_price, f.stars_price)}`} />
           ))}
         </ListSection>
-      ) : (
+      ) : tab === "outfits" ? (
         <ListSection title="Наряды" onAdd={() => setEditing({ kind: "outfits", row: { ...NEW_OUTFIT } })} addLabel="+ Наряд">
           {data.outfits.map((o) => (
             <Row key={o.id} onClick={() => setEditing({ kind: "outfits", row: o })}
-              art={<span className="w-11 text-center text-2xl">{o.emoji}</span>}
+              art={<Thumb item={o} />}
               title={<>{o.name} {o.max_supply && <span className="text-xs text-amber-300">тираж {o.sold_count ?? 0}/{o.max_supply}</span>} {!o.is_active && <span className="text-xs text-slate-500">(скрыт)</span>}</>}
               subtitle={`${o.slot_label ?? o.slot} · ${RARITY_LABELS[o.rarity as Rarity] ?? o.rarity} · ${prices(o.coins_price, o.stars_price)}`} />
+          ))}
+        </ListSection>
+      ) : (
+        <ListSection title="Фоны" onAdd={() => setEditing({ kind: "backgrounds", row: { ...NEW_BACKGROUND } })} addLabel="+ Фон">
+          {data.backgrounds.map((b) => (
+            <Row key={b.id} onClick={() => setEditing({ kind: "backgrounds", row: b })}
+              art={<span className="relative block h-11 w-11 shrink-0 overflow-hidden rounded-lg"><SceneBackdrop scene={{ id: b.id ?? 0, name: b.name, emoji: b.emoji, image_path: b.image_path ?? null, gradient: b.gradient }} /></span>}
+              title={<>{b.name} {b.max_supply && <span className="text-xs text-amber-300">тираж {b.sold_count ?? 0}/{b.max_supply}</span>} {!b.is_active && <span className="text-xs text-slate-500">(скрыт)</span>}</>}
+              subtitle={`${RARITY_LABELS[b.rarity as Rarity] ?? b.rarity} · ${prices(b.coins_price, b.stars_price)}`} />
           ))}
         </ListSection>
       )}
@@ -255,6 +316,54 @@ function Editor({ title, children, onSave, onClose, onDelete, saving, photo, pre
         {onDelete && <button onClick={onDelete} className="ml-auto rounded-lg bg-red-500/10 px-4 py-1.5 text-sm text-red-400">Удалить</button>}
       </div>
       {footer}
+    </div>
+  );
+}
+
+const SLOT_HINTS: Record<string, string> = {
+  head: "низ шапки", eyes: "центр очков", neck: "верх шарфа", back: "верх плаща (рисуется за питомцем)", feet: "низ обуви",
+};
+
+/** Where each outfit slot sits on this species' picture: x/y/width in %
+ * of the square, with a live preview wearing one outfit per slot. */
+function AnchorsBlock({ species, catalog, onChange }: {
+  species: AdminMascotSpecies; catalog: AdminMascotCatalog;
+  onChange: (anchors: Record<string, [number, number, number]>) => void;
+}) {
+  const anchors = { ...catalog.default_anchors, ...species.anchors };
+  const sample: MascotWorn[] = catalog.slots.flatMap((slot) => {
+    const o = catalog.outfits.find((x) => x.slot === slot.code && x.image_path) ?? catalog.outfits.find((x) => x.slot === slot.code);
+    return o ? [{ slot: slot.code, id: o.id ?? 0, name: o.name, emoji: o.emoji, image_path: o.image_path ?? null }] : [];
+  });
+  const setPoint = (slot: string, i: number, v: number) => {
+    const point = [...anchors[slot]] as [number, number, number];
+    point[i] = Math.max(0, Math.min(100, v));
+    onChange({ ...anchors, [slot]: point });
+  };
+  return (
+    <div className="flex flex-col gap-2 border-t border-white/5 pt-3 sm:flex-row">
+      <span className="self-center rounded-2xl bg-white/5">
+        <MascotArt mascot={{ name: species.name, emoji: species.emoji, image_path: species.image_path ?? null, rarity: species.rarity as Rarity, outfit: sample, anchors }}
+          size={200} frame="none" animate={false} />
+      </span>
+      <div className="flex-1">
+        <p className="text-sm font-semibold">Где сидят наряды</p>
+        <p className="mb-2 text-xs text-slate-400">x, y и w (ширина) — в % от квадратной картинки. Сохрани вид, чтобы применить.</p>
+        <div className="flex flex-col gap-1.5">
+          {catalog.slots.map((slot) => (
+            <div key={slot.code} className="grid grid-cols-[5.5rem_repeat(3,minmax(0,1fr))] items-center gap-1.5 text-xs">
+              <span title={SLOT_HINTS[slot.code]}>{slot.label}<span className="block text-micro text-slate-500">{SLOT_HINTS[slot.code]}</span></span>
+              {["x", "y", "w"].map((label, i) => (
+                <label key={label} className="flex items-center gap-1">
+                  <span className="text-slate-500">{label}</span>
+                  <input type="number" min={0} max={100} value={anchors[slot.code]?.[i] ?? 0}
+                    onChange={(e) => setPoint(slot.code, i, Number(e.target.value))} className={input} />
+                </label>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

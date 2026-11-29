@@ -14,12 +14,14 @@ from app.models.enums import GameSessionStatus, GameType, TransactionType
 from app.models.game import GameSession
 from app.models.game_config import GameConfig
 from app.models.mascot import (
+    MascotBackground,
     MascotDailyCare,
     MascotFeeding,
     MascotFood,
     MascotOutfit,
     MascotSpecies,
     UserMascot,
+    UserMascotBackground,
     UserMascotOutfit,
 )
 from app.models.transaction import CoinTransaction
@@ -79,6 +81,16 @@ async def _outfit(db_session, **kw) -> MascotOutfit:
     data = dict(name="Кепка", emoji="🧢", slot="head", coins_price=1500)
     data.update(kw)
     row = MascotOutfit(**data)
+    db_session.add(row)
+    await db_session.commit()
+    await db_session.refresh(row)
+    return row
+
+
+async def _background(db_session, **kw) -> MascotBackground:
+    data = dict(name="Поляна", emoji="🌳", gradient="#4ade80,#14532d")
+    data.update(kw)
+    row = MascotBackground(**data)
     db_session.add(row)
     await db_session.commit()
     await db_session.refresh(row)
@@ -391,6 +403,47 @@ async def test_stars_food_and_outfit(client, db_session, bot_token):
     assert (await client.post(f"{API}/outfits/{crown.id}/buy", headers=headers)).status_code == 409
 
 
+async def test_backgrounds_free_default_buy_put_on_and_stars(client, db_session, bot_token):
+    await _config(db_session)
+    fox = await _species(db_session, anchors={"head": [40, 10, 30]})
+    lawn = await _background(db_session, image_path="mascots/backgrounds/lawn.webp")
+    locker = await _background(db_session, name="Раздевалка", coins_price=3000)
+    space = await _background(db_session, name="Космос", stars_price=199, max_supply=1)
+    headers, user = await _register(client, db_session, 840017, bot_token, balance=5000)
+    body = (await client.post(f"{API}/starter", headers=headers, json={"species_id": fox.id})).json()
+    active = body["active"]
+    # The free lawn is everyone's default scene; anchors merge with the defaults.
+    assert active["background"]["id"] == lawn.id and active["background"]["gradient"] == "#4ade80,#14532d"
+    assert active["anchors"]["head"] == [40, 10, 30] and active["anchors"]["eyes"] == mascot_service.DEFAULT_ANCHORS["eyes"]
+    by_id = {b["id"]: b for b in body["backgrounds"]}
+    assert by_id[lawn.id]["free"] and by_id[lawn.id]["owned"] and not by_id[locker.id]["owned"]
+    # Not owned → can't be put on; the free one can't be bought.
+    mid = active["id"]
+    assert (await client.post(f"{API}/{mid}/background", headers=headers, json={"background_id": locker.id})).status_code == 404
+    assert (await client.post(f"{API}/backgrounds/{lawn.id}/buy", headers=headers)).status_code == 409
+    assert (await client.post(f"{API}/backgrounds/{space.id}/buy", headers=headers)).status_code == 409  # Stars only
+    # Bought for coins → put behind the active mascot at once.
+    body = (await client.post(f"{API}/backgrounds/{locker.id}/buy", headers=headers)).json()
+    assert body["new_balance"] == 2000 and body["active"]["background"]["id"] == locker.id
+    assert (await client.post(f"{API}/backgrounds/{locker.id}/buy", headers=headers)).status_code == 409
+    body = (await client.post(f"{API}/{mid}/background", headers=headers, json={"background_id": None})).json()
+    assert body["active"]["background"]["id"] == lawn.id
+    # Stars: a limited scene, the second buyer is refused at pre-checkout.
+    inv = (await client.post(f"{API}/stars-invoice", headers=headers, json={"kind": "background", "item_id": space.id})).json()
+    pre, resp = await _pay(client, inv["payload_token"], 840017, 199, "space-1")
+    assert pre["ok"] and resp.status_code == 200, resp.text
+    owned = (await db_session.execute(select(UserMascotBackground))).unique().scalars().all()
+    assert sorted((o.background_id, o.serial_number) for o in owned) == [(locker.id, 1), (space.id, 1)]
+    assert (await _mascot(db_session, user.id)).background_id == space.id
+    other, _ = await _register(client, db_session, 840018, bot_token)
+    await client.post(f"{API}/starter", headers=other, json={"species_id": fox.id})
+    sold_out = await client.post(f"{API}/stars-invoice", headers=other, json={"kind": "background", "item_id": space.id})
+    assert sold_out.status_code == 409
+    # Others see the scene on the public profile.
+    public = (await client.get(f"{API}/users/{user.id}", headers=other)).json()
+    assert public["active"]["background"]["id"] == space.id
+
+
 # --- admin --------------------------------------------------------------------------------------
 
 
@@ -425,8 +478,20 @@ async def test_admin_catalog_crud_grant_and_config(client, db_session, bot_token
     assert (await client.delete(f"{base}/species/{species['id']}", headers=admin)).status_code == 409
     assert (await client.delete(f"{base}/foods/{food['id']}", headers=admin)).status_code == 204
     assert (await client.delete(f"{base}/outfits/{outfit['id']}", headers=admin)).status_code == 204
+    bad = await client.put(f"{base}/species/{species['id']}", headers=admin,
+                           json={"name": "Енот", "coins_price": 9000, "anchors": {"tail": [1, 2, 3]}})
+    assert bad.status_code == 409
+    upd = await client.put(f"{base}/species/{species['id']}", headers=admin,
+                           json={"name": "Енот", "coins_price": 9000, "anchors": {"head": [50, 12, 30]}})
+    assert upd.json()["custom_anchors"] == {"head": [50, 12, 30]} and upd.json()["anchors"]["head"] == [50, 12, 30]
+    bg = await client.post(f"{base}/backgrounds", headers=admin, json={"name": "Поляна", "gradient": "green"})
+    assert bg.status_code == 409
+    bg = await client.post(f"{base}/backgrounds", headers=admin, json={"name": "Поляна", "gradient": "#4ade80,#14532d"})
+    assert bg.status_code == 200 and bg.json()["free"] is True
+    assert (await client.delete(f"{base}/backgrounds/{bg.json()['id']}", headers=admin)).status_code == 204
     catalog = (await client.get(base, headers=admin)).json()
     assert catalog["species"][0]["owners"] == 1 and catalog["foods"] == [] and catalog["outfits"] == []
+    assert catalog["backgrounds"] == [] and catalog["default_anchors"]["feet"] == mascot_service.DEFAULT_ANCHORS["feet"]
     assert (await client.get(base)).status_code in (401, 403)
     cfg = (await client.put("/api/v1/admin/games/config", headers=admin, json={"mascot_care_coins_max": 150})).json()
     assert cfg["mascot_care_coins_max"] == 150 and cfg["mascots_enabled"] is True

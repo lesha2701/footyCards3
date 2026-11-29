@@ -8,8 +8,11 @@
     level/xp, the outfits it wears and the lazy growth bookkeeping.
     `is_active` marks the one shown on the profile (partial unique index).
   * MascotFood — treats that add XP at once (coins or Stars).
-  * MascotOutfit — cosmetic items worn in a slot (hat, scarf, boots, …);
+  * MascotOutfit — cosmetic items worn in a slot (hat, glasses, scarf, cape, boots);
     owned by the player (UserMascotOutfit), worn by any of his mascots.
+  * MascotBackground — the scene behind the mascot on the profile (stadium
+    lawn, locker room, space, …); a free one (no price) belongs to everyone,
+    the rest are bought (UserMascotBackground) and picked per mascot.
   * MascotDailyCare — the once-a-day «Позаботиться» (XP + level coins);
     the (user, day) unique key is the idempotency guarantee.
   * MascotFeeding — every feeding; (user, purchase_key) makes coin feeding
@@ -46,6 +49,9 @@ class MascotSpecies(TimestampMixin, Base):
     sold_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Where outfits sit on this species' picture: {slot: [x%, y%, width%]} on
+    # the square canvas (mascot_service.DEFAULT_ANCHORS fills the gaps).
+    anchors: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 
 
 class UserMascot(Base):
@@ -65,6 +71,10 @@ class UserMascot(Base):
     serial_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     # {slot: outfit_id} — outfits the player owns.
     outfit: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # The scene behind it; None = the default free one.
+    background_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("mascot_backgrounds.id", ondelete="SET NULL"), nullable=True
+    )
     # Lazy growth: logins counted up to this local day, games up to this moment.
     login_synced_day: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     games_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -108,7 +118,7 @@ class MascotOutfit(TimestampMixin, Base):
     description: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     emoji: Mapped[str] = mapped_column(String(16), nullable=False, default="🎩")
     image_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    # head | neck | body | feet | extra (mascot_service.SLOTS)
+    # head | eyes | neck | back | feet (mascot_service.SLOTS)
     slot: Mapped[str] = mapped_column(String(16), nullable=False, default="head")
     rarity: Mapped[str] = mapped_column(String(16), nullable=False, default="common")
     coins_price: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -132,6 +142,41 @@ class UserMascotOutfit(Base):
     outfit: Mapped[MascotOutfit] = relationship(lazy="joined")
 
     __table_args__ = (UniqueConstraint("user_id", "outfit_id", name="uq_user_mascot_outfits_once"),)
+
+
+class MascotBackground(TimestampMixin, Base):
+    __tablename__ = "mascot_backgrounds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    description: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    emoji: Mapped[str] = mapped_column(String(16), nullable=False, default="🏟️")
+    # "#rrggbb,#rrggbb" — the fallback scene while there is no picture.
+    gradient: Mapped[str] = mapped_column(String(64), nullable=False, default="#1f3b2d,#0b1410")
+    image_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    rarity: Mapped[str] = mapped_column(String(16), nullable=False, default="common")
+    # Both 0 = free for everyone.
+    coins_price: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    stars_price: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_supply: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    sold_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class UserMascotBackground(Base):
+    __tablename__ = "user_mascot_backgrounds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    background_id: Mapped[int] = mapped_column(ForeignKey("mascot_backgrounds.id", ondelete="CASCADE"), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="coins")
+    serial_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    background: Mapped[MascotBackground] = relationship(lazy="joined")
+
+    __table_args__ = (UniqueConstraint("user_id", "background_id", name="uq_user_mascot_backgrounds_once"),)
 
 
 class MascotDailyCare(Base):

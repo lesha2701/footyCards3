@@ -20,14 +20,20 @@ mascot_sad_after_days days without care (looks only; caring cheers it up).
 Species are a free starter pick (is_starter, only while the player has no
 mascot), or sold for coins and/or Stars; `max_supply` makes a limited,
 numbered edition (sold_count bumped under the species' row lock, like
-LifestyleItem). Outfits (MascotOutfit) are cosmetic only: owned by the
-player, worn in a slot by any of his mascots.
+LifestyleItem). Outfits (MascotOutfit) and backgrounds (MascotBackground,
+the scene behind the mascot) are cosmetic only: owned by the player, put
+on any of his mascots. A background without a price is free for everyone;
+the first free one is the default scene. Pictures are transparent layers:
+an outfit sits on the species' anchor for its slot (`anchors`, with
+DEFAULT_ANCHORS for the gaps).
 
 Stars products (shop_product_service): "mascot_species:<id>",
-"mascot_food:<id>" (fed to the active mascot), "mascot_outfit:<id>".
+"mascot_food:<id>" (fed to the active mascot), "mascot_outfit:<id>",
+"mascot_background:<id>".
 Every write takes the player's row lock first (wallet_service).
 `mascots_enabled=False` closes the feature (profiles hide it).
 """
+import re
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
@@ -41,12 +47,14 @@ from app.core.timeutil import app_timezone, ensure_aware, local_today
 from app.models.enums import TransactionType
 from app.models.game_config import GameConfig
 from app.models.mascot import (
+    MascotBackground,
     MascotDailyCare,
     MascotFeeding,
     MascotFood,
     MascotOutfit,
     MascotSpecies,
     UserMascot,
+    UserMascotBackground,
     UserMascotOutfit,
 )
 from app.models.user import User
@@ -56,10 +64,21 @@ from app.services.wallet_service import credit_coins, debit_coins, lock_user_for
 RARITIES = ("common", "rare", "epic", "legendary")
 SLOTS: dict[str, str] = {
     "head": "Голова",
+    "eyes": "Глаза",
     "neck": "Шея",
-    "body": "Тело",
-    "feet": "Лапы",
-    "extra": "Аксессуар",
+    "back": "Спина",
+    "feet": "Ноги",
+}
+# Where an outfit sits on the square picture: [x%, y%, width%]. head and
+# feet: the item's bottom edge on (x, y); neck and back: its top edge;
+# eyes: its center. «Спина» is drawn behind the mascot, the rest on top.
+# A species overrides any slot in its `anchors`.
+DEFAULT_ANCHORS: dict[str, list[float]] = {
+    "head": [50, 17, 32],
+    "eyes": [50, 30, 26],
+    "neck": [50, 44, 20],
+    "back": [50, 42, 44],
+    "feet": [50, 95, 26],
 }
 # Game modes whose matches grow the mascot (the weekly games ranking's
 # sources minus seasons/clubs and spins), plus every mini-game session.
@@ -195,9 +214,18 @@ def _image(row) -> dict:
     return {"emoji": row.emoji, "image_path": row.image_path}
 
 
+def anchors_of(species: MascotSpecies) -> dict[str, list[float]]:
+    out = {slot: list(point) for slot, point in DEFAULT_ANCHORS.items()}
+    for slot, point in (species.anchors or {}).items():
+        if slot in out and isinstance(point, (list, tuple)) and len(point) == 3:
+            out[slot] = [float(v) for v in point]
+    return out
+
+
 def species_out(species: MascotSpecies, owned: Optional[UserMascot] = None) -> dict:
     return {
         "id": species.id, "name": species.name, "description": species.description, **_image(species),
+        "anchors": anchors_of(species),
         "rarity": species.rarity, "is_starter": species.is_starter,
         "coins_price": species.coins_price, "stars_price": species.stars_price, "bonus_pct": species.bonus_pct,
         "max_supply": species.max_supply, "sold_count": species.sold_count,
@@ -224,8 +252,54 @@ def outfit_out(outfit: MascotOutfit, owned: Optional[UserMascotOutfit] = None) -
     }
 
 
+def is_free_background(bg: MascotBackground) -> bool:
+    return bg.coins_price <= 0 and bg.stars_price <= 0
+
+
+def background_scene(bg: Optional[MascotBackground]) -> Optional[dict]:
+    if bg is None:
+        return None
+    return {"id": bg.id, "name": bg.name, **_image(bg), "gradient": bg.gradient}
+
+
+def background_out(bg: MascotBackground, owned: Optional[UserMascotBackground] = None) -> dict:
+    return {
+        **background_scene(bg), "description": bg.description, "rarity": bg.rarity,
+        "coins_price": bg.coins_price, "stars_price": bg.stars_price, "free": is_free_background(bg),
+        "max_supply": bg.max_supply, "sold_count": bg.sold_count,
+        "sold_out": bg.max_supply is not None and bg.sold_count >= bg.max_supply,
+        "owned": owned is not None or is_free_background(bg),
+        "serial_number": owned.serial_number if owned else None,
+    }
+
+
+class Scenes:
+    """The backgrounds a player can show: the free ones plus the ones he
+    owns; the first free one is the default scene."""
+
+    def __init__(self, rows: list[MascotBackground], owned: dict[int, UserMascotBackground]):
+        self.rows = rows
+        self.owned = owned
+        self.usable = {b.id: b for b in rows if b.id in owned or (b.is_active and is_free_background(b))}
+        self.default = next((b for b in rows if b.is_active and is_free_background(b)), None)
+
+    def of(self, mascot: UserMascot) -> Optional[MascotBackground]:
+        return self.usable.get(mascot.background_id or 0) or self.default
+
+
+async def _scenes(db: AsyncSession, user_id: int) -> Scenes:
+    rows = list((await db.execute(
+        select(MascotBackground).order_by(MascotBackground.sort_order, MascotBackground.id)
+    )).scalars().all())
+    owned = (await db.execute(
+        select(UserMascotBackground).where(UserMascotBackground.user_id == user_id)
+    )).unique().scalars().all()
+    return Scenes(rows, {r.background_id: r for r in owned})
+
+
 def mascot_out(
     mascot: UserMascot, config: GameConfig, outfits: dict[int, MascotOutfit], today: Optional[date] = None,
+    scenes: Optional[Scenes] = None,
 ) -> dict:
     species = mascot.species
     max_level = max(1, config.mascot_max_level)
@@ -243,7 +317,8 @@ def mascot_out(
         "xp": mascot.xp, "xp_to_next": xp_to_next(mascot.level, config), "total_xp": mascot.total_xp,
         "mood": state, "mood_label": MOOD_LABELS[state],
         "is_active": mascot.is_active, "serial_number": mascot.serial_number, "max_supply": species.max_supply,
-        "outfit": worn, "care_coins": care_coins(mascot, config),
+        "outfit": worn, "anchors": anchors_of(species), "care_coins": care_coins(mascot, config),
+        "background": background_scene(scenes.of(mascot)) if scenes else None,
     }
 
 
@@ -279,17 +354,21 @@ async def view(db: AsyncSession, user: User) -> dict:
         select(MascotFood).where(MascotFood.is_active.is_(True)).order_by(MascotFood.sort_order, MascotFood.id)
     )).scalars().all()
     outfits = (await db.execute(select(MascotOutfit).order_by(MascotOutfit.sort_order, MascotOutfit.id))).scalars().all()
+    scenes = await _scenes(db, user.id)
     active = next((m for m in mascots if m.is_active), None)
     cared = active is not None and active.last_care_day == today
     feeds = await _coin_feeds_today(db, user.id, today)
     return {
         "enabled": config.mascots_enabled,
-        "active": mascot_out(active, config, outfits_by_id, today) if active else None,
-        "mascots": [mascot_out(m, config, outfits_by_id, today) for m in mascots],
+        "active": mascot_out(active, config, outfits_by_id, today, scenes) if active else None,
+        "mascots": [mascot_out(m, config, outfits_by_id, today, scenes) for m in mascots],
         "can_pick_starter": not mascots,
         "species": [species_out(s, by_species.get(s.id)) for s in species if s.is_active or s.id in by_species],
         "foods": [food_out(f) for f in foods],
         "outfits": [outfit_out(o, owned_outfits.get(o.id)) for o in outfits if o.is_active or o.id in owned_outfits],
+        "backgrounds": [
+            background_out(b, scenes.owned.get(b.id)) for b in scenes.rows if b.is_active or b.id in scenes.owned
+        ],
         "slots": [{"code": code, "label": label} for code, label in SLOTS.items()],
         "care": {
             "cared_today": cared,
@@ -314,9 +393,10 @@ async def public_view(db: AsyncSession, user_id: int) -> dict:
     mascots = await _owned_mascots(db, user_id)
     active = next((m for m in mascots if m.is_active), None)
     outfits_by_id = {r.outfit_id: r.outfit for r in (await _owned_outfits(db, user_id)).values()}
+    scenes = await _scenes(db, user_id) if active else None
     return {
         "enabled": True,
-        "active": mascot_out(active, config, outfits_by_id) if active else None,
+        "active": mascot_out(active, config, outfits_by_id, None, scenes) if active else None,
         "count": len(mascots),
     }
 
@@ -665,9 +745,92 @@ async def equip(db: AsyncSession, user: User, user_mascot_id: int, slot: str, ou
     return await _view_after(db, locked)
 
 
-# --- Stars ("mascot_species:<id>", "mascot_food:<id>", "mascot_outfit:<id>") -----------------
+async def _lock_background(db: AsyncSession, background_id: int) -> MascotBackground:
+    bg = (await db.execute(
+        select(MascotBackground).where(MascotBackground.id == background_id).with_for_update()
+        .execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if bg is None:
+        raise NotFoundError("Фон не найден")
+    return bg
 
-STARS_KINDS = ("mascot_species", "mascot_food", "mascot_outfit")
+
+async def _owns_background(db: AsyncSession, user_id: int, background_id: int) -> bool:
+    return (await db.execute(select(UserMascotBackground.id).where(
+        UserMascotBackground.user_id == user_id, UserMascotBackground.background_id == background_id,
+    ))).first() is not None
+
+
+async def check_background_buyable(db: AsyncSession, user_id: int, bg: MascotBackground) -> None:
+    if not bg.is_active:
+        raise ConflictError("Этот фон больше не продаётся")
+    if is_free_background(bg):
+        raise ConflictError("Этот фон и так бесплатный")
+    if bg.max_supply is not None and bg.sold_count >= bg.max_supply:
+        raise ConflictError("Тираж распродан")
+    if await _owns_background(db, user_id, bg.id):
+        raise ConflictError("Этот фон уже у тебя")
+
+
+async def grant_background(db: AsyncSession, user_id: int, bg: MascotBackground, source: str) -> UserMascotBackground:
+    """Adds `bg` (row-locked by the caller) and puts it behind the active
+    mascot right away. The caller holds the user lock and commits."""
+    bg.sold_count += 1
+    db.add(bg)
+    row = UserMascotBackground(user_id=user_id, background_id=bg.id, source=source, serial_number=bg.sold_count)
+    db.add(row)
+    await db.flush()
+    active = await _active_locked(db, user_id)
+    if active is not None:
+        active.background_id = bg.id
+        db.add(active)
+        await db.flush()
+    return row
+
+
+async def buy_background(db: AsyncSession, user: User, background_id: int) -> dict:
+    config = await get_config(db)
+    _check_enabled(config)
+    locked = await lock_user_for_update(db, user.id)
+    bg = await _lock_background(db, background_id)
+    await check_background_buyable(db, locked.id, bg)
+    if bg.coins_price <= 0:
+        raise ConflictError("Этот фон продаётся только за звёзды")
+    await debit_coins(
+        db, locked, bg.coins_price, TransactionType.mascot_purchase, f"Фон для талисмана «{bg.name}»",
+        related_object_type="mascot_background", related_object_id=bg.id,
+    )
+    await grant_background(db, locked.id, bg, "coins")
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise ConflictError("Этот фон уже у тебя")
+    return await _view_after(db, locked)
+
+
+async def set_background(db: AsyncSession, user: User, user_mascot_id: int, background_id: Optional[int]) -> dict:
+    """Puts a free or owned scene behind a mascot (None = the default one)."""
+    config = await get_config(db)
+    _check_enabled(config)
+    locked = await lock_user_for_update(db, user.id)
+    mascot = await _own_locked(db, locked.id, user_mascot_id)
+    if background_id is not None:
+        bg = await db.get(MascotBackground, background_id)
+        usable = bg is not None and (
+            (bg.is_active and is_free_background(bg)) or await _owns_background(db, locked.id, background_id)
+        )
+        if not usable:
+            raise NotFoundError("Этого фона у тебя нет")
+    mascot.background_id = background_id
+    db.add(mascot)
+    await db.commit()
+    return await _view_after(db, locked)
+
+
+# --- Stars ("mascot_species|food|outfit|background:<id>") -------------------------------------
+
+STARS_KINDS = ("mascot_species", "mascot_food", "mascot_outfit", "mascot_background")
 
 
 async def stars_order(db: AsyncSession, user: User, kind: str, item_id: int) -> tuple[str, int, str, str]:
@@ -710,6 +873,18 @@ async def stars_order(db: AsyncSession, user: User, kind: str, item_id: int) -> 
             f"mascot_outfit:{outfit.id}", outfit.stars_price, f"Наряд «{outfit.name}»",
             f"Наряд для талисмана (только внешний вид).{edition} {outfit.description}".strip(),
         )
+    if kind == "background":
+        bg = await db.get(MascotBackground, item_id)
+        if bg is None:
+            raise NotFoundError("Фон не найден")
+        await check_background_buyable(db, user.id, bg)
+        if bg.stars_price <= 0:
+            raise ConflictError("Этот фон продаётся только за монеты")
+        edition = f" Лимитированный тираж: {bg.max_supply} шт." if bg.max_supply else ""
+        return (
+            f"mascot_background:{bg.id}", bg.stars_price, f"Фон «{bg.name}»",
+            f"Сцена за талисманом в профиле (только внешний вид).{edition} {bg.description}".strip(),
+        )
     raise ConflictError("Неизвестная покупка")
 
 
@@ -741,6 +916,11 @@ async def validate_stars(db: AsyncSession, invoice) -> tuple[bool, str]:
             if outfit is None or outfit.stars_price <= 0 or outfit.stars_price != invoice.stars_amount:
                 return False, "Этот наряд больше не продаётся"
             await check_outfit_buyable(db, invoice.user_id, outfit)
+        elif kind == "mascot_background":
+            bg = await db.get(MascotBackground, item_id)
+            if bg is None or bg.stars_price <= 0 or bg.stars_price != invoice.stars_amount:
+                return False, "Этот фон больше не продаётся"
+            await check_background_buyable(db, invoice.user_id, bg)
         else:
             return False, "Unknown order"
     except ConflictError as exc:
@@ -783,6 +963,14 @@ async def deliver_stars(db: AsyncSession, user: User, invoice) -> dict:
             return {"kind": kind, "name": outfit.name, "refunded_coins": coins}
         await grant_outfit(db, user.id, outfit, "stars")
         return {"kind": kind, "name": outfit.name}
+    if kind == "mascot_background":
+        bg = await _lock_background(db, item_id)
+        if await _owns_background(db, user.id, bg.id):
+            coins = await _refund(db, user, bg.coins_price, bg.stars_price,
+                                  f"Фон «{bg.name}» уже был", "mascot_background", bg.id)
+            return {"kind": kind, "name": bg.name, "refunded_coins": coins}
+        await grant_background(db, user.id, bg, "stars")
+        return {"kind": kind, "name": bg.name}
     if kind == "mascot_food":
         food = await db.get(MascotFood, item_id)
         if food is None:
@@ -808,7 +996,10 @@ async def deliver_stars(db: AsyncSession, user: User, invoice) -> dict:
 
 
 def admin_species_out(species: MascotSpecies) -> dict:
-    return {**species_out(species), "is_active": species.is_active, "sort_order": species.sort_order}
+    return {
+        **species_out(species), "is_active": species.is_active, "sort_order": species.sort_order,
+        "custom_anchors": species.anchors,
+    }
 
 
 def admin_food_out(food: MascotFood) -> dict:
@@ -819,10 +1010,17 @@ def admin_outfit_out(outfit: MascotOutfit) -> dict:
     return {**outfit_out(outfit), "is_active": outfit.is_active, "sort_order": outfit.sort_order}
 
 
+def admin_background_out(bg: MascotBackground) -> dict:
+    return {**background_out(bg), "is_active": bg.is_active, "sort_order": bg.sort_order}
+
+
 async def admin_catalog(db: AsyncSession) -> dict:
     species = (await db.execute(select(MascotSpecies).order_by(MascotSpecies.sort_order, MascotSpecies.id))).scalars().all()
     foods = (await db.execute(select(MascotFood).order_by(MascotFood.sort_order, MascotFood.id))).scalars().all()
     outfits = (await db.execute(select(MascotOutfit).order_by(MascotOutfit.sort_order, MascotOutfit.id))).scalars().all()
+    backgrounds = (await db.execute(
+        select(MascotBackground).order_by(MascotBackground.sort_order, MascotBackground.id)
+    )).scalars().all()
     owners = dict((await db.execute(
         select(UserMascot.species_id, func.count()).group_by(UserMascot.species_id)
     )).all())
@@ -832,6 +1030,8 @@ async def admin_catalog(db: AsyncSession) -> dict:
         "species": [{**admin_species_out(s), "owners": int(owners.get(s.id, 0))} for s in species],
         "foods": [admin_food_out(f) for f in foods],
         "outfits": [admin_outfit_out(o) for o in outfits],
+        "backgrounds": [admin_background_out(b) for b in backgrounds],
+        "default_anchors": DEFAULT_ANCHORS,
     }
 
 
@@ -840,8 +1040,19 @@ def _validate(model, row) -> None:
         raise ConflictError(f"Неизвестная редкость: {row.rarity}")
     if model is MascotOutfit and row.slot not in SLOTS:
         raise ConflictError(f"Неизвестное место наряда: {row.slot}")
-    free_starter = model is MascotSpecies and row.is_starter
-    if not free_starter and row.coins_price <= 0 and row.stars_price <= 0:
+    if model is MascotSpecies and row.anchors is not None:
+        anchors = row.anchors
+        if not isinstance(anchors, dict) or any(
+            slot not in SLOTS or not isinstance(p, (list, tuple)) or len(p) != 3
+            or not all(isinstance(v, (int, float)) and 0 <= v <= 100 for v in p)
+            for slot, p in anchors.items()
+        ):
+            raise ConflictError("Точки нарядов: {слот: [x%, y%, ширина%]}, числа от 0 до 100")
+    if model is MascotBackground and not re.fullmatch(r"#[0-9a-fA-F]{6},#[0-9a-fA-F]{6}", row.gradient or ""):
+        raise ConflictError("Градиент фона: два цвета через запятую, например #1f3b2d,#0b1410")
+    # A starter species and a background may be free (a free background belongs to everyone).
+    free = (model is MascotSpecies and row.is_starter) or model is MascotBackground
+    if not free and row.coins_price <= 0 and row.stars_price <= 0:
         raise ConflictError("Укажи цену в монетах и/или в звёздах")
     if getattr(row, "max_supply", None) is not None and row.max_supply < row.sold_count:
         raise ConflictError("Нельзя сделать тираж меньше уже проданного")
@@ -871,6 +1082,8 @@ async def admin_in_use(db: AsyncSession, model, row_id: int) -> bool:
         q = select(UserMascot.id).where(UserMascot.species_id == row_id)
     elif model is MascotOutfit:
         q = select(UserMascotOutfit.id).where(UserMascotOutfit.outfit_id == row_id)
+    elif model is MascotBackground:
+        q = select(UserMascotBackground.id).where(UserMascotBackground.background_id == row_id)
     else:
         q = select(MascotFeeding.id).where(MascotFeeding.food_id == row_id)
     return (await db.execute(q.limit(1))).first() is not None

@@ -4,9 +4,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_current_admin
 from app.core.exceptions import ConflictError, NotFoundError
 from app.database import get_db
-from app.models.mascot import MascotFood, MascotOutfit, MascotSpecies
+from app.models.mascot import MascotBackground, MascotFood, MascotOutfit, MascotSpecies
 from app.models.user import User
-from app.schemas.mascot import MascotFoodIn, MascotGrantIn, MascotOutfitIn, MascotSpeciesIn
+from app.schemas.mascot import (
+    MascotBackgroundRowIn,
+    MascotFoodIn,
+    MascotGrantIn,
+    MascotOutfitIn,
+    MascotSpeciesIn,
+)
 from app.services import mascot_service
 from app.services.admin_log_service import log_action
 from app.services.image_service import delete_mascot_image, save_mascot_image
@@ -18,6 +24,7 @@ KINDS = {
     "species": (MascotSpecies, MascotSpeciesIn, mascot_service.admin_species_out, "Талисман не найден"),
     "foods": (MascotFood, MascotFoodIn, mascot_service.admin_food_out, "Угощение не найдено"),
     "outfits": (MascotOutfit, MascotOutfitIn, mascot_service.admin_outfit_out, "Наряд не найден"),
+    "backgrounds": (MascotBackground, MascotBackgroundRowIn, mascot_service.admin_background_out, "Фон не найден"),
 }
 
 
@@ -82,6 +89,18 @@ async def update_outfit(row_id: int, payload: MascotOutfitIn, request: Request, 
     return await _save(db, admin, request, "outfits", payload, row_id)
 
 
+@router.post("/backgrounds")
+async def create_background(payload: MascotBackgroundRowIn, request: Request, db: AsyncSession = Depends(get_db),
+                            admin: User = Depends(get_current_admin)):
+    return await _save(db, admin, request, "backgrounds", payload)
+
+
+@router.put("/backgrounds/{row_id}")
+async def update_background(row_id: int, payload: MascotBackgroundRowIn, request: Request,
+                            db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
+    return await _save(db, admin, request, "backgrounds", payload, row_id)
+
+
 @router.delete("/{kind}/{row_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_row(kind: str, row_id: int, request: Request, db: AsyncSession = Depends(get_db),
                      admin: User = Depends(get_current_admin)):
@@ -110,7 +129,7 @@ async def upload_image(
     if row is None:
         raise NotFoundError(missing)
     old_path = row.image_path
-    row.image_path = await save_mascot_image(file, f"{kind}_{row.id}")
+    row.image_path = await save_mascot_image(file, f"{kind}_{row.id}", scene=kind == "backgrounds")
     await log_action(db, admin.id, f"upload_mascot_{kind}_image", f"mascot_{kind}", row.id,
                      old_value={"image_path": old_path}, new_value={"image_path": row.image_path}, ip_address=_ip(request))
     await db.commit()

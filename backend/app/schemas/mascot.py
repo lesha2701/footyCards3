@@ -27,8 +27,13 @@ class MascotEquipIn(BaseModel):
     outfit_id: Optional[int] = None
 
 
+class MascotBackgroundIn(BaseModel):
+    # None = back to the default (free) scene.
+    background_id: Optional[int] = None
+
+
 class MascotStarsInvoiceIn(BaseModel):
-    kind: str = Field(pattern="^(species|food|outfit)$")
+    kind: str = Field(pattern="^(species|food|outfit|background)$")
     item_id: int
 
 
@@ -41,6 +46,8 @@ class MascotSpeciesIn(BaseModel):
     coins_price: int = Field(default=0, ge=0, le=10_000_000)
     stars_price: int = Field(default=0, ge=0, le=100_000)
     bonus_pct: int = Field(default=0, ge=0, le=200)
+    # {slot: [x%, y%, width%]} — where outfits sit on this picture; None = defaults.
+    anchors: Optional[dict[str, list[float]]] = None
     max_supply: Optional[int] = Field(default=None, ge=1, le=1_000_000)
     is_active: bool = True
     sort_order: int = 0
@@ -63,6 +70,20 @@ class MascotOutfitIn(BaseModel):
     emoji: str = Field(default="🎩", min_length=1, max_length=16)
     slot: str = "head"
     rarity: str = "common"
+    coins_price: int = Field(default=0, ge=0, le=10_000_000)
+    stars_price: int = Field(default=0, ge=0, le=100_000)
+    max_supply: Optional[int] = Field(default=None, ge=1, le=1_000_000)
+    is_active: bool = True
+    sort_order: int = 0
+
+
+class MascotBackgroundRowIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    description: str = Field(default="", max_length=255)
+    emoji: str = Field(default="🏟️", min_length=1, max_length=16)
+    gradient: str = Field(default="#1f3b2d,#0b1410", max_length=64)
+    rarity: str = "common"
+    # Both 0 = free for everyone.
     coins_price: int = Field(default=0, ge=0, le=10_000_000)
     stars_price: int = Field(default=0, ge=0, le=100_000)
     max_supply: Optional[int] = Field(default=None, ge=1, le=1_000_000)

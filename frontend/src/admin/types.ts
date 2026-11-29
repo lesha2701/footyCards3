@@ -1521,6 +1521,9 @@ export interface AdminMascotSpecies extends AdminMascotBase {
   rarity: string;
   is_starter: boolean;
   bonus_pct: number;
+  /** {slot: [x%, y%, width%]} — where outfits sit on this picture (defaults filled in). */
+  anchors?: Record<string, [number, number, number]>;
+  custom_anchors?: Record<string, [number, number, number]> | null;
   max_supply: number | null;
   sold_count?: number;
   owners?: number;
@@ -1535,12 +1538,22 @@ export interface AdminMascotOutfit extends AdminMascotBase {
   max_supply: number | null;
   sold_count?: number;
 }
+export interface AdminMascotBackground extends AdminMascotBase {
+  /** "#rrggbb,#rrggbb" — shown while there is no picture. */
+  gradient: string;
+  rarity: string;
+  max_supply: number | null;
+  sold_count?: number;
+  free?: boolean;
+}
 export interface AdminMascotCatalog {
   rarities: string[];
   slots: { code: string; label: string }[];
   species: AdminMascotSpecies[];
   foods: AdminMascotFood[];
   outfits: AdminMascotOutfit[];
+  backgrounds: AdminMascotBackground[];
+  default_anchors: Record<string, [number, number, number]>;
 }
 
 export interface ServerErrorGroup {

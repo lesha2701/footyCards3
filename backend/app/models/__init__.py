@@ -127,12 +127,14 @@ from app.models.duel import DuelHistory, PlayerRivalry
 from app.models.equipment import EquipmentCollection, EquipmentItem, UserEquipment
 from app.models.muse import Muse, MuseAccessory, MuseCollection, MuseDailyClaim, MuseDate, UserMuse, UserMuseAccessory
 from app.models.mascot import (
+    MascotBackground,
     MascotDailyCare,
     MascotFeeding,
     MascotFood,
     MascotOutfit,
     MascotSpecies,
     UserMascot,
+    UserMascotBackground,
     UserMascotOutfit,
 )
 from app.models.monetization import (
@@ -155,12 +157,14 @@ from app.models.user_stadium_card import UserStadiumCard
 from app.models.club_stadium_card import ClubStadiumCard
 
 __all__ = [
+    "MascotBackground",
     "MascotDailyCare",
     "MascotFeeding",
     "MascotFood",
     "MascotOutfit",
     "MascotSpecies",
     "UserMascot",
+    "UserMascotBackground",
     "UserMascotOutfit",
     "AcademyProspect",
     "ProspectDuel",

@@ -2,14 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
-  buyMascotOutfit, buyMascotSpecies, careForMascot, createMascotStarsInvoice, equipMascotOutfit, feedMascot,
-  fetchMascots, pickStarterMascot, renameMascot, setActiveMascot,
-  type Mascot, type MascotOutfit, type MascotSpecies, type MascotView,
+  buyMascotBackground, buyMascotOutfit, buyMascotSpecies, careForMascot, createMascotStarsInvoice, equipMascotOutfit,
+  feedMascot, fetchMascots, pickStarterMascot, renameMascot, setActiveMascot, setMascotBackground,
+  type Mascot, type MascotBackground, type MascotOutfit, type MascotSpecies, type MascotStarsKind, type MascotView,
 } from "@/api/mascots";
 import EmptyState from "@/components/common/EmptyState";
 import { IconCoin } from "@/components/icons";
 import LevelBar from "@/components/mascots/LevelBar";
-import MascotArt from "@/components/mascots/MascotArt";
+import MascotArt, { MascotPicture } from "@/components/mascots/MascotArt";
 import { formatGameError } from "@/lib/errors";
 import { RARITY_LABELS } from "@/lib/rarity";
 import { payShopWithStars } from "@/lib/shopStars";
@@ -17,23 +17,33 @@ import { haptic, hapticNotify } from "@/lib/telegram";
 import { useAuthStore } from "@/store/authStore";
 import type { Rarity } from "@/types";
 
-type Tab = "food" | "outfits" | "species" | "mine";
+type Tab = "food" | "outfits" | "backgrounds" | "species" | "mine";
 const TABS: [Tab, string, string][] = [
   ["food", "Еда", "🍖"],
   ["outfits", "Наряды", "🎩"],
+  ["backgrounds", "Фоны", "🏞️"],
   ["species", "Виды", "🐾"],
   ["mine", "Мои", "🏠"],
 ];
 const RARITY_ORDER: Rarity[] = ["common", "rare", "epic", "legendary"];
-type StarsKind = "species" | "food" | "outfit";
+type StarsKind = MascotStarsKind;
+
+/** A shop item's picture in a fixed square (transparent, no backdrop). */
+function Thumb({ item, size }: { item: { emoji: string; image_path: string | null; name: string }; size: number }) {
+  return (
+    <span className="flex shrink-0 items-center justify-center" style={{ width: size, height: size, fontSize: Math.round(size * 0.7) }}>
+      <MascotPicture emoji={item.emoji} image_path={item.image_path} name={item.name} />
+    </span>
+  );
+}
 
 const btn = "flex items-center justify-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold active:scale-95 disabled:opacity-40";
 
-function Price({ coins, stars, onCoins, onStars, disabled }: {
-  coins: number; stars: number; onCoins: () => void; onStars: () => void; disabled?: boolean;
+function Price({ coins, stars, onCoins, onStars, disabled, center }: {
+  coins: number; stars: number; onCoins: () => void; onStars: () => void; disabled?: boolean; center?: boolean;
 }) {
   return (
-    <div className="flex flex-wrap justify-end gap-1.5">
+    <div className={`flex flex-wrap gap-1.5 ${center ? "justify-center" : "justify-end"}`}>
       {coins > 0 && (
         <button onClick={onCoins} disabled={disabled} className={`${btn} bg-floodlight text-bg-base`}>
           {coins.toLocaleString("ru-RU")} <IconCoin size={12} />
@@ -110,7 +120,12 @@ export default function MascotsPage() {
     },
     onError: fail("Оплата не прошла"),
   });
-  const busy = [starter, care, feed, buySpecies, buyOutfit, activate, equip, rename, stars].some((m) => m.isPending);
+  const buyBackground = useMutation(action((b: MascotBackground) => buyMascotBackground(b.id), (_v, b) => `Фон «${b.name}» куплен`, "Не получилось купить"));
+  const putBackground = useMutation(action(
+    (b: MascotBackground) => setMascotBackground(data!.active!.id, b.id), (_v, b) => `Теперь фон — «${b.name}»`, "Не получилось",
+  ));
+  const busy = [starter, care, feed, buySpecies, buyOutfit, buyBackground, putBackground, activate, equip, rename, stars]
+    .some((m) => m.isPending);
   const payStars = (kind: StarsKind, id: number, name: string) => { haptic("light"); stars.mutate({ kind, id, name }); };
 
   if (!data) return null;
@@ -147,7 +162,7 @@ export default function MascotsPage() {
         </section>
       ) : active && (
         <section className="flex flex-col items-center rounded-2xl bg-gradient-to-b from-accent-lime/10 to-bg-surface p-4 text-center">
-          <MascotArt mascot={active} size={180} />
+          <MascotArt mascot={active} size={232} frame="scene" />
           {renaming != null ? (
             <form className="mt-2 flex w-full max-w-xs gap-2"
               onSubmit={(e) => { e.preventDefault(); rename.mutate(renaming.trim()); setRenaming(null); }}>
@@ -183,10 +198,10 @@ export default function MascotsPage() {
 
       {!data.can_pick_starter && (
         <>
-          <div className="grid grid-cols-4 gap-1.5" role="tablist">
+          <div className="grid grid-cols-5 gap-1" role="tablist">
             {TABS.map(([id, label, icon]) => (
               <button key={id} role="tab" aria-selected={tab === id} onClick={() => { haptic("light"); setTab(id); }}
-                className={`flex flex-col items-center rounded-xl py-2 text-xs font-semibold ${tab === id ? "bg-accent-lime text-bg-base" : "bg-bg-surface text-ink-mist"}`}>
+                className={`flex flex-col items-center rounded-xl py-2 text-[11px] font-semibold ${tab === id ? "bg-accent-lime text-bg-base" : "bg-bg-surface text-ink-mist"}`}>
                 <span className="text-base" aria-hidden>{icon}</span>{label}
               </button>
             ))}
@@ -199,7 +214,7 @@ export default function MascotsPage() {
               </p>
               {data.foods.map((f) => (
                 <div key={f.id} className="flex items-center gap-3 rounded-2xl bg-bg-surface p-3">
-                  <span className="text-3xl" aria-hidden>{f.emoji}</span>
+                  <Thumb item={f} size={48} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-ink-chalk">{f.name}</p>
                     <p className="text-caption text-accent-lime">+{f.xp} опыта</p>
@@ -224,12 +239,10 @@ export default function MascotsPage() {
                     <div className="grid grid-cols-2 gap-2">
                       {items.map((o) => (
                         <div key={o.id} className={`flex flex-col gap-1.5 rounded-xl p-2 ${worn === o.id ? "bg-accent-lime/15 ring-1 ring-accent-lime/50" : "bg-bg-base/60"}`}>
-                          <div className="flex items-center gap-2">
-                            <span className="text-2xl" aria-hidden>{o.emoji}</span>
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-bold text-ink-chalk">{o.name}</p>
-                              <p className="text-micro text-ink-mist">{RARITY_LABELS[o.rarity]}{o.serial_number && o.max_supply ? ` · №${o.serial_number}` : ""}</p>
-                            </div>
+                          <div className="flex flex-col items-center gap-0.5 text-center">
+                            <Thumb item={o} size={56} />
+                            <p className="line-clamp-2 text-xs font-bold text-ink-chalk">{o.name}</p>
+                            <p className="text-micro text-ink-mist">{RARITY_LABELS[o.rarity]}{o.serial_number && o.max_supply ? ` · №${o.serial_number}` : ""}</p>
                           </div>
                           {!o.owned && <Edition max={o.max_supply} sold={o.sold_count} />}
                           {o.owned ? (
@@ -240,7 +253,7 @@ export default function MascotsPage() {
                           ) : o.sold_out ? (
                             <p className="text-center text-micro text-ink-mist-dim">Распродано</p>
                           ) : (
-                            <Price coins={o.coins_price} stars={o.stars_price} disabled={busy}
+                            <Price coins={o.coins_price} stars={o.stars_price} disabled={busy} center
                               onCoins={() => buyOutfit.mutate(o)} onStars={() => payStars("outfit", o.id, o.name)} />
                           )}
                         </div>
@@ -249,6 +262,40 @@ export default function MascotsPage() {
                   </div>
                 );
               })}
+            </section>
+          )}
+
+          {tab === "backgrounds" && active && (
+            <section className="flex flex-col gap-2">
+              <p className="px-1 text-caption text-ink-mist">
+                Сцена за талисманом на твоём профиле — её видят все, кто к тебе заглянет. Только для красоты.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {data.backgrounds.map((b) => {
+                  const on = active.background?.id === b.id;
+                  return (
+                    <div key={b.id} className={`flex flex-col items-center gap-1.5 rounded-2xl p-2 text-center ${on ? "bg-accent-lime/15 ring-1 ring-accent-lime/50" : "bg-bg-surface"}`}>
+                      <MascotArt mascot={{ ...active, background: b }} size={136} frame="scene" animate={false} />
+                      <p className="text-xs font-bold text-ink-chalk">{b.name}</p>
+                      <p className="text-micro text-ink-mist">
+                        {b.free ? "Бесплатно" : RARITY_LABELS[b.rarity]}{b.serial_number && b.max_supply ? ` · №${b.serial_number}` : ""}
+                      </p>
+                      {!b.owned && <Edition max={b.max_supply} sold={b.sold_count} />}
+                      {b.owned ? (
+                        <button onClick={() => putBackground.mutate(b)} disabled={busy || on}
+                          className={`${btn} ${on ? "bg-white/10 text-ink-chalk" : "bg-accent-lime text-bg-base"}`}>
+                          {on ? "Стоит сейчас" : "Поставить"}
+                        </button>
+                      ) : b.sold_out ? (
+                        <p className="text-micro text-ink-mist-dim">Распродано</p>
+                      ) : (
+                        <Price coins={b.coins_price} stars={b.stars_price} disabled={busy} center
+                          onCoins={() => buyBackground.mutate(b)} onStars={() => payStars("background", b.id, b.name)} />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </section>
           )}
 
@@ -273,7 +320,7 @@ export default function MascotsPage() {
                           ) : s.sold_out ? (
                             <p className="text-micro text-ink-mist-dim">Распродано</p>
                           ) : (
-                            <Price coins={s.coins_price} stars={s.stars_price} disabled={busy}
+                            <Price coins={s.coins_price} stars={s.stars_price} disabled={busy} center
                               onCoins={() => buySpecies.mutate(s)} onStars={() => payStars("species", s.id, s.name)} />
                           )}
                         </div>

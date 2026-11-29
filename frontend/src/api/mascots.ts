@@ -12,6 +12,21 @@ export interface MascotWorn {
 
 export type MascotMood = "happy" | "ok" | "sad";
 
+/** Where an outfit slot sits on a species picture: [x%, y%, width%] of the
+ * square canvas. head/feet: the item's bottom edge on (x, y); neck/back: its
+ * top edge; eyes: its center. */
+export type MascotAnchors = Record<string, [number, number, number]>;
+
+/** The scene behind a mascot: a picture or, until one is uploaded, a
+ * two-color gradient ("#rrggbb,#rrggbb") with an emoji. */
+export interface MascotScene {
+  id: number;
+  name: string;
+  emoji: string;
+  image_path: string | null;
+  gradient: string;
+}
+
 export interface Mascot {
   /** user_mascot id */
   id: number;
@@ -36,6 +51,9 @@ export interface Mascot {
   serial_number: number | null;
   max_supply: number | null;
   outfit: MascotWorn[];
+  anchors: MascotAnchors;
+  /** null on views that don't load scenes. */
+  background: MascotScene | null;
   care_coins: number;
 }
 
@@ -47,6 +65,7 @@ export interface MascotSpecies {
   image_path: string | null;
   rarity: Rarity;
   is_starter: boolean;
+  anchors: MascotAnchors;
   coins_price: number;
   stars_price: number;
   bonus_pct: number;
@@ -85,6 +104,20 @@ export interface MascotOutfit {
   serial_number: number | null;
 }
 
+export interface MascotBackground extends MascotScene {
+  description: string;
+  rarity: Rarity;
+  coins_price: number;
+  stars_price: number;
+  /** No price: everyone has it (the first free one is the default scene). */
+  free: boolean;
+  max_supply: number | null;
+  sold_count: number;
+  sold_out: boolean;
+  owned: boolean;
+  serial_number: number | null;
+}
+
 export interface MascotView {
   enabled: boolean;
   active: Mascot | null;
@@ -93,6 +126,7 @@ export interface MascotView {
   species: MascotSpecies[];
   foods: MascotFood[];
   outfits: MascotOutfit[];
+  backgrounds: MascotBackground[];
   slots: { code: string; label: string }[];
   care: { cared_today: boolean; xp: number; coins: number };
   growth: { login_xp: number; game_xp: number; games_daily_cap: number; games_today: number };
@@ -161,7 +195,19 @@ export async function equipMascotOutfit(userMascotId: number, slot: string, outf
   return data;
 }
 
-export async function createMascotStarsInvoice(kind: "species" | "food" | "outfit", itemId: number): Promise<StarsInvoiceCreate> {
+export async function buyMascotBackground(backgroundId: number): Promise<MascotView> {
+  const { data } = await api.post<MascotView>(`/mascots/backgrounds/${backgroundId}/buy`);
+  return data;
+}
+
+export async function setMascotBackground(userMascotId: number, backgroundId: number | null): Promise<MascotView> {
+  const { data } = await api.post<MascotView>(`/mascots/${userMascotId}/background`, { background_id: backgroundId });
+  return data;
+}
+
+export type MascotStarsKind = "species" | "food" | "outfit" | "background";
+
+export async function createMascotStarsInvoice(kind: MascotStarsKind, itemId: number): Promise<StarsInvoiceCreate> {
   const { data } = await api.post<StarsInvoiceCreate>("/mascots/stars-invoice", { kind, item_id: itemId });
   return data;
 }

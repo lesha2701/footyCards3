@@ -52,6 +52,7 @@ MAX_SIDE = {
     "cosmetics": 512,
     "muses": 768,
     "mascots": 512,
+    "mascot_backgrounds": 768,
     "residents": 768,
     "leagues": 384,
     "badges": 256,
@@ -273,13 +274,16 @@ def delete_muse_image(relative_path: str | None) -> None:
     _delete_static(relative_path)
 
 
-async def save_mascot_image(upload: UploadFile, name: str) -> str:
-    """Validates and stores an uploaded «Талисманы» picture (species, food or outfit)."""
-    return await _save_upload(upload, MASCOTS_DIR, "mascots/uploads", name, "mascots")
+async def save_mascot_image(upload: UploadFile, name: str, scene: bool = False) -> str:
+    """Validates and stores an uploaded «Талисманы» picture (species, food,
+    outfit — transparency kept — or a background scene, a bigger side)."""
+    return await _save_upload(upload, MASCOTS_DIR, "mascots/uploads", name, "mascot_backgrounds" if scene else "mascots")
 
 
 def delete_mascot_image(relative_path: str | None) -> None:
-    _delete_static(relative_path)
+    # Only admin uploads: the seeded pictures (static/mascots/<kind>/) ship with the repo.
+    if relative_path and relative_path.startswith("mascots/uploads/"):
+        _delete_static(relative_path)
 
 
 async def save_resident_image(upload: UploadFile, name: str) -> str:

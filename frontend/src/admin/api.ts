@@ -1517,15 +1517,19 @@ export async function grantAdminMuse(museId: number, userId: number): Promise<{ 
 }
 
 // --- «Талисманы» (backend routers/admin_mascots.py) ---
-export type AdminMascotKind = "species" | "foods" | "outfits";
+export type AdminMascotKind = "species" | "foods" | "outfits" | "backgrounds";
 const MASCOT_FIELDS: Record<AdminMascotKind, readonly string[]> = {
   species: [
-    "name", "description", "emoji", "rarity", "is_starter", "coins_price", "stars_price", "bonus_pct", "max_supply",
-    "is_active", "sort_order",
+    "name", "description", "emoji", "rarity", "is_starter", "coins_price", "stars_price", "bonus_pct", "anchors",
+    "max_supply", "is_active", "sort_order",
   ],
   foods: ["name", "description", "emoji", "xp", "coins_price", "stars_price", "is_active", "sort_order"],
   outfits: [
     "name", "description", "emoji", "slot", "rarity", "coins_price", "stars_price", "max_supply", "is_active", "sort_order",
+  ],
+  backgrounds: [
+    "name", "description", "emoji", "gradient", "rarity", "coins_price", "stars_price", "max_supply", "is_active",
+    "sort_order",
   ],
 };
 

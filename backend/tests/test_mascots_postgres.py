@@ -1,5 +1,6 @@
 """«Талисманы» on real Postgres: parallel requests end consistent — the
-daily care pays once, a limited edition never oversells (species row lock),
+daily care pays once, a limited edition (species or background, row lock)
+never oversells,
 coin feeding with one key charges once, one mascot stays active. Every row
 a test creates is deleted on teardown (real_pg)."""
 import asyncio
@@ -10,7 +11,15 @@ from sqlalchemy import select
 
 from app.core.exceptions import AppError
 from app.models.game_config import GameConfig
-from app.models.mascot import MascotDailyCare, MascotFeeding, MascotFood, MascotSpecies, UserMascot
+from app.models.mascot import (
+    MascotBackground,
+    MascotDailyCare,
+    MascotFeeding,
+    MascotFood,
+    MascotSpecies,
+    UserMascot,
+    UserMascotBackground,
+)
 from app.models.user import User
 from app.services import mascot_service
 
@@ -116,3 +125,21 @@ async def test_parallel_switches_leave_one_active(real_pg):
             select(UserMascot).where(UserMascot.user_id == uid, UserMascot.is_active.is_(True))
         )).unique().scalars().all()
         assert len(active) == 1
+
+
+async def test_limited_background_never_oversells(real_pg):
+    async with real_pg() as s:
+        bg = MascotBackground(name=f"Фон {uuid.uuid4().hex[:6]}", coins_price=500, max_supply=2)
+        s.add(bg)
+        await s.commit()
+        bid = bg.id
+    users = [await _user(real_pg) for _ in range(5)]
+    results = await asyncio.gather(*[
+        _as(real_pg, uid, lambda s, u: mascot_service.buy_background(s, u, bid)) for uid in users
+    ])
+    assert _ok(results) == 2
+    async with real_pg() as s:
+        rows = (await s.execute(
+            select(UserMascotBackground).where(UserMascotBackground.background_id == bid)
+        )).unique().scalars().all()
+        assert (await s.get(MascotBackground, bid)).sold_count == 2 and sorted(r.serial_number for r in rows) == [1, 2]
