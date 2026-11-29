@@ -3,14 +3,14 @@
 The mascot_daily_quests table ((user, day) unique: one quest a day, paid
 once), its GameConfig switch and reward numbers, and the transaction type.
 
-Revision ID: 0347
-Revises: 0346
+Revision ID: 0349
+Revises: 0348
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0347"
-down_revision = "0346"
+revision = "0349"
+down_revision = "0348"
 branch_labels = None
 depends_on = None
 

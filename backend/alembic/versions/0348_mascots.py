@@ -8,14 +8,14 @@ editions), 5 treats, 8 outfits and 6 backgrounds (the lawn is free), with
 their pictures in static/mascots/ (transparent webp; the emoji stays the
 fallback) and, per species, where each outfit slot sits on its picture.
 
-Revision ID: 0346
-Revises: 0345
+Revision ID: 0348
+Revises: 0347
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0346"
-down_revision = "0345"
+revision = "0348"
+down_revision = "0347"
 branch_labels = None
 depends_on = None
 
