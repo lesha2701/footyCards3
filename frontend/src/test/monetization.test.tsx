@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import LoginCalendar from "@/components/profile/LoginCalendar";
 import { RewardBundleChips } from "@/components/rewards/RewardBundleView";
-import { cardSkinClass, frameClass } from "@/lib/cosmetics";
+import { backgroundArt, cardSkinClass, frameArt, frameClass } from "@/lib/cosmetics";
 import { dayRewardLabel, formatCountdown, isEmptyBundle, streakLine } from "@/lib/rewards";
 import ClubPassPage from "@/pages/ClubPassPage";
 import SeasonPassPage from "@/pages/SeasonPassPage";
@@ -94,6 +94,15 @@ describe("reward helpers", () => {
     for (const key of ["gold", "neon", "fire", "club_pass", "starter"]) expect(frameClass(key)).toBeTruthy();
     for (const key of ["chrome", "holo"]) expect(cardSkinClass(key)).toBeTruthy();
     expect(frameClass(null)).toBeNull();
+  });
+
+  it("draws the picture frames and backgrounds of migration 0347", () => {
+    for (const key of ["captain", "golden_boot"]) {
+      expect(frameArt(key)).toBeTruthy();
+      expect(frameClass(key)).toBeTruthy(); // small places show the ring
+    }
+    expect(frameArt("gold")).toBeNull();
+    for (const key of ["tunnel", "locker", "ultras_stands", "trophy_room"]) expect(backgroundArt(key)).toBeTruthy();
   });
 
   it("shows what is inside a bundle", () => {

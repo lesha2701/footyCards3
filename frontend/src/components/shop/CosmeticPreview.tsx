@@ -1,5 +1,5 @@
 import { staticUrl } from "@/lib/api";
-import { BRUTALITY_EMOJI, ENTRANCE_EMOJI, GLOVE_FILTERS, SHORTS_STYLES, backgroundArt, backgroundClass, cardSkinClass, frameClass } from "@/lib/cosmetics";
+import { BRUTALITY_EMOJI, ENTRANCE_EMOJI, GLOVE_FILTERS, SHORTS_STYLES, backgroundArt, backgroundClass, cardSkinClass, frameArt, frameClass } from "@/lib/cosmetics";
 import type { CosmeticCatalogItem } from "@/types";
 
 /** A small picture of what an item looks like; `lg` for shop tiles and the
@@ -52,6 +52,19 @@ export default function CosmeticPreview({
     const size = lg ? "h-20 w-28" : "h-12 w-16";
     if (art) return <img src={art} alt="" className={`block rounded-xl object-cover ${size}`} />;
     return <span className={`block rounded-xl ${size} ${backgroundClass(item.style_key) ?? "bg-bg-raised"}`} />;
+  }
+  const art = frameArt(item.style_key);
+  if (art) {
+    return (
+      <span className={`relative block ${lg ? "m-3" : "m-2"}`}>
+        <img
+          src={avatarUrl ?? staticUrl("players/placeholder/player_placeholder.webp")}
+          alt=""
+          className={`rounded-full object-cover ${lg ? "h-20 w-20" : "h-10 w-10"}`}
+        />
+        <img src={art} alt="" className="pointer-events-none absolute left-1/2 top-1/2 h-[150%] w-[150%] max-w-none -translate-x-1/2 -translate-y-1/2" />
+      </span>
+    );
   }
   return (
     <span className={`block rounded-full ${lg ? "p-1" : "p-[3px]"} ${frameClass(item.style_key) ?? ""}`}>

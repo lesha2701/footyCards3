@@ -7,7 +7,7 @@ import { UserBadge } from "@/components/common/UserBadge";
 import { ClubLogo } from "@/components/clubs/ClubLogo";
 import { IconFire } from "@/components/icons";
 import { staticUrl } from "@/lib/api";
-import { backgroundArt, backgroundClass, frameClass } from "@/lib/cosmetics";
+import { backgroundArt, backgroundClass, frameArt, frameClass } from "@/lib/cosmetics";
 import { dayStreakLabel } from "@/lib/profileStats";
 import type { Badge, EquippedCosmetics, Player, ProfileClub } from "@/types";
 
@@ -64,7 +64,8 @@ export function ProfileCard({
 }) {
   const navigate = useNavigate();
   const [showDetails, setShowDetails] = useState(false);
-  const frame = frameClass(cosmetics?.frame);
+  const frameImg = frameArt(cosmetics?.frame);
+  const frame = frameImg ? null : frameClass(cosmetics?.frame);
   const background = backgroundClass(cosmetics?.background);
   const art = backgroundArt(cosmetics?.background);
   return (
@@ -86,13 +87,17 @@ export function ProfileCard({
           <span className="mt-1 line-clamp-2 text-[10px] font-bold uppercase leading-tight tracking-wide text-amber-100/70">{rankLabel}</span>
           {rankImage && <img src={staticUrl(rankImage) ?? undefined} className="mt-1 h-7 w-7 rounded-full object-cover" />}
         </button>
-        <div className="flex min-w-0 flex-1 flex-col items-center">
-          <span className={`rounded-full ${frame ? `p-[3px] ${frame}` : ""}`}>
+        <div className={`flex min-w-0 flex-1 flex-col items-center ${frameImg ? "pb-3 pt-5" : ""}`}>
+          <span className={`relative rounded-full ${frame ? `p-[3px] ${frame}` : ""}`}>
             <img decoding="async" loading="lazy"
               src={avatarUrl ?? staticUrl("players/placeholder/player_placeholder.webp")}
               alt="avatar"
-              className={`h-20 w-20 rounded-full object-cover ${frame ? "ring-2 ring-bg-base" : "ring-2 ring-amber-300"}`}
+              className={`h-20 w-20 rounded-full object-cover ${frameImg ? "" : frame ? "ring-2 ring-bg-base" : "ring-2 ring-amber-300"}`}
             />
+            {frameImg && (
+              <img src={frameImg} alt="" data-testid="profile-frame-art"
+                className="pointer-events-none absolute left-1/2 top-1/2 h-[150%] w-[150%] max-w-none -translate-x-1/2 -translate-y-1/2" />
+            )}
           </span>
         </div>
         <TopCard card={topCard} onClick={onTopCard} />

@@ -1303,7 +1303,7 @@ function GiftSetTile({
           {g.description && <span className="text-caption text-ink-mist">{g.description}</span>}
           {(g.coins_amount > 0 || g.pack_id) && (
             <span className="text-caption text-accent-lime">
-              Внутри: {[g.coins_amount > 0 ? `${g.coins_amount.toLocaleString("ru-RU")} монет` : null, g.pack_id ? "пак" : null]
+              Внутри: {[g.coins_amount > 0 ? `${g.coins_amount.toLocaleString("ru-RU")} монет` : null, g.pack_id ? packsLabel(g.pack_count ?? 1) : null]
                 .filter(Boolean)
                 .join(" + ")}
             </span>
@@ -1323,4 +1323,12 @@ function GiftSetTile({
       }
     />
   );
+}
+
+/** «пак», «3 пака», «7 паков» — a gift opens its pack `pack_count` times. */
+function packsLabel(n: number): string {
+  if (n <= 1) return "пак";
+  const tens = n % 100, ones = n % 10;
+  const word = tens >= 11 && tens <= 14 ? "паков" : ones === 1 ? "пак" : ones >= 2 && ones <= 4 ? "пака" : "паков";
+  return `${n} ${word}`;
 }

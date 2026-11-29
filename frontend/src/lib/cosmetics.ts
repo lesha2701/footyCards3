@@ -24,7 +24,23 @@ export const FRAME_STYLES: Record<string, string> = {
   oldtimer: "bg-[conic-gradient(from_0deg,#bbf7d0,#16a34a,#064e3b,#4ade80,#bbf7d0)] shadow-[0_0_18px_rgba(74,222,128,0.6)]",
   // «Табло удачи» prize (lucky_board_service), never sold: stadium lights on the board's green.
   lucky_board: "bg-[conic-gradient(from_0deg,#fde68a,#065f46,#fbbf24,#022c22,#fde68a)] shadow-[0_0_18px_rgba(251,191,36,0.6)]",
+  // Picture frames (assets/profile/frame/<key>.webp, see frameArt): the ring is
+  // what small places (rankings, chips) show instead of the picture.
+  captain: "bg-gradient-to-br from-amber-300 via-blue-700 to-amber-400 shadow-[0_0_14px_rgba(37,99,235,0.55)]",
+  golden_boot: "bg-gradient-to-br from-yellow-200 via-amber-500 to-yellow-700 shadow-[0_0_16px_rgba(251,191,36,0.65)]",
 };
+
+/** Frames drawn as a transparent picture over the avatar (the hole in the
+ * middle is the avatar): assets/profile/frame/<style_key>.webp. */
+const FRAME_ART: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob("../assets/profile/frame/*.webp", { eager: true, import: "default" }) as Record<string, string>).map(
+    ([path, url]) => [path.split("/").pop()!.replace(/\.webp$/, ""), url],
+  ),
+);
+
+export function frameArt(styleKey: string | null | undefined): string | null {
+  return styleKey ? FRAME_ART[styleKey] ?? null : null;
+}
 
 /** Profile header backgrounds. */
 export const BACKGROUND_STYLES: Record<string, string> = {
@@ -36,6 +52,10 @@ export const BACKGROUND_STYLES: Record<string, string> = {
   derby: "bg-gradient-to-r from-red-700/50 via-bg-surface to-sky-700/50",
   legend: "bg-gradient-to-b from-amber-700/40 via-stone-900 to-emerald-950",
   neon_city: "bg-gradient-to-br from-fuchsia-800/50 via-slate-950 to-cyan-800/40",
+  tunnel: "bg-gradient-to-b from-slate-700/50 via-slate-950 to-emerald-950",
+  locker: "bg-gradient-to-b from-sky-800/40 via-slate-900 to-bg-surface",
+  ultras_stands: "bg-gradient-to-b from-red-700/50 via-zinc-950 to-orange-900/40",
+  trophy_room: "bg-gradient-to-b from-amber-600/40 via-stone-950 to-amber-950",
 };
 
 /** Profile backgrounds are pictures (assets/profile/bg/<style_key>.webp);
