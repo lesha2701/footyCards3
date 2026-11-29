@@ -210,7 +210,10 @@ Main features:
   +`loan_peak_bonus` peak while he grows. «Еврокубок» (`manager_euro.py`, a `manager_cups` row
   keyed "E" + the season — `manager_cup.NOT_EURO` keeps the cup off it): the 8 strongest clubs of
   a season (division, then XI rating), two seeded groups of four, crosswise semi-finals and the
-  final at `euro_round_hours`; prizes `euro_prizes_pct`, `office["euro_titles"]` in the museum. «Раздевалка» (`manager_dressing.py`, no
+  final at `euro_round_hours`; prizes `euro_prizes_pct`, `office["euro_titles"]` in the museum.
+  «Стадион по секциям» (`manager_stadium.py`, `office["stadium"]`): VIP-ложи / фан-сектор / крыша
+  ordered one at a time in the window from the free budget, built for `stadium_build_seasons`,
+  opened at a season start and frozen into `team["stadium"]` (home tickets %, home support %). «Раздевалка» (`manager_dressing.py`, no
   table: `office["captain"]` / `office["favourite"]`, league `state["mood"]`,
   team `dressing`): the captain in the XI lifts every line and calms the
   unrest; a contract / catalog / alumnus footballer out of the matchday squad

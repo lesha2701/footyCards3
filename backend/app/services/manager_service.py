@@ -87,6 +87,7 @@ from app.services import manager_dressing as dressing
 from app.services import manager_scout_net as scout_net
 from app.services import manager_loans as loans
 from app.services import manager_euro as euro
+from app.services import manager_stadium as stadium
 from app.services import manager_rivals as rivals
 from app.services import manager_filial as filial
 from app.services import manager_cup as cup, manager_events as events, manager_perks as perks, manager_exchange as exchange, manager_finance as finance, manager_tactics as tactics, trade_guard_service, wallet_service
@@ -1842,8 +1843,9 @@ async def _prepare_club(db: AsyncSession, club: ManagerClub, key: str, now: date
     roster = [{k: e[k] for k in ROSTER_KEYS if k in e} for e in entries]
     dress = await dressing.season_start(db, club, entries, key, config)  # «Раздевалка»: the favourite, a boycott
     await scout_net.season_start(db, club, key, config)  # «Сеть скаутов»: the retainers, a dossier from each
+    arena = await stadium.season_start(db, club, key, config)  # «Стадион по секциям»: the built sections' effects
     return {"club": club, "xi": [{k: p[k] for k in (*ROSTER_KEYS, "slot") if k in p} for p in xi], "roster": roster,
-            "filler": filler, "rating": _avg(xi), "notes": notes, "base": snap, "finance": money_state, "dressing": dress}
+            "filler": filler, "rating": _avg(xi), "notes": notes, "base": snap, "finance": money_state, "dressing": dress, "stadium": arena}
 
 
 def _bot_team(index: int, club: dict) -> dict:
@@ -1940,7 +1942,7 @@ async def ensure_season(db: AsyncSession, now: Optional[datetime] = None) -> boo
                     "index": len(teams), "club_id": club.id, "owner_id": club.owner_id,
                     "owner_name": _name(owners.get(club.owner_id)), "key": f"mc:{club.id}", "name": club.name,
                     "rating": p["rating"], "players": None, "xi": p["xi"], "roster": p["roster"], "filler": p["filler"],
-                    "base": p["base"], "finance": p["finance"], "dressing": p.get("dressing") or {},
+                    "base": p["base"], "finance": p["finance"], "dressing": p.get("dressing") or {}, "stadium": p.get("stadium") or {},
                 })
             names = {t["name"] for t in teams}
             # Bots as strong as the league's own clubs — not the division's «ideal».
@@ -2074,6 +2076,7 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
                 mods = dressing.match_mods(mods, p)  # «Раздевалка»: the captain, the unrest
             if idx == home and teams[idx]["club_id"]:
                 mods = finance.support_mods(mods, teams[idx].get("finance") or {}, config)  # the home crowd (ticket price)
+                mods = stadium.support_mods(mods, teams[idx])  # the fan sector / the roof
             specs["a" if idx == home else "b"] = {**p, "index": idx, "mods": mods}
         subs = _Subs(specs, config)
         match = tournament_match_engine.simulate_match_controlled(subs, config, teams[home]["name"], teams[away]["name"])
@@ -2178,7 +2181,7 @@ async def _settle_match(db, club, team, lineup, match, side, home, division, at,
         boycott = dressing.ticket_pct(team, config)  # «Раздевалка»: the fans boycott after their favourite was sold
         await finance.book(db, club, "tickets",
                            ticket_income(division, team.get("base") or {}, config) * finance.ticket_factor(ticket_pct, config) // 100
-                           * boycott // 100 * derby_pct // 100, key)
+                           * boycott // 100 * derby_pct // 100 * stadium.ticket_pct(team) // 100, key)
     # The match income (unless the TV rights were sold), tour fans' tickets, the sponsor's win bonus.
     await finance.match_money(db, club, team.get("finance") or {}, key, own > opp, home, division,
                               income * _pct(config.manager_division_income_pct, division) // 100, config)

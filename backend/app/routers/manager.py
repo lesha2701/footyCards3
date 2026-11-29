@@ -38,13 +38,13 @@ from app.schemas.manager import (
     ManagerFilialBuildIn,
     ManagerFilialNameIn,
     ManagerFilialSkinIn,
-    ManagerLoanAnswerIn, ManagerLoanOfferIn, ManagerScoutNetFireIn, ManagerScoutNetIn, ManagerScoutNetSignIn, ManagerScoutRealIn,
+    ManagerLoanAnswerIn, ManagerLoanOfferIn, ManagerStadiumBuildIn, ManagerScoutNetFireIn, ManagerScoutNetIn, ManagerScoutNetSignIn, ManagerScoutRealIn,
     ManagerCaptainIn,
     ManagerScoutTripIn,
     ManagerFilialOpenIn,
     ManagerFilialPickIn,
 )
-from app.services import manager_assistant, manager_budget, manager_dressing, manager_euro, manager_filial, manager_loans, manager_museum, manager_rivals, manager_scout, manager_scout_net, manager_staff
+from app.services import manager_assistant, manager_budget, manager_dressing, manager_euro, manager_filial, manager_loans, manager_museum, manager_rivals, manager_scout, manager_scout_net, manager_stadium, manager_staff
 from app.services import manager_cup, manager_events, manager_exchange, manager_finance, manager_news, manager_perks, manager_service, manager_shop, manager_today
 
 router = APIRouter(prefix="/manager", tags=["manager"])
@@ -639,6 +639,17 @@ async def loan_answer(payload: ManagerLoanAnswerIn, db: AsyncSession = Depends(g
 @router.get("/euro")
 async def get_euro(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     return await manager_euro.view(db, user)
+
+
+@router.get("/stadium")
+async def get_stadium(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_stadium.view(db, user)
+
+
+@router.post("/stadium/build")
+async def stadium_build(payload: ManagerStadiumBuildIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_stadium:{user.id}", max_calls=20, window_seconds=60)
+    return await manager_stadium.build(db, user, payload.code)
 
 
 # --- «Раздевалка» (manager_dressing) -------------------------------------------------------------

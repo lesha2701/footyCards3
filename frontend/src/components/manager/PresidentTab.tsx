@@ -24,6 +24,7 @@ import OfficeScene from "@/components/manager/OfficeScene";
 import PresidentRating from "@/components/manager/PresidentRating";
 import ScoutPanel from "@/components/manager/ScoutPanel";
 import { AchievementsPanel, BudgetPanel } from "@/components/manager/PresidentDecisions";
+import StadiumPanel from "@/components/manager/StadiumPanel";
 import { useFocusTarget } from "@/lib/managerFocus";
 import { MIcon } from "@/lib/managerIcons";
 import { eur } from "@/lib/managerMoney";
@@ -109,6 +110,7 @@ export default function PresidentTab({ onError, onTab = () => {} }: { onError: (
       {section === "matchday" && <MatchdayPanel office={data} onDone={done} onError={onError} busy={deal.isPending}
         onInsure={() => ask("Застраховать игроков?", `${eur(data.offers.insurance.premium)} за сезон — страховка оплатит ${pct(data.offers.insurance.cover_pct)} лечения травм.`,
           () => deal.mutate({ kind: "insurance" }))} />}
+      {section === "matchday" && <StadiumPanel onError={onError} />}
       {section === "rating" && <PresidentRating />}
       {section === "filial" && <FilialPanel onError={onError} />}
       {section === "scout" && <ScoutPanel onError={onError} onTab={onTab} />}

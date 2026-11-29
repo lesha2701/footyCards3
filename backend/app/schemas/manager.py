@@ -231,3 +231,8 @@ class ManagerLoanOfferIn(BaseModel):
 class ManagerLoanAnswerIn(BaseModel):
     alumnus_id: int = Field(ge=1)
     accept: bool
+
+
+class ManagerStadiumBuildIn(BaseModel):
+    """«Стадион по секциям»: the section to build."""
+    code: Literal["vip", "fan", "roof"]

@@ -270,3 +270,12 @@ deposits). `staff_slots` by division limits the taken seats. The old
 `euro_prizes_pct` % бюджета дивизиона (победитель, финалист, полуфинал, группа) — раз за сезон;
 титул в `office["euro_titles"]`, видно в музее. Своей таблицы нет: строка `manager_cups` с ключом
 «E» + сезон, обычный кубок её пропускает (`NOT_EURO`).
+
+## Стадион по секциям
+
+`manager_stadium.py`, без таблиц: `office["stadium"]` = {"built", "build"}. Три секции —
+VIP-ложи, фан-сектор, крыша; списки в GameConfig в этом порядке: `stadium_cost_pct` (% бюджета
+дивизиона), `stadium_build_seasons`, `stadium_ticket_pct`, `stadium_support_pct`. Заказ — в окно,
+одна стройка за раз, из свободного бюджета (статья «Стройка стадиона»). Секция открывается на
+старте сезона `shift_key(upcoming, seasons)`, построенные замораживаются в `team["stadium"]`:
++% к домашним билетам (после цены, бойкота и дерби) и +% всем линиям дома (после поддержки трибун).

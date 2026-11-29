@@ -1803,3 +1803,29 @@ export async function fetchManagerEuro(): Promise<ManagerEuroView> {
   const { data } = await api.get<ManagerEuroView>("/manager/euro");
   return data;
 }
+
+// --- «Стадион по секциям» ------------------------------------------------------------------------
+
+export type ManagerStadiumCode = "vip" | "fan" | "roof";
+
+export interface ManagerStadiumSection {
+  code: ManagerStadiumCode; emoji: string; name: string; about: string; built: boolean; cost: number; seasons: number;
+  ticket_pct: number; support_pct: number;
+}
+
+export interface ManagerStadiumView {
+  enabled: boolean; window_open: boolean; free_budget: number;
+  effects: { ticket_pct: number; support_pct: number };
+  build: null | { code: ManagerStadiumCode; ready: string; cost: number; emoji: string; name: string; seasons_left: number };
+  sections: ManagerStadiumSection[];
+}
+
+export async function fetchManagerStadium(): Promise<ManagerStadiumView> {
+  const { data } = await api.get<ManagerStadiumView>("/manager/stadium");
+  return data;
+}
+
+export async function buildManagerStadium(code: ManagerStadiumCode): Promise<ManagerStadiumView> {
+  const { data } = await api.post<ManagerStadiumView>("/manager/stadium/build", { code });
+  return data;
+}

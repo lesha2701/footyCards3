@@ -109,6 +109,10 @@ DEFAULTS: dict = {
     # «Еврокубок» (manager_euro): the 8 strongest clubs of a season, two groups of
     # four, semi-finals and the final at euro_round_hours after the preseason end;
     # prizes % of the division grant: winner, finalist, semi-finalist, group stage.
+    # «Стадион по секциям» (manager_stadium): lists in the order vip / fan / roof —
+    # the cost (% of the division grant), the build in seasons, the effects.
+    "stadium_enabled": True, "stadium_cost_pct": [15, 10, 25], "stadium_build_seasons": [2, 1, 3],
+    "stadium_ticket_pct": [12, 0, 8], "stadium_support_pct": [0, 2, 1],
     "euro_enabled": True, "euro_round_hours": [44, 68, 92, 104, 116], "euro_prizes_pct": [50, 25, 12, 5],
     "scout_enabled": True, "scout_trip_pct": [3, 8], "scout_trip_hours": [24, 72], "scout_dossiers": [2, 3],
     "scout_slots": 2, "scout_potential_max": 8, "scout_grow_gap": 14, "scout_ready_gap": 3,
@@ -485,6 +489,7 @@ KINDS: dict[str, tuple[str, str]] = {
     "scout_trip": ("expense", "Скаутские поездки"),
     "scout_net": ("expense", "Сеть скаутов"),
     "euro": ("income", "Еврокубок"),
+    "stadium_build": ("expense", "Стройка стадиона"),
     "budget_bonus": ("income", "Бонус за бюджет сезона"),
     "hands_on": ("income", "Бонус ручного управления"),
     "achievement": ("income", "Достижения президента"),
@@ -527,7 +532,8 @@ def validate(raw: dict) -> dict:
             if not isinstance(value, list) or not value or not all(isinstance(x, dict) and x.get("code") for x in value):
                 raise ValueError(f"{key}: нужен список объектов с code")
             out[key] = value
-        elif key in ("cup_round_hours", "cup_prizes_pct", "euro_round_hours", "euro_prizes_pct", "sub_minutes", "tired_pct", "filial_fields_coins",
+        elif key in ("cup_round_hours", "cup_prizes_pct", "euro_round_hours", "euro_prizes_pct", "stadium_cost_pct",
+                     "stadium_build_seasons", "stadium_ticket_pct", "stadium_support_pct", "sub_minutes", "tired_pct", "filial_fields_coins",
                      "filial_internat_coins", "filial_scout_coins", "filial_gym_coins", "filial_peak_age", "filial_retire_age",
                      "scout_trip_pct", "scout_trip_hours", "scout_dossiers", "scout_real_pct"):
             if not isinstance(value, list) or not value or not all(isinstance(x, (int, float)) and x >= 0 for x in value):
