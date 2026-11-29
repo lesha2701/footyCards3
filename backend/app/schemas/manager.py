@@ -201,3 +201,7 @@ class ManagerScoutTripIn(BaseModel):
 
 class ManagerScoutRealIn(BaseModel):
     keep: bool
+
+
+class ManagerCaptainIn(BaseModel):
+    key: Optional[str] = Field(default=None, max_length=32)

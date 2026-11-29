@@ -1632,3 +1632,39 @@ export async function realManagerScout(keep: boolean): Promise<ManagerScoutView>
   const { data } = await api.post<ManagerScoutView>("/manager/scouting/real", { keep });
   return data;
 }
+
+// --- «Раздевалка» --------------------------------------------------------------------------------
+
+export interface ManagerDressingPlayer {
+  key: string; kind: string; name: string; position: string; rating: number; starter: boolean;
+  /** Only footballers the club can lose have a mood. */
+  moody: boolean; bench_streak: number; mood: "ok" | "doubt" | "unhappy";
+}
+
+export interface ManagerDressingView {
+  enabled: boolean;
+  captain: { key: string; name: string; starter: boolean } | null;
+  players: ManagerDressingPlayer[];
+  unhappy: number;
+  /** −% on every line from the unhappy ones (already cut by the captain on the pitch). */
+  unrest_pct: number;
+  captain_pct: number;
+  rules: {
+    bench_rounds: number; unrest_pct: number; unrest_max_pct: number; captain_calm_pct: number;
+    fav_goals: number; boycott_rounds: number; boycott_pct: number;
+  };
+  favourite: { key: string; name: string; goals: number; since: string; here: boolean } | null;
+  boycott_left: number;
+  season_running: boolean;
+}
+
+export async function fetchManagerDressing(): Promise<ManagerDressingView> {
+  const { data } = await api.get<ManagerDressingView>("/manager/dressing");
+  return data;
+}
+
+/** key = the new captain; null = nobody wears the armband. */
+export async function setManagerCaptain(key: string | null): Promise<ManagerDressingView> {
+  const { data } = await api.post<ManagerDressingView>("/manager/dressing/captain", { key });
+  return data;
+}

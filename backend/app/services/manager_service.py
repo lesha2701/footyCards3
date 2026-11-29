@@ -83,6 +83,7 @@ from app.services import manager_staff as staff
 from app.services import manager_assistant as assistant, manager_conflicts as conflicts, manager_press as press
 from app.services import manager_budget
 from app.services import manager_coach as coach
+from app.services import manager_dressing as dressing
 from app.services import manager_filial as filial
 from app.services import manager_cup as cup, manager_events as events, manager_perks as perks, manager_exchange as exchange, manager_finance as finance, manager_tactics as tactics, trade_guard_service, wallet_service
 from app.services.manager_tactics import DEFAULT_FORMATION
@@ -1835,8 +1836,9 @@ async def _prepare_club(db: AsyncSession, club: ManagerClub, key: str, now: date
     # The season roster is frozen (no trading during a season); the XI is
     # picked from it every round with the club's formation of that moment.
     roster = [{k: e[k] for k in ROSTER_KEYS if k in e} for e in entries]
+    dress = await dressing.season_start(db, club, entries, key, config)  # «Раздевалка»: the favourite, a boycott
     return {"club": club, "xi": [{k: p[k] for k in (*ROSTER_KEYS, "slot") if k in p} for p in xi], "roster": roster,
-            "filler": filler, "rating": _avg(xi), "notes": notes, "base": snap, "finance": money_state}
+            "filler": filler, "rating": _avg(xi), "notes": notes, "base": snap, "finance": money_state, "dressing": dress}
 
 
 def _bot_team(index: int, club: dict) -> dict:
@@ -1932,7 +1934,7 @@ async def ensure_season(db: AsyncSession, now: Optional[datetime] = None) -> boo
                     "index": len(teams), "club_id": club.id, "owner_id": club.owner_id,
                     "owner_name": _name(owners.get(club.owner_id)), "key": f"mc:{club.id}", "name": club.name,
                     "rating": p["rating"], "players": None, "xi": p["xi"], "roster": p["roster"], "filler": p["filler"],
-                    "base": p["base"], "finance": p["finance"],
+                    "base": p["base"], "finance": p["finance"], "dressing": p.get("dressing") or {},
                 })
             names = {t["name"] for t in teams}
             # Bots as strong as the league's own clubs — not the division's «ideal».
@@ -2037,7 +2039,10 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
             t["xi"] = xi
             fc = finance.cfg(config)
             minutes, subs_max = coach.sub_rules(trait, [int(m) for m in fc["sub_minutes"]], int(fc["subs_max"]))
-            plan[t["index"]] = {"xi": xi, "bench": matchday_bench(bench, int(fc["bench_size"])), "cards": live,
+            subs_bench = matchday_bench(bench, int(fc["bench_size"]))
+            # «Раздевалка»: the captain on the pitch, the unrest of the ones left out.
+            dress_pct = await dressing.before_round(db, club, state, roster, xi, subs_bench, config)
+            plan[t["index"]] = {"xi": xi, "bench": subs_bench, "cards": live, "dress_pct": dress_pct,
                                 "formation": formation, "style": tactics.clean_style(club.style), "name": club.name,
                                 "trait": trait if boss and boss["auto"] else None, "minutes": minutes, "subs_max": subs_max}
         else:
@@ -2057,6 +2062,7 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
             if teams[idx]["club_id"]:  # «Установка на матч» and the events' form
                 mods = events.match_mods(mods, clubs[teams[idx]["club_id"]], league.id, round_index, config)
                 mods = staff.coach_mods(mods, teams[idx].get("base") or {}, idx == home)  # head coach, stadium / transport
+                mods = dressing.match_mods(mods, p)  # «Раздевалка»: the captain, the unrest
             if idx == home and teams[idx]["club_id"]:
                 mods = finance.support_mods(mods, teams[idx].get("finance") or {}, config)  # the home crowd (ticket price)
             specs["a" if idx == home else "b"] = {**p, "index": idx, "mods": mods}
@@ -2156,8 +2162,10 @@ async def _settle_match(db, club, team, lineup, match, side, home, division, at,
     income = config.manager_income_win if own > opp else config.manager_income_draw if own == opp else config.manager_income_loss
     if home:
         ticket_pct = int((team.get("finance") or {}).get("ticket_pct", 100))
+        boycott = dressing.ticket_pct(team, config)  # «Раздевалка»: the fans boycott after their favourite was sold
         await finance.book(db, club, "tickets",
-                           ticket_income(division, team.get("base") or {}, config) * finance.ticket_factor(ticket_pct, config) // 100, key)
+                           ticket_income(division, team.get("base") or {}, config) * finance.ticket_factor(ticket_pct, config) // 100
+                           * boycott // 100, key)
     # The match income (unless the TV rights were sold), tour fans' tickets, the sponsor's win bonus.
     await finance.match_money(db, club, team.get("finance") or {}, key, own > opp, home, division,
                               income * _pct(config.manager_division_income_pct, division) // 100, config)

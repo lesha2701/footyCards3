@@ -39,11 +39,12 @@ from app.schemas.manager import (
     ManagerFilialNameIn,
     ManagerFilialSkinIn,
     ManagerScoutRealIn,
+    ManagerCaptainIn,
     ManagerScoutTripIn,
     ManagerFilialOpenIn,
     ManagerFilialPickIn,
 )
-from app.services import manager_assistant, manager_budget, manager_filial, manager_scout, manager_staff
+from app.services import manager_assistant, manager_budget, manager_dressing, manager_filial, manager_scout, manager_staff
 from app.services import manager_cup, manager_events, manager_exchange, manager_finance, manager_news, manager_perks, manager_service, manager_shop, manager_today
 
 router = APIRouter(prefix="/manager", tags=["manager"])
@@ -596,3 +597,16 @@ async def scout_sign(payload: ManagerFilialPickIn, db: AsyncSession = Depends(ge
 async def scout_real(payload: ManagerScoutRealIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"manager_scout:{user.id}", max_calls=30, window_seconds=60)
     return await manager_scout.real(db, user, payload.keep)
+
+
+# --- «Раздевалка» (manager_dressing) -------------------------------------------------------------
+
+@router.get("/dressing")
+async def get_dressing(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_dressing.view(db, user)
+
+
+@router.post("/dressing/captain")
+async def dressing_captain(payload: ManagerCaptainIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_dressing:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_dressing.set_captain(db, user, payload.key)

@@ -40,6 +40,7 @@ import ShareButton from "@/components/common/ShareButton";
 import { CupPanel, NewsPanel } from "@/components/manager/CupNewsPanel";
 import { ListSkeleton } from "@/components/common/Skeleton";
 import { IconCoin, IconProfile, IconSearch, IconTrophy } from "@/components/icons";
+import DressingRoom from "@/components/manager/DressingRoom";
 import ClubCardSheet from "@/components/manager/ClubCardSheet";
 import { ExtendNpcForm, RenewContractForm } from "@/components/manager/RenewForms";
 import AcademyPicker from "@/components/manager/AcademyPicker";
@@ -462,6 +463,7 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
         </section>
       )}
       <Bench squad={club.squad} />
+      <DressingRoom onError={onError} />
 
       {club.incoming.length > 0 && (
         <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4 ring-1 ring-accent-lime/50" data-focus="incoming">

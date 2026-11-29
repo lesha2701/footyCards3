@@ -218,3 +218,10 @@ deposits). `staff_slots` by division limits the taken seats. The old
 - «Зал находок» — 10 лучших находок скаута клуба за всё время по пику (и после продажи).
 - API: `GET /manager/scouting`, `POST /manager/scouting/trip | sign | real` (не путать с `GET /manager/scout` «Менеджер Pro»).
 - Арт: `frontend/src/assets/manager/scout/{hero,travel}.webp`, значки `assets/manager/icons/{pres_scout,scout_young,scout_ready,scout_report,scout_rush,scout_check,scout_find,scout_hall}.webp`; без файлов — градиенты и эмодзи.
+
+## «🚪 Раздевалка» (`manager_dressing.py`, под составом во вкладке «Клуб»)
+
+- Капитан (`office["captain"]`, `POST /manager/dressing/captain`): любой игрок состава, кроме воспитанников. Если он в старте матча лиги — +`dress_captain_pct` % всем линиям, а брожение тише на `dress_captain_calm_pct` %.
+- Настроение: футболист по контракту, из каталога, выпускник или находка скаута, который `dress_bench_rounds` туров подряд не попадает в заявку (старт + скамейка матча), недоволен и просит трансфер (одно уведомление). Каждый недовольный — −`dress_unrest_pct` % всем линиям (не больше `dress_unrest_max_pct`). Серии лежат в состоянии лиги (`state["mood"]`), новый сезон начинается спокойно.
+- Любимец трибун: в начале сезона лучший бомбардир клуба из тех, кого можно потерять (от `dress_fav_goals` голов, `office["favourite"]`). Если прошлогоднего любимца в составе нет (продан, отпущен — не пенсия), первые `dress_boycott_rounds` домашних матча билеты приносят на `dress_boycott_pct` % меньше (`team["dressing"]["boycott"]`).
+- `GET /manager/dressing` — капитан, настроения, брожение, любимец, остаток бойкота.
