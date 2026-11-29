@@ -103,6 +103,9 @@ DEFAULTS: dict = {
     # a retainer of scout_net_pct % of the division's grant each, paid at the
     # season start (not enough budget -> he leaves); each sends one dossier a season.
     "scout_net_max": 3, "scout_net_pct": 2,
+    # «Аренда молодых» (manager_loans): an alumnus up to loan_max_age goes for a
+    # season to another president's club and comes back with +loan_peak_bonus peak.
+    "loan_enabled": True, "loan_max_age": 21, "loan_peak_bonus": 2,
     "scout_enabled": True, "scout_trip_pct": [3, 8], "scout_trip_hours": [24, 72], "scout_dossiers": [2, 3],
     "scout_slots": 2, "scout_potential_max": 8, "scout_grow_gap": 14, "scout_ready_gap": 3,
     "scout_real_pct": [15, 40], "scout_real_coins": 3000, "scout_rush_stars": 49, "scout_check_stars": 39,

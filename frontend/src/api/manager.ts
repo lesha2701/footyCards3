@@ -1741,3 +1741,38 @@ export async function fetchManagerMuseum(): Promise<ManagerMuseumView> {
   const { data } = await api.get<ManagerMuseumView>("/manager/museum");
   return data;
 }
+
+// --- «Аренда молодых» ----------------------------------------------------------------------------
+
+export interface ManagerLoanRow { id: number; name: string; position: string; key: string; from_name?: string; to_name?: string }
+export interface ManagerLoanOffer {
+  id: number; from_name: string; name: string; position: string; flag: string; age: number; rating: number; stars: number;
+}
+
+export interface ManagerLoansView {
+  enabled: boolean;
+  rules: { max_age: number; peak_bonus: number };
+  window_open: boolean;
+  /** The club's alumni young enough to go on loan. */
+  young: ManagerAlumnus[];
+  /** Presidents' clubs the club has met or plays a league with. */
+  targets: { club_id: number; name: string; division: number }[];
+  out: ManagerLoanRow[];
+  in: ManagerLoanRow[];
+  offers: ManagerLoanOffer[];
+}
+
+export async function fetchManagerLoans(): Promise<ManagerLoansView> {
+  const { data } = await api.get<ManagerLoansView>("/manager/loans");
+  return data;
+}
+
+export async function offerManagerLoan(alumnusId: number, clubId: number): Promise<ManagerLoansView> {
+  const { data } = await api.post<ManagerLoansView>("/manager/loans/offer", { alumnus_id: alumnusId, club_id: clubId });
+  return data;
+}
+
+export async function answerManagerLoan(alumnusId: number, accept: boolean): Promise<ManagerLoansView> {
+  const { data } = await api.post<ManagerLoansView>("/manager/loans/answer", { alumnus_id: alumnusId, accept });
+  return data;
+}

@@ -203,7 +203,11 @@ Main features:
   coins (one a season); Stars rush / check only. «Сеть скаутов»
   (`manager_scout_net.py`, `office["scout_net"]`): up to `scout_net_max` regional scouts on a
   retainer paid at the season start, each sends one seeded dossier a season that signs into the
-  same scout places. «Раздевалка» (`manager_dressing.py`, no
+  same scout places. «Аренда молодых» (`manager_loans.py`, no table: `office["loans_out"]` /
+  `["loans_in"]` / `["loan_offers"]`): in the window an alumnus up to `loan_max_age` goes for a
+  season to a president's club the owner knows; nobody sells him meanwhile, his home place stays
+  taken (`out_count`), `return_due` brings him back before the next season's clubs are prepared,
+  +`loan_peak_bonus` peak while he grows. «Раздевалка» (`manager_dressing.py`, no
   table: `office["captain"]` / `office["favourite"]`, league `state["mood"]`,
   team `dressing`): the captain in the XI lifts every line and calms the
   unrest; a contract / catalog / alumnus footballer out of the matchday squad

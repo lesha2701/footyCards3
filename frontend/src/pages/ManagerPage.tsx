@@ -41,6 +41,7 @@ import { CupPanel, NewsPanel } from "@/components/manager/CupNewsPanel";
 import { ListSkeleton } from "@/components/common/Skeleton";
 import { IconCoin, IconProfile, IconSearch, IconTrophy } from "@/components/icons";
 import DressingRoom from "@/components/manager/DressingRoom";
+import LoansPanel from "@/components/manager/LoansPanel";
 import MuseumPanel from "@/components/manager/MuseumPanel";
 import RivalsPanel from "@/components/manager/RivalsPanel";
 import ClubCardSheet from "@/components/manager/ClubCardSheet";
@@ -736,7 +737,7 @@ function TransfersTab({ view, club, onView, onError }: TabProps & { club: Manage
       {section === "users" && <UsersMarket view={view} club={club} onView={onView} onError={onError} />}
       {section === "catalog" && <Catalog club={club} analyst={!!view.shop.passes?.find((x) => x.code === "analytics")?.active} onView={onView} onError={onError} />}
       {section === "scout" && <Scout club={club} />}
-      {section === "moves" && <Moves />}
+      {section === "moves" && <><LoansPanel onError={onError} /><Moves /></>}
       {section === "me" && <MeTab view={view} onView={onView} onError={onError} />}
     </div>
   );

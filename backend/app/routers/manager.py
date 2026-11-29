@@ -38,13 +38,13 @@ from app.schemas.manager import (
     ManagerFilialBuildIn,
     ManagerFilialNameIn,
     ManagerFilialSkinIn,
-    ManagerScoutNetFireIn, ManagerScoutNetIn, ManagerScoutNetSignIn, ManagerScoutRealIn,
+    ManagerLoanAnswerIn, ManagerLoanOfferIn, ManagerScoutNetFireIn, ManagerScoutNetIn, ManagerScoutNetSignIn, ManagerScoutRealIn,
     ManagerCaptainIn,
     ManagerScoutTripIn,
     ManagerFilialOpenIn,
     ManagerFilialPickIn,
 )
-from app.services import manager_assistant, manager_budget, manager_dressing, manager_filial, manager_museum, manager_rivals, manager_scout, manager_scout_net, manager_staff
+from app.services import manager_assistant, manager_budget, manager_dressing, manager_filial, manager_loans, manager_museum, manager_rivals, manager_scout, manager_scout_net, manager_staff
 from app.services import manager_cup, manager_events, manager_exchange, manager_finance, manager_news, manager_perks, manager_service, manager_shop, manager_today
 
 router = APIRouter(prefix="/manager", tags=["manager"])
@@ -615,6 +615,25 @@ async def scout_net_fire(payload: ManagerScoutNetFireIn, db: AsyncSession = Depe
 async def scout_net_sign(payload: ManagerScoutNetSignIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"manager_scout:{user.id}", max_calls=30, window_seconds=60)
     return await manager_scout_net.sign(db, user, payload.index)
+
+
+# --- «Аренда молодых» (manager_loans) ------------------------------------------------------------
+
+@router.get("/loans")
+async def get_loans(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_loans.view(db, user)
+
+
+@router.post("/loans/offer")
+async def loan_offer(payload: ManagerLoanOfferIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_loans:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_loans.offer(db, user, payload.alumnus_id, payload.club_id)
+
+
+@router.post("/loans/answer")
+async def loan_answer(payload: ManagerLoanAnswerIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_loans:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_loans.answer(db, user, payload.alumnus_id, payload.accept)
 
 
 # --- «Раздевалка» (manager_dressing) -------------------------------------------------------------

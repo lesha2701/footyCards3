@@ -220,3 +220,14 @@ class ManagerScoutNetFireIn(BaseModel):
 
 class ManagerScoutNetSignIn(BaseModel):
     index: int = Field(ge=0, le=20)
+
+
+class ManagerLoanOfferIn(BaseModel):
+    """«Аренда молодых»: the alumnus and the club he goes to."""
+    alumnus_id: int = Field(ge=1)
+    club_id: int = Field(ge=1)
+
+
+class ManagerLoanAnswerIn(BaseModel):
+    alumnus_id: int = Field(ge=1)
+    accept: bool

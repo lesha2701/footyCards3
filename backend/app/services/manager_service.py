@@ -85,6 +85,7 @@ from app.services import manager_budget
 from app.services import manager_coach as coach
 from app.services import manager_dressing as dressing
 from app.services import manager_scout_net as scout_net
+from app.services import manager_loans as loans
 from app.services import manager_rivals as rivals
 from app.services import manager_filial as filial
 from app.services import manager_cup as cup, manager_events as events, manager_perks as perks, manager_exchange as exchange, manager_finance as finance, manager_tactics as tactics, trade_guard_service, wallet_service
@@ -1923,6 +1924,7 @@ async def ensure_season(db: AsyncSession, now: Optional[datetime] = None) -> boo
         select(Player).where(Player.is_active.is_(True), Player.path_talent_code.is_(None)).order_by(Player.rating.desc(), Player.id)
     )).scalars().all():
         pool_by_line.setdefault(_category(p.position), []).append(p)
+    await loans.return_due(db, clubs, key, config)  # «Аренда молодых»: last season's loans come home first
     prepared = [await _prepare_club(db, club, key, now, taken, pool_by_line, config) for club in clubs.values()]
     catalog = await pcc.club_catalog(db, config)
     owners = await _users(db, [p["club"].owner_id for p in prepared])

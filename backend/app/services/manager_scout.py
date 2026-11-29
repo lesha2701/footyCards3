@@ -252,7 +252,10 @@ def diary(trip: ManagerScoutTrip, now: datetime) -> list[str]:
 
 
 async def _slots_used(db: AsyncSession, club: ManagerClub, key: str) -> int:
-    return sum(1 for al in await filial.club_alumni(db, club.id, key) if al.source == "scout")
+    from app.services import manager_loans as loans
+
+    away = loans.out_count(club, source="scout")  # a find on loan keeps his place
+    return away + sum(1 for al in await filial.club_alumni(db, club.id, key) if al.source == "scout")
 
 
 def stars(potential: int, config) -> int:
