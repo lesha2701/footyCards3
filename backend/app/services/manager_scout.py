@@ -312,6 +312,8 @@ async def view(db: AsyncSession, user: User, now: Optional[datetime] = None) -> 
         select(ManagerAlumnus).where(ManagerAlumnus.scout_club_id == club.id).order_by(ManagerAlumnus.peak.desc(), ManagerAlumnus.id).limit(10)
     )).scalars().all())
     division_rating = ms._division_rating(club.division, config)
+    finds_now = [al for al in await filial.club_alumni(db, club.id, key) if al.source == "scout"]
+    waiting = await filial.waiting_ids(db, club, finds_now)
     return {
         "enabled": bool(c["scout_enabled"]),
         "scout": {"name": scout_name, "quality": quality, "range": max(1, 5 - quality) * 2},
@@ -333,7 +335,7 @@ async def view(db: AsyncSession, user: User, now: Optional[datetime] = None) -> 
         "stars": {code: {**item, "code": code, "stars": int(c[f"scout_{code}_stars"])} for code, item in STAR_ITEMS.items()},
         "traits": [{"code": k, **v} for k, v in TRAITS.items()],
         # The finds playing here now — sold / released like the filial's alumni.
-        "alumni": [filial._al_out(al, key, config) for al in await filial.club_alumni(db, club.id, key) if al.source == "scout"],
+        "alumni": [{**filial._al_out(al, key, config), "waits": al.id in waiting} for al in finds_now],
         "sold_this_season": staff.office(club).get("alum_sold") == key,
         "window_open": await finance.window_open(db, club, now),
         "finds": [{"id": al.id, "name": al.name, "flag": filial._flag(al.country), "position": al.position, "peak": al.peak,

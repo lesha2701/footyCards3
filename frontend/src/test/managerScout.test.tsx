@@ -111,4 +111,16 @@ describe("ScoutPanel", () => {
     await waitFor(() => expect(realManagerScout).toHaveBeenCalledWith(true));
     expect(await screen.findByText(/в твоей коллекции/)).toBeInTheDocument();
   });
+
+  it("marks a find signed mid-season: he plays from the next season", async () => {
+    const find = {
+      id: 9, name: "Рафаэл Гомес", country: "Бразилия", flag: "🇧🇷", position: "ST", age: 17, rating: 47, value: 60_000, stars: 3,
+      status: "club", peak_age: 26, retire_in: 17, phase: "рост", price: null, goals: 0, sell_back: 30_000, price_min: 50_000,
+      price_max: 150_000, source: "scout", trait: null, tempo: null, tempo_in: 2,
+    };
+    fetchManagerScouting.mockResolvedValue({ ...base, slots_used: 2, alumni: [{ ...find, waits: true }, { ...find, id: 10, name: "Жуан Сантус" }] });
+    wrap(<ScoutPanel onError={() => {}} />);
+    expect(await screen.findByTestId("scout-alumni")).toBeInTheDocument();
+    expect(screen.getAllByText(/Сыграет со следующего сезона/)).toHaveLength(1);
+  });
 });

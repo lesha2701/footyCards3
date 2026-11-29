@@ -290,6 +290,7 @@ export function AlumnusRow({ a, windowOpen, sold, busy, confirm, run }: {
         </div>
         <button onClick={() => setSell((s) => !s)} className="rounded-lg bg-bg-raised px-2 py-1 text-micro text-ink-chalk">⋯</button>
       </div>
+      {a.waits && <p className="rounded-lg bg-sky-400/10 px-2 py-1 text-micro text-sky-200">⏳ Сыграет со следующего сезона — состав на этот сезон уже заявлен</p>}
       {a.price != null && <p className="text-micro text-teal-200">🛒 На рынке за {eur(a.price)}</p>}
       {sell && (
         <div className="flex flex-col gap-1.5 rounded-xl bg-bg-raised p-2">

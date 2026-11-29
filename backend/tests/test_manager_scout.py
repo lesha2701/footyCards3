@@ -196,3 +196,27 @@ async def test_stars_rush_and_check(client, db_session, bot_token):
     with pytest.raises(Exception):
         await manager_shop.stars_order(db_session, uid, "scout:check", config)
     assert manager_service is not None
+
+
+async def test_find_signed_mid_season_waits_for_the_next_one(client, db_session, bot_token):
+    from app.models.manager_club import ManagerLeague
+
+    uid, headers = await _scout_club(client, db_session, bot_token, 898005)
+    await client.post(f"{API}/manager/scouting/trip", headers=headers, json=BRIEF)
+    await _back(db_session, uid)
+    view = (await client.post(f"{API}/manager/scouting/sign", headers=headers, json={"index": 0})).json()
+    assert view["alumni"][0]["waits"] is False  # no league running: the next start freezes him in
+    al_id = view["alumni"][0]["id"]
+    club = (await db_session.execute(select(ManagerClub).where(ManagerClub.owner_id == uid))).scalar_one()
+    league = ManagerLeague(season_key="2026-W48", division=club.division, status="active",
+                           state={"teams": [{"club_id": club.id, "roster": [{"key": "npc:1"}]}]})
+    db_session.add(league)
+    await db_session.flush()
+    club.league_id = league.id
+    await db_session.commit()
+    view = (await client.get(f"{API}/manager/scouting", headers=headers)).json()
+    assert view["alumni"][0]["waits"] is True
+    league.state = {"teams": [{"club_id": club.id, "roster": [{"key": f"alum:{al_id}"}]}]}
+    await db_session.commit()
+    view = (await client.get(f"{API}/manager/scouting", headers=headers)).json()
+    assert view["alumni"][0]["waits"] is False

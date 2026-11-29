@@ -1464,6 +1464,8 @@ export interface ManagerAlumnus {
   trait?: ManagerScoutTrait | null;
   tempo?: { code: string; name: string; emoji: string } | null;
   tempo_in?: number;
+  /** Signed while the league runs: not in the frozen season roster, plays from the next season. */
+  waits?: boolean;
 }
 
 export interface ManagerFilialBuilding {

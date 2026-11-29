@@ -37,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
 from app.models.enums import TransactionType
-from app.models.manager_club import ManagerClub
+from app.models.manager_club import ManagerClub, ManagerLeague
 from app.models.manager_filial import ManagerAlumniTrade, ManagerAlumnus, ManagerFilial
 from app.models.user import User
 from app.services import manager_finance as finance, manager_staff as staff, wallet_service
@@ -327,6 +327,21 @@ def scout_extras(al: ManagerAlumnus, age: int) -> dict:
             "tempo_in": 0 if shown else scout.TEMPO_SHOWS - (age - al.start_age)}
 
 
+async def waiting_ids(db: AsyncSession, club: ManagerClub, alumni: list[ManagerAlumnus]) -> set[int]:
+    """The alumni signed while the club's league runs: its roster was frozen
+    at the season start without them, so they play from the next season."""
+    if not alumni or not club.league_id:
+        return set()
+    league = await db.get(ManagerLeague, club.league_id)
+    if league is None or league.status != "active":
+        return set()
+    team = next((t for t in (league.state or {}).get("teams") or [] if t.get("club_id") == club.id), None)
+    if team is None:
+        return set()
+    frozen = {e.get("key") for e in (team["roster"] if "roster" in team else team.get("xi") or [])}
+    return {al.id for al in alumni if f"alum:{al.id}" not in frozen}
+
+
 def _al_out(al: ManagerAlumnus, key: str, config, mine: bool = True) -> dict:
     from app.services import manager_service as ms
 
@@ -382,6 +397,7 @@ async def view(db: AsyncSession, user: User, now: Optional[datetime] = None) -> 
         await _refresh(db, f, club, key, config)
     alumni = await club_alumni(db, club.id, key)
     await db.commit()
+    waiting = await waiting_ids(db, club, alumni)
     history = []
     if f is not None:
         history = list((await db.execute(
@@ -421,7 +437,7 @@ async def view(db: AsyncSession, user: User, now: Optional[datetime] = None) -> 
         "buildings": buildings,
         "stars": stars_offers(config),
         "hall": await hall(db, f, key) if f else [],
-        "alumni": [_al_out(al, key, config) for al in alumni],
+        "alumni": [{**_al_out(al, key, config), "waits": al.id in waiting} for al in alumni],
         "history": [{"name": al.name, "flag": _flag(al.country), "position": al.position, "status": al.status,
                      "age": age_at(al, key)} for al in history],
         "window_open": await finance.window_open(db, club, now),
