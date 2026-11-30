@@ -9,8 +9,8 @@ the footballers come with their art in a later migration, then an admin turns
 them on; until then the calendar gives coins instead of the pack and the shop
 shows the pack as «Скоро».
 
-Revision ID: 0346
-Revises: 0345
+Revision ID: 0350
+Revises: 0349
 """
 import json
 from datetime import datetime, timedelta, timezone
@@ -19,8 +19,8 @@ from decimal import Decimal
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0346"
-down_revision = "0345"
+revision = "0350"
+down_revision = "0349"
 branch_labels = None
 depends_on = None
 
@@ -30,6 +30,8 @@ ENDS_AT = datetime(2027, 1, 1, tzinfo=_MSK)  # through 31.12 inclusive
 PACK_SLUG = "winter-sweaters-2026"
 COLLECTION = "Легенды в свитерах"
 BADGE = "Снеговик 2026"
+BADGE_IMAGE = "badges/winter_snowman_2026.webp"
+PACK_IMAGE = "packs/winter-sweaters-2026.webp"
 PACK_ODDS = (("rare", Decimal("0.55")), ("epic", Decimal("0.35")), ("legendary", Decimal("0.10")))
 
 
@@ -71,8 +73,12 @@ def upgrade() -> None:
     badge_id = conn.execute(sa.text("SELECT id FROM badges WHERE name = :n"), {"n": BADGE}).scalar()
     if badge_id is None:
         badge_id = conn.execute(sa.text(
-            "INSERT INTO badges (name, icon, is_active, sort_order) VALUES (:name, '☃️', true, 905) RETURNING id"
-        ), {"name": BADGE}).scalar_one()
+            "INSERT INTO badges (name, icon, image_path, is_active, sort_order) "
+            "VALUES (:name, '☃️', :img, true, 905) RETURNING id"
+        ), {"name": BADGE, "img": BADGE_IMAGE}).scalar_one()
+    else:
+        conn.execute(sa.text("UPDATE badges SET image_path = :img WHERE id = :id AND image_path IS NULL"),
+                     {"img": BADGE_IMAGE, "id": badge_id})
     collection_id = conn.execute(sa.text("SELECT id FROM card_collections WHERE name = :n"), {"n": COLLECTION}).scalar()
     if collection_id is None:
         collection_id = conn.execute(sa.text(
@@ -84,12 +90,12 @@ def upgrade() -> None:
     pack_id = conn.execute(sa.text(
         "INSERT INTO packs (slug, name, description, price, card_count, guaranteed_min_rarity, is_active, sort_order, "
         "available_from, available_until, pity_enabled, coach_drop_chance, stadium_drop_chance, "
-        "skill_token_drop_chance, player_pool, muse_drop_chance, created_at, updated_at) "
-        "VALUES (:slug, :name, :descr, 2500, 3, 'rare', false, -10, :start, :end, false, 0, 0, 0, :pool, 0, now(), now()) "
+        "skill_token_drop_chance, player_pool, muse_drop_chance, image_path, created_at, updated_at) "
+        "VALUES (:slug, :name, :descr, 2500, 3, 'rare', false, -10, :start, :end, false, 0, 0, 0, :pool, 0, :img, now(), now()) "
         "ON CONFLICT (slug) DO NOTHING RETURNING id"
     ), {
         "slug": PACK_SLUG, "name": "Новогодний пак",
-        "descr": "Только зимой: 3 карточки коллекции «Легенды в свитерах» в ледяной рамке.",
+        "descr": "Только в декабре: 3 карточки новогодней коллекции в ледяной рамке.", "img": PACK_IMAGE,
         "start": STARTS_AT, "end": ENDS_AT, "pool": f"collection:{collection_id}",
     }).scalar()
     if pack_id is not None:
