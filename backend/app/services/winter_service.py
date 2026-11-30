@@ -68,23 +68,23 @@ RARITIES = ("common", "rare", "epic", "legendary", "diamond")
 _CALENDAR: list[dict] = [
     {"coins": 300}, {"flakes": 20}, {"coins": 400}, {"card_rarity": "rare"}, {"flakes": 30}, {"coins": 600},
     {"pack": True, "fallback_coins": 1500, "big": True},
-    {"coins": 400}, {"flakes": 30}, {"card_rarity": "rare"}, {"coins": 700}, {"flakes": 40}, {"coins": 800},
+    {"coins": 400}, {"flakes": 50}, {"card_rarity": "rare"}, {"coins": 700}, {"flakes": 50}, {"coins": 800},
     {"card_rarity": "epic", "big": True},
-    {"coins": 500}, {"flakes": 40}, {"card_rarity": "rare"}, {"coins": 900}, {"flakes": 50}, {"coins": 1000},
+    {"coins": 500}, {"flakes": 60}, {"card_rarity": "rare"}, {"coins": 900}, {"flakes": 60}, {"coins": 1000},
     {"pack": True, "fallback_coins": 1500, "big": True},
-    {"coins": 600}, {"flakes": 50}, {"card_rarity": "epic", "big": True}, {"coins": 1200}, {"flakes": 60},
-    {"card_rarity": "epic"}, {"coins": 1500, "big": True}, {"flakes": 80},
+    {"coins": 600}, {"flakes": 70}, {"card_rarity": "epic", "big": True}, {"coins": 1200}, {"flakes": 70},
+    {"card_rarity": "epic"}, {"coins": 1500, "big": True}, {"flakes": 100},
     {"pack": True, "fallback_coins": 2000, "big": True},
     {"coins": 3000, "card_rarity": "legendary", "badge": True, "big": True},
 ]
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     # Drops
-    "flakes_per_game": 3,
-    "flakes_games_daily_cap": 60,
-    "flakes_per_task": 4,
-    "flakes_per_daily_chest": 6,
-    "flakes_per_weekly_chest": 20,
+    "flakes_per_game": 5,
+    "flakes_games_daily_cap": 100,
+    "flakes_per_task": 6,
+    "flakes_per_daily_chest": 15,
+    "flakes_per_weekly_chest": 30,
     # «Йети»: standing until the final whistle multiplies the game's snowflakes.
     "boss_enabled": True,
     "boss_multiplier": 2,
