@@ -25,7 +25,7 @@ const LOOK = {
 const x: ManagerExchange = {
   enabled: true, club_id: 1, window_open: true, budget: 9_000_000, free_budget: 5_000_000,
   rules: {
-    shares_total: 1000, ipo_max_pct: 49, holder_max_pct: 25, exchange_fee_pct: 2, buyback_premium_pct: 10, ipo_season_cap_pct: 50,
+    shares_total: 1000, ipo_max_pct: 49, holder_max_pct: 25, exchange_fee_pct: 2, buyback_premium_pct: 10, ipo_season_value_pct: 25,
     exchange_spread_pct: 5, ask_band_pct: 15, dividend_pct: 20, bond_rate_min_pct: 4, bond_rate_max_pct: 25, bond_unit_eur: 100_000, bond_seasons_max: 3, bond_holder_max_pct: 25,
   },
   my_stock: {
@@ -34,7 +34,7 @@ const x: ManagerExchange = {
   },
   market: [{
     club_id: 7, name: "Ястребы", division: 2, division_name: "Дивизион 2", look: LOOK, price: 25_000, change_pct: 4.2, cap: 25_000_000,
-    available: 300, floated: 400, history: [24_000, 25_000], mine: false, held: 40, holder_cap: 250, dividends_paid: 0,
+    available: 300, ipo_waiting: 0, floated: 400, history: [24_000, 25_000], mine: false, held: 40, holder_cap: 250, dividends_paid: 0,
     offers: [{ price: 24_000, shares: 100, kind: "ask" }, { price: 25_000, shares: 200, kind: "ipo" }],
     bid: 23_750, band: [21_250, 28_750], listed: 0, ask: 0,
   }],

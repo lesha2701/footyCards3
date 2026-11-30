@@ -35,6 +35,9 @@ async def _ledger(db_session, club_id, kind) -> int:
 
 async def test_ipo_buy_sell_pool_fee_and_one_hands_cap(client, db_session, bot_token):
     config = await get_config(db_session)
+    # The season IPO cap is its own test: here the whole float may sell at once.
+    config.manager_finance = {**(config.manager_finance or {}), "ipo_season_value_pct": 100}
+    await db_session.commit()
     a_uid, a_headers, a_id = await _setup(client, db_session, bot_token, 896001, name="Совы")
     b_uid, b_headers, b_id = await _setup(client, db_session, bot_token, 896002, name="Ястребы")
     c_uid, _c_headers, c_id = await _setup(client, db_session, bot_token, 896003, name="Грачи")
@@ -130,14 +133,22 @@ async def test_ipo_money_per_season_is_capped(client, db_session, bot_token):
     a_uid, _a, a_id = await _setup(client, db_session, bot_token, 896011, name="Совы")
     b_uid, _b, b_id = await _setup(client, db_session, bot_token, 896012, name="Ястребы")
     await _rich(db_session, b_id)
-    await exchange.ipo(db_session, await _user(db_session, a_uid), 200)
+    await exchange.ipo(db_session, await _user(db_session, a_uid), 400)
     stock = await _stock(db_session, a_id)
-    club = await _club_row(db_session, a_id)
-    cap = finance.grant_of(club.division, config) * finance.cfg(config)["ipo_season_cap_pct"] // 100
-    stock.price = cap // 100 + 1  # 100 shares are already over the season's cap
-    await db_session.commit()
-    with pytest.raises(ConflictError):
-        await exchange.buy(db_session, await _user(db_session, b_uid), a_id, 100)
+    pct = finance.cfg(config)["ipo_season_value_pct"]
+    room = stock.shares_total * pct // 100  # the season's IPO cap in shares at a steady price
+    assert 0 < room < 400
+    # The market shows only what may sell this season; the rest waits.
+    view = await exchange.view(db_session, await _user(db_session, b_uid))
+    row = next(r for r in view["market"] if r["club_id"] == a_id)
+    assert row["available"] == room and row["ipo_waiting"] == 400 - room
+    with pytest.raises(ConflictError, match="максимум за сезон"):
+        await exchange.buy(db_session, await _user(db_session, b_uid), a_id, room + 1)
+    await exchange.buy(db_session, await _user(db_session, b_uid), a_id, room)
+    stock = await _stock(db_session, a_id)
+    assert stock.unsold == 400 - room and exchange.ipo_room(stock, stock.raised_season, config) == 0
+    # A new season opens the next portion.
+    assert exchange.ipo_room(stock, "2099-W01", config) == 400 - room
 
 
 async def test_price_follows_the_form_dividends_and_bonds_over_a_season(client, db_session, bot_token):

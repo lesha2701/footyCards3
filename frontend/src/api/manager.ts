@@ -987,6 +987,8 @@ export interface ManagerStockRow {
   cap: number;
   /** Shares I can buy now: holders' asks + unsold IPO + the exchange's pool. */
   available: number;
+  /** IPO shares over this season's cap: on sale from the next season. */
+  ipo_waiting: number;
   /** Offers, cheapest first: holders' asks pay the seller, the IPO pays the club, the pool pays nobody. */
   offers: { price: number; shares: number; kind: "ask" | "ipo" | "pool" }[];
   /** What the exchange pays at once for a share (price − spread). */
@@ -1030,7 +1032,7 @@ export interface ManagerExchange {
   budget: number;
   free_budget: number;
   rules: Record<
-    "shares_total" | "ipo_max_pct" | "holder_max_pct" | "exchange_fee_pct" | "buyback_premium_pct" | "ipo_season_cap_pct"
+    "shares_total" | "ipo_max_pct" | "holder_max_pct" | "exchange_fee_pct" | "buyback_premium_pct" | "ipo_season_value_pct"
     | "exchange_spread_pct" | "ask_band_pct"
     | "dividend_pct" | "bond_rate_min_pct" | "bond_rate_max_pct" | "bond_unit_eur" | "bond_seasons_max" | "bond_holder_max_pct",
     number

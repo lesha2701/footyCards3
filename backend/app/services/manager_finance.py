@@ -173,9 +173,11 @@ DEFAULTS: dict = {
     "farm_fee_pct": 6, "farm_loan_cut_pct": 30, "farm_kid_rating": 3, "farm_kid_per_training_level": 0.2,
     # Exchange (manager_exchange): shares per club, IPO up to ipo_max_pct, one
     # holder up to holder_max_pct of a club, fee burnt on every trade, IPO
-    # money per season up to ipo_season_cap_pct of G.
+    # money per season up to ipo_season_value_pct % of the club's capitalisation
+    # (price × shares_total). ipo_season_cap_pct (% of G) is the old cap, no longer
+    # played: G is far below a club's value, so most IPO shares could never sell.
     "exchange_enabled": True, "shares_total": 1000, "ipo_max_pct": 49, "holder_max_pct": 25, "exchange_fee_pct": 2,
-    "buyback_premium_pct": 10, "ipo_season_cap_pct": 50, "exchange_spread_pct": 5, "ask_band_pct": 15,
+    "buyback_premium_pct": 10, "ipo_season_cap_pct": 50, "ipo_season_value_pct": 25, "exchange_spread_pct": 5, "ask_band_pct": 15,
     # Price = the club value without its budget / shares × the form: +price_ppg_pct
     # per point a game above 1.4 (the season), +price_form_pct per point above
     # 1.4 (the last 5 games), within price_min_pct..price_max_pct.

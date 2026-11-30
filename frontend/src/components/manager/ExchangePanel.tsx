@@ -237,7 +237,9 @@ function TradeForm({ s, x, busy, ask, act }: { s: ManagerStockRow; x: ManagerExc
         </>
       ) : (
         <p className="text-micro text-amber-200">
-          {s.available === 0 ? "Сейчас никто не продаёт." : s.held >= s.holder_cap ? "У тебя максимум акций этого клуба." : "Не хватает свободного бюджета."}
+          {s.available === 0
+            ? (s.ipo_waiting > 0 ? "Клуб привлёк максимум за сезон через IPO — новые акции появятся в следующем сезоне." : "Сейчас никто не продаёт.")
+            : s.held >= s.holder_cap ? "У тебя максимум акций этого клуба." : "Не хватает свободного бюджета."}
         </p>
       )}
       {s.held > 0 && (

@@ -390,16 +390,30 @@ def _ask_of(h: ManagerShare, price: int, config) -> int:
     return min(high, max(low, int(h.ask or price)))
 
 
-def ladder(stock: ManagerStock, asks: list[ManagerShare], config, skip_holder: Optional[int] = None) -> list[tuple[int, int, str, Optional[ManagerShare]]]:
+def raise_cap(stock: ManagerStock, config) -> int:
+    """The IPO money a club may take in a season: % of its capitalisation."""
+    return stock.price * stock.shares_total * _int(config, "ipo_season_value_pct") // 100
+
+
+def ipo_room(stock: ManagerStock, key: str, config) -> int:
+    """The IPO shares still for sale this season (the rest wait for the next one)."""
+    raised = stock.raised_eur if stock.raised_season == key else 0
+    return max(0, min(stock.unsold, (raise_cap(stock, config) - raised) // max(1, stock.price)))
+
+
+def ladder(stock: ManagerStock, asks: list[ManagerShare], config, skip_holder: Optional[int] = None,
+           room: Optional[int] = None) -> list[tuple[int, int, str, Optional[ManagerShare]]]:
     """Offers of a club's shares, cheapest first: (price, shares, kind, ask
-    row); at one price holders' asks go first, then the IPO, then the pool."""
+    row); at one price holders' asks go first, then the IPO (no more than
+    `room` — the season's cap), then the pool."""
     rows: list[tuple[int, int, int, str, Optional[ManagerShare]]] = []
     for h in asks:
         n = min(h.listed, h.shares)
         if n > 0 and h.holder_club_id != skip_holder:
             rows.append((_ask_of(h, stock.price, config), 0, n, "ask", h))
-    if stock.unsold:
-        rows.append((stock.price, 1, stock.unsold, "ipo", None))
+    ipo = stock.unsold if room is None else min(stock.unsold, room)
+    if ipo > 0:
+        rows.append((stock.price, 1, ipo, "ipo", None))
     if stock.pool:
         rows.append((stock.price, 2, stock.pool, "pool", None))
     rows.sort(key=lambda r: (r[0], r[1], r[4].id if r[4] else 0))
@@ -433,10 +447,15 @@ async def buy(db: AsyncSession, user: User, club_id: int, shares: int, now: Opti
     shares = int(shares)
     if stock is None or stock.floated <= 0:
         raise NotFoundError("Этот клуб не на бирже")
-    offers = [o for o in ladder(stock, await _asks(db, club_id, lock=True), config, me.id)
+    key_me, key_issuer = await finance.club_key(db, me, now), await finance.club_key(db, issuer, now)
+    room = ipo_room(stock, key_issuer, config)
+    offers = [o for o in ladder(stock, await _asks(db, club_id, lock=True), config, me.id, room)
               if o[2] != "ask" or o[3].holder_club_id in clubs]
     on_sale = sum(n for _p, n, _k, _h in offers)
     if shares <= 0 or shares > on_sale:
+        if stock.unsold > room and on_sale < shares:
+            raise ConflictError(f"Сейчас продаётся {on_sale} акций «{issuer.name}»: клуб привлёк максимум за сезон через IPO, "
+                                "следующая порция — в новом сезоне")
         raise ConflictError(f"На бирже {on_sale} акций «{issuer.name}»")
     holding = await _holding(db, club_id, me.id)
     cap = stock.shares_total * _int(config, "holder_max_pct") // 100
@@ -450,9 +469,8 @@ async def buy(db: AsyncSession, user: User, club_id: int, shares: int, now: Opti
         fills.append((price, take, kind, h))
         need -= take
     primary = sum(take * price for price, take, kind, _h in fills if kind == "ipo")
-    key_me, key_issuer = await finance.club_key(db, me, now), await finance.club_key(db, issuer, now)
     if primary:
-        cap_eur = finance.grant_of(issuer.division, config) * _int(config, "ipo_season_cap_pct") // 100
+        cap_eur = raise_cap(stock, config)
         raised = stock.raised_eur if stock.raised_season == key_issuer else 0
         if raised + primary > cap_eur:
             raise ConflictError(f"«{issuer.name}» уже привлёк максимум за сезон через IPO — попробуй в следующем сезоне")
@@ -751,12 +769,15 @@ async def view(db: AsyncSession, user: User, now: Optional[datetime] = None) -> 
         if c is None:
             continue
         h = holdings.get(s.club_id)
-        offers = ladder(s, all_asks.get(s.club_id, []), config, me.id)
+        room = ipo_room(s, await finance.club_key(db, c, now), config)
+        offers = ladder(s, all_asks.get(s.club_id, []), config, me.id, room)
         low, high = band(s.price, config)
         market.append({
             "club_id": c.id, "name": c.name, "division": c.division, "division_name": ms.division_name(c.division),
             "look": manager_shop.resolve_look(c), "price": s.price, "change_pct": _change(s), "cap": s.price * s.shares_total,
             "available": sum(n for _p, n, _k, _h in offers), "floated": s.floated,
+            # IPO shares left over this season's cap: on sale from the next season.
+            "ipo_waiting": max(0, s.unsold - room),
             "offers": [{"price": p, "shares": n, "kind": k} for p, n, k, _h in offers],
             "bid": bid(s.price, config), "band": [low, high],
             "listed": min(h.listed, h.shares) if h else 0, "ask": h.ask if h and h.listed else 0, "history": [h_["p"] for h_ in (s.history or [])][-20:],
@@ -805,7 +826,7 @@ async def view(db: AsyncSession, user: User, now: Optional[datetime] = None) -> 
         "club_id": me.id, "window_open": await finance.window_open(db, me, now),
         "budget": me.budget, "free_budget": await _free(db, me, config),
         "rules": {k: finance._num(f[k]) for k in (
-            "shares_total", "ipo_max_pct", "holder_max_pct", "exchange_fee_pct", "buyback_premium_pct", "ipo_season_cap_pct",
+            "shares_total", "ipo_max_pct", "holder_max_pct", "exchange_fee_pct", "buyback_premium_pct", "ipo_season_value_pct",
             "exchange_spread_pct", "ask_band_pct",
             "dividend_pct", "bond_rate_min_pct", "bond_rate_max_pct", "bond_unit_eur", "bond_seasons_max", "bond_holder_max_pct",
         )},
@@ -817,7 +838,7 @@ async def view(db: AsyncSession, user: User, now: Optional[datetime] = None) -> 
             "history": [h["p"] for h in (mine_stock.history or [])][-20:] if mine_stock else [],
             "ipo_left": total * _int(config, "ipo_max_pct") // 100 - floated,
             "raised_this_season": mine_stock.raised_eur if mine_stock and mine_stock.raised_season == await finance.club_key(db, me, now) else 0,
-            "raise_cap": finance.grant_of(me.division, config) * _int(config, "ipo_season_cap_pct") // 100,
+            "raise_cap": raise_cap(mine_stock, config) if mine_stock and floated else 0,
             "dividends_paid": mine_stock.dividends_paid if mine_stock else 0,
             "buyback_price": (mine_stock.price if mine_stock else 0) * (100 + _int(config, "buyback_premium_pct")) // 100,
             "holders": [{"name": n, "shares": h.shares} for h, n in holders],
