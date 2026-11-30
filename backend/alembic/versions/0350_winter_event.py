@@ -81,7 +81,7 @@ BADGE = "Снеговик 2026"
 BADGE_IMAGE = "badges/winter_snowman_2026.webp"
 PACK_IMAGE = "packs/winter-sweaters-2026.webp"
 STARS_PACK_SLUG = "winter-stars-2026"
-PACK_ODDS = (("rare", Decimal("0.40")), ("epic", Decimal("0.45")), ("legendary", Decimal("0.15")))
+PACK_ODDS = (("rare", Decimal("0.50")), ("epic", Decimal("0.40")), ("legendary", Decimal("0.10")))
 PACK_DESCR = "Только в декабре: карточка новогодней коллекции в ледяной рамке."
 # Sold only in «Лавка Деда Мороза» (is_exclusive: never in the style shop).
 # (winter_settings key, kind, name, description, style_key, order)
