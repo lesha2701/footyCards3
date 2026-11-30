@@ -15,8 +15,12 @@ touched).
   a future door stays shut. A door is a reward_bundle_service bundle (coins /
   card of a rarity / the event pack / badge) plus optional snowflakes; the
   event pack falls back to `fallback_coins` while the pack isn't on sale.
-- «Лавка Деда Мороза» trades snowflakes for the event pack, coins, skill
-  tokens and the limited badge — idempotent by the client's key.
+- «Лавка Деда Мороза» trades snowflakes for the one-card event pack (never
+  sold for coins), the «Скаутский пак» (with the scout's collection), coins,
+  skill tokens, the limited badge and three exclusive cosmetics; it also
+  shows the event pack's Stars twin, bought through the usual Stars pack
+  invoice. An item has a limit for the event and / or a day — idempotent by
+  the client's key.
 
 Every mutation runs with the user row locked (lock_user_for_update), and every
 door / purchase / drop is a WinterLedger row with a unique ref_key, so a
@@ -33,12 +37,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.timeutil import app_timezone, ensure_aware, local_today
 from app.models.badge import Badge, UserBadge
+from app.models.card_collection import CardCollection
+from app.models.monetization import Cosmetic
 from app.models.enums import CardSource, TransactionType
 from app.models.game_config import GameConfig
 from app.models.pack import Pack
 from app.models.user import User
 from app.models.winter import WinterLedger, WinterWallet
 from app.schemas.badge import BadgeOut
+from app.schemas.monetization import CosmeticOut
 from app.schemas.winter import (
     WinterBuyOut,
     WinterDoorOut,
@@ -50,7 +57,9 @@ from app.services import reward_bundle_service
 from app.services.reward_bundle_service import Bundle
 from app.services.wallet_service import credit_coins, lock_user_for_update
 
-SHOP_KINDS = ("pack", "coins", "skill_tokens", "badge")
+SHOP_KINDS = ("pack", "scout", "stars_pack", "coins", "skill_tokens", "badge", "cosmetic")
+# A cosmetic item names its winter_settings id key in "slot".
+COSMETIC_SLOTS = ("background_id", "frame_id", "card_skin_id")
 RARITIES = ("common", "rare", "epic", "legendary", "diamond")
 
 # 31 doors: small gifts on weekdays, a bigger one every 7th day, the final
@@ -84,12 +93,31 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "late_price": 25,
     # What the event is made of (ids set by the migration / the admin).
     "pack_id": None,
+    "stars_pack_id": None,
+    "scout_pack_id": None,
     "badge_id": None,
     "collection_id": None,
-    # «Лавка Деда Мороза»; limit 0 = unlimited. A pack / badge item without
-    # its id takes pack_id / badge_id above; skill_code null = a random skill.
+    "background_id": None,
+    "frame_id": None,
+    "card_skin_id": None,
+    # «Лавка Деда Мороза»; limit = for the whole event, daily_limit = a local
+    # day, 0 = unlimited. A pack / scout / stars_pack / badge item without its
+    # id takes the id above; a cosmetic names its id key in "slot";
+    # skill_code null = a random skill. A stars_pack has no snowflake price —
+    # its Stars price and daily limit are the pack's own.
     "shop": [
-        {"code": "winter_pack", "kind": "pack", "title": "Новогодний пак", "price": 90, "limit": 5, "pack_id": None},
+        {"code": "winter_pack", "kind": "pack", "title": "Новогодний пак", "price": 30, "limit": 0,
+         "daily_limit": 10, "pack_id": None},
+        {"code": "winter_pack_stars", "kind": "stars_pack", "title": "Новогодний пак ⭐", "price": 0, "limit": 0,
+         "pack_id": None},
+        {"code": "scout_pack", "kind": "scout", "title": "Скаутский пак", "price": 40, "limit": 0,
+         "daily_limit": 10, "pack_id": None},
+        {"code": "bg_winter", "kind": "cosmetic", "title": "Фон «Зимняя ночь»", "price": 120, "limit": 1,
+         "slot": "background_id"},
+        {"code": "frame_ice", "kind": "cosmetic", "title": "Рамка аватара «Иней»", "price": 80, "limit": 1,
+         "slot": "frame_id"},
+        {"code": "card_skin_ice", "kind": "cosmetic", "title": "Обводка карточек «Иней»", "price": 100,
+         "limit": 1, "slot": "card_skin_id"},
         {"code": "coins", "kind": "coins", "title": "Мешок монет", "price": 25, "amount": 400, "limit": 10},
         {"code": "skill_tokens", "kind": "skill_tokens", "title": "Жетоны навыков", "price": 40, "amount": 2,
          "limit": 5, "skill_code": None},
@@ -294,8 +322,19 @@ async def grant_boss_bonus(db: AsyncSession, user: User, battle_id: int, state: 
 # --- «Новогодний календарь» -----------------------------------------------------
 
 async def _pack_on(db: AsyncSession, pack_id: Optional[int]) -> bool:
+    """The event pack is never on sale for coins (its row stays switched
+    off): it opens from the shop and the calendar while its collection is on.
+    Any other pack — while it is on."""
     pack = await db.get(Pack, pack_id) if pack_id else None
-    return pack is not None and pack.is_active
+    if pack is None:
+        return False
+    if pack.is_active:
+        return True
+    pool = pack.player_pool or ""
+    if pool.startswith("collection:"):
+        collection = await db.get(CardCollection, _int(pool.split(":", 1)[1]))
+        return collection is not None and collection.is_active
+    return False
 
 
 async def _door_bundle(db: AsyncSession, raw: dict, s: dict) -> Bundle:
@@ -388,42 +427,70 @@ def _shop_items(s: dict) -> list[dict]:
         if not isinstance(raw, dict) or raw.get("kind") not in SHOP_KINDS or not raw.get("code"):
             continue
         item = dict(raw)
-        if item["kind"] == "pack":
-            item["pack_id"] = item.get("pack_id") or s.get("pack_id")
-        if item["kind"] == "badge":
+        kind = item["kind"]
+        if kind in ("pack", "scout", "stars_pack"):
+            default = {"pack": "pack_id", "scout": "scout_pack_id", "stars_pack": "stars_pack_id"}[kind]
+            item["pack_id"] = item.get("pack_id") or s.get(default)
+        if kind == "badge":
             item["badge_id"] = item.get("badge_id") or s.get("badge_id")
+        if kind == "cosmetic":
+            item["cosmetic_id"] = item.get("cosmetic_id") or (
+                s.get(item["slot"]) if item.get("slot") in COSMETIC_SLOTS else None)
         items.append(item)
     return items
 
 
-async def _bought_counts(db: AsyncSession, user_id: int, key: str) -> dict[str, int]:
-    rows = (await db.execute(
-        select(WinterLedger.item_code, func.count(WinterLedger.id)).where(
-            WinterLedger.user_id == user_id, WinterLedger.event_key == key, WinterLedger.kind == "shop",
-        ).group_by(WinterLedger.item_code)
-    )).all()
+async def _bought_counts(db: AsyncSession, user_id: int, key: str, today: bool = False) -> dict[str, int]:
+    """Purchases per item for the event, or since local midnight (`today`)."""
+    query = select(WinterLedger.item_code, func.count(WinterLedger.id)).where(
+        WinterLedger.user_id == user_id, WinterLedger.event_key == key, WinterLedger.kind == "shop",
+    )
+    if today:
+        # In UTC: SQLite (tests) drops the offset of a bound datetime.
+        midnight = datetime.combine(local_today(), time.min, tzinfo=app_timezone()).astimezone(timezone.utc)
+        query = query.where(WinterLedger.created_at >= midnight)
+    rows = (await db.execute(query.group_by(WinterLedger.item_code))).all()
     return {code: int(n) for code, n in rows}
 
 
 async def _shop_out(db: AsyncSession, user: User, s: dict, key: str, active: bool) -> list[WinterShopItemOut]:
+    from app.services.cosmetic_service import owned_ids
+    from app.services.pack_service import today_count
+
     bought = await _bought_counts(db, user.id, key)
+    bought_today = await _bought_counts(db, user.id, key, today=True)
+    owned_cosmetics = await owned_ids(db, user.id)
     out = []
     for item in _shop_items(s):
-        pack = await db.get(Pack, item["pack_id"]) if item["kind"] == "pack" and item.get("pack_id") else None
-        badge = await db.get(Badge, item["badge_id"]) if item["kind"] == "badge" and item.get("badge_id") else None
-        limit = _int(item.get("limit"))
-        n = bought.get(item["code"], 0)
-        owned_badge = badge is not None and (await db.execute(
+        kind = item["kind"]
+        pack = await db.get(Pack, item["pack_id"]) if item.get("pack_id") else None
+        badge = await db.get(Badge, item["badge_id"]) if kind == "badge" and item.get("badge_id") else None
+        cosmetic = await db.get(Cosmetic, item["cosmetic_id"]) if kind == "cosmetic" and item.get("cosmetic_id") else None
+        limit, daily = _int(item.get("limit")), _int(item.get("daily_limit"))
+        n, today = bought.get(item["code"], 0), bought_today.get(item["code"], 0)
+        owned = (badge is not None and (await db.execute(
             select(UserBadge.id).where(UserBadge.user_id == user.id, UserBadge.badge_id == badge.id)
-        )).first() is not None
-        configured = (item["kind"] != "pack" or (pack is not None and pack.is_active)) and (
-            item["kind"] != "badge" or badge is not None)
+        )).first() is not None) or (cosmetic is not None and cosmetic.id in owned_cosmetics)
+        if kind == "pack":
+            configured = await _pack_on(db, item.get("pack_id"))
+        elif kind in ("scout", "stars_pack"):
+            configured = pack is not None and pack.is_active
+        else:
+            configured = (kind != "badge" or badge is not None) and (kind != "cosmetic" or cosmetic is not None)
+        stars_price = None
+        if kind == "stars_pack" and pack is not None:
+            # The Stars twin: its own price and daily limit, counted by openings.
+            stars_price, daily = pack.stars_price, _int(pack.daily_limit_per_user)
+            today = await today_count(db, pack.id, user.id)
         out.append(WinterShopItemOut(
-            code=item["code"], kind=item["kind"], title=str(item.get("title") or item["code"]),
+            code=item["code"], kind=kind, title=str(item.get("title") or item["code"]),
             price=_int(item.get("price")), amount=_int(item.get("amount")), limit=limit, bought=n,
-            available=active and configured and (limit <= 0 or n < limit) and not owned_badge,
+            daily_limit=daily, bought_today=today, stars_price=stars_price, owned=owned,
+            available=active and configured and (limit <= 0 or n < limit) and (daily <= 0 or today < daily)
+            and not owned,
             pack_id=pack.id if pack else None, pack_name=pack.name if pack else None,
             badge=BadgeOut.model_validate(badge) if badge else None,
+            cosmetic=CosmeticOut.model_validate(cosmetic) if cosmetic else None,
         ))
     return out
 
@@ -475,14 +542,15 @@ async def get_state(db: AsyncSession, user: User) -> WinterStateOut:
 
 # --- «Лавка Деда Мороза» --------------------------------------------------------
 
-async def buy(db: AsyncSession, user: User, item_code: str, idempotency_key: str) -> WinterBuyOut:
+async def buy(db: AsyncSession, user: User, item_code: str, idempotency_key: str,
+              focus_collection_id: Optional[int] = None) -> WinterBuyOut:
     """Spends snowflakes on one shop item, all in one transaction under the
     user's row lock; a retried request with the same key returns the first
     result."""
     from app.services.collection_service import grant_collection_rewards_for_new_cards
     from app.services.game_config_service import get_config
     from app.services.halloween_service import _random_skill_code
-    from app.services.pack_service import grant_bonus_pack_opening
+    from app.services.pack_service import grant_bonus_pack_opening, resolve_focus
 
     config = await get_config(db)
     if not is_active(config):
@@ -507,18 +575,39 @@ async def buy(db: AsyncSession, user: User, item_code: str, idempotency_key: str
     if locked.game_rewards_blocked:
         raise ConflictError("Награды ивента для этого аккаунта отключены")
 
+    kind = item["kind"]
+    if kind == "stars_pack":
+        raise ConflictError("Этот пак покупается за Stars")
     limit = _int(item.get("limit"))
     if limit > 0 and (await _bought_counts(db, locked.id, key)).get(item_code, 0) >= limit:
         raise ConflictError("Лимит этого товара исчерпан")
+    daily = _int(item.get("daily_limit"))
+    if daily > 0 and (await _bought_counts(db, locked.id, key, today=True)).get(item_code, 0) >= daily:
+        raise ConflictError(f"Сегодня больше нельзя — {daily} в день, приходи завтра",
+                            details={"reason": "daily_limit"})
     price = _int(item.get("price"))
     if price <= 0:
         raise ConflictError("Товар ещё не настроен")
     if wallet.flakes < price:
         raise ConflictError("Не хватает снежинок", details={"reason": "not_enough_flakes", "flakes": wallet.flakes,
                                                             "required": price})
-    kind = item["kind"]
     if kind == "pack" and not await _pack_on(db, item.get("pack_id")):
         raise ConflictError("Пак ещё не в продаже")
+    focus = None
+    if kind == "scout":
+        scout = await db.get(Pack, item["pack_id"]) if item.get("pack_id") else None
+        if scout is None or not scout.is_active:
+            raise ConflictError("Скаутский пак сейчас не в продаже")
+        focus = await resolve_focus(db, scout, focus_collection_id)
+    cosmetic = None
+    if kind == "cosmetic":
+        from app.services.cosmetic_service import owned_ids
+
+        cosmetic = await db.get(Cosmetic, item["cosmetic_id"]) if item.get("cosmetic_id") else None
+        if cosmetic is None:
+            raise ConflictError("Товар ещё не настроен")
+        if cosmetic.id in await owned_ids(db, locked.id):
+            raise ConflictError("Это у тебя уже есть")
     if kind == "badge":
         badge_id = item.get("badge_id")
         if not badge_id or await db.get(Badge, badge_id) is None:
@@ -539,9 +628,9 @@ async def buy(db: AsyncSession, user: User, item_code: str, idempotency_key: str
         await credit_coins(db, locked, amount, TransactionType.winter_reward,
                            f"Лавка Деда Мороза: {item.get('title')}", "winter_ledger", entry.id)
         out.coins = result["coins"] = amount
-    elif kind == "pack":
+    elif kind in ("pack", "scout"):
         opened = await grant_bonus_pack_opening(db, locked, item["pack_id"], idempotency_prefix=f"winter-shop-{entry.id}",
-                                                source=CardSource.pack)
+                                                source=CardSource.pack, focus_collection_id=focus)
         if opened is not None:
             await grant_collection_rewards_for_new_cards(db, locked, [c.card.player.id for c in opened.cards])
             out.pack_name = result["pack_name"] = opened.pack.name
@@ -555,6 +644,12 @@ async def buy(db: AsyncSession, user: User, item_code: str, idempotency_key: str
                            related_object_id=entry.id, reason="Лавка Деда Мороза")
         out.skill_code, out.skill_tokens = code, amount
         result.update(skill_code=code, skill_tokens=amount)
+    elif kind == "cosmetic":
+        from app.services.cosmetic_service import grant as grant_cosmetic
+
+        await grant_cosmetic(db, locked.id, cosmetic.id, "winter")
+        out.cosmetic = CosmeticOut.model_validate(cosmetic)
+        result["cosmetic"] = out.cosmetic.model_dump(mode="json")
     elif kind == "badge":
         badge = await reward_bundle_service.grant_badge(db, locked, item["badge_id"])
         out.badge = BadgeOut.model_validate(badge)
@@ -608,11 +703,16 @@ def validate_settings(raw: dict) -> dict:
             codes = set()
             for item in v:
                 if not isinstance(item, dict) or item.get("kind") not in SHOP_KINDS or not item.get("code"):
-                    raise ConflictError("У товара лавки нужны code и kind (pack / coins / skill_tokens / badge)")
+                    raise ConflictError("У товара лавки нужны code и kind "
+                                        "(pack / scout / stars_pack / coins / skill_tokens / badge / cosmetic)")
                 if item["code"] in codes:
                     raise ConflictError(f"Код товара «{item['code']}» повторяется")
                 codes.add(item["code"])
-                if _int(item.get("price"), -1) <= 0:
+                if item["kind"] == "cosmetic" and item.get("slot") not in COSMETIC_SLOTS and not item.get("cosmetic_id"):
+                    raise ConflictError(f"У «{item['code']}» нужен slot ({' / '.join(COSMETIC_SLOTS)})")
+                if _int(item.get("limit"), 0) < 0 or _int(item.get("daily_limit"), 0) < 0:
+                    raise ConflictError(f"Лимиты товара «{item['code']}» не могут быть отрицательными")
+                if item["kind"] != "stars_pack" and _int(item.get("price"), -1) <= 0:
                     raise ConflictError(f"Цена товара «{item['code']}» должна быть больше нуля")
             clean[k] = v
         elif k == "calendar":

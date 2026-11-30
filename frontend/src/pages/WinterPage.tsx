@@ -1,19 +1,25 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 
+import { fetchPacks } from "@/api/packs";
 import { buyWinterItem, openWinterDoor } from "@/api/winter";
 import RewardModal, { RewardCard, RewardCoins, RewardPack } from "@/components/common/RewardModal";
 import { UserBadge } from "@/components/common/UserBadge";
 import { IconChevronLeft, IconClock } from "@/components/icons";
+import ScoutPicker from "@/components/shop/ScoutPicker";
+import StarsBuyButton from "@/components/shop/StarsBuyButton";
 import { WinterSnow } from "@/components/winter/WinterBanner";
+import { staticUrl } from "@/lib/api";
+import { CARD_SKIN_STYLES, FRAME_STYLES, backgroundArt } from "@/lib/cosmetics";
 import { bundleEmoji, bundleLabel } from "@/lib/anniversary";
 import { skillByCode, useSkillCatalog } from "@/lib/cardSkills";
 import { formatGameError } from "@/lib/errors";
 import { timeLeft, useMinuteTick } from "@/lib/halloween";
 import { WINTER_QUERY_KEY, doorDate, flakesWord, useWinter, winterArt } from "@/lib/winter";
-import type { WinterDoor, WinterDoorResult, WinterShopItem } from "@/types";
+import type { Pack, PackOpenResult, WinterDoor, WinterDoorResult, WinterShopItem } from "@/types";
 
 const fmt = (n: number) => n.toLocaleString("ru-RU");
 
@@ -22,7 +28,9 @@ function newKey(): string {
   return `${Date.now()}${Math.random().toString(36).slice(2)}`;
 }
 
-const SHOP_EMOJI: Record<WinterShopItem["kind"], string> = { pack: "🎁", coins: "💰", skill_tokens: "🔮", badge: "☃️" };
+const SHOP_EMOJI: Record<WinterShopItem["kind"], string> = {
+  pack: "🎁", scout: "🔭", stars_pack: "⭐", coins: "💰", skill_tokens: "🔮", badge: "☃️", cosmetic: "🎨",
+};
 
 interface Reward {
   title: string;
@@ -87,10 +95,20 @@ export default function WinterPage() {
     },
   });
 
+  // The scout pack and the Stars twin are ordinary packs of the shop.
+  const { data: packs } = useQuery({ queryKey: ["packs"], queryFn: fetchPacks });
+  const packOf = (item: WinterShopItem): Pack | undefined => packs?.find((p) => p.id === item.pack_id);
+  const [scouting, setScouting] = useState<WinterShopItem | null>(null);
+  const scoutPack = scouting ? packOf(scouting) : undefined;
+  const starsDone = (pack: Pack, result: PackOpenResult) => {
+    refresh();
+    navigate(`/packs/${pack.id}/open`, { state: { result } });
+  };
+
   const buy = useMutation({
-    mutationFn: (item: WinterShopItem) => buyWinterItem(item.code, newKey()),
+    mutationFn: ({ item, focus }: { item: WinterShopItem; focus?: number }) => buyWinterItem(item.code, newKey(), focus ?? null),
     onMutate: () => setError(null),
-    onSuccess: (result, item) => {
+    onSuccess: (result, { item }) => {
       const items: ReactNode[] = [];
       if (result.coins) items.push(<RewardCoins key="c" amount={result.coins} />);
       if (result.pack_name) items.push(<RewardPack key="p" name={result.pack_name} />);
@@ -105,6 +123,12 @@ export default function WinterPage() {
         items.push(
           <p key="b" className="flex items-center gap-1.5 text-sm font-semibold text-sky-100">
             <UserBadge badge={result.badge} /> Значок «{result.badge.name}» — теперь он у твоего имени
+          </p>,
+        );
+      if (result.cosmetic)
+        items.push(
+          <p key="cos" className="text-sm font-semibold text-sky-100">
+            🎨 «{result.cosmetic.name}» — теперь твоё, надень в профиле
           </p>,
         );
       setReward({ title: "Подарок из лавки!", subtitle: `${item.title} — твоё. Осталось ${fmt(result.flakes)} ❄️`, items });
@@ -124,7 +148,6 @@ export default function WinterPage() {
     );
   }
   const live = data.active;
-  const pack = data.shop.find((s) => s.kind === "pack" && s.available);
   const current = data.calendar.find((d) => d.n === selected) ?? null;
   const canAffordLate = data.flakes >= data.late_price;
 
@@ -182,9 +205,16 @@ export default function WinterPage() {
       {error && <p className="rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>}
 
       {/* «Новогодний календарь» */}
-      <section className="rounded-3xl bg-[#0b1d3a] p-4 ring-1 ring-sky-400/25">
+      <section
+        className="relative overflow-hidden rounded-3xl bg-[#0b1d3a] bg-cover bg-center p-4 ring-1 ring-sky-400/25"
+        style={
+          winterArt("calendar-bg")
+            ? { backgroundImage: `linear-gradient(rgba(11,29,58,0.35), rgba(11,29,58,0.55)), url(${winterArt("calendar-bg")})` }
+            : undefined
+        }
+      >
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="font-display text-base font-bold text-sky-100">🎄 Новогодний календарь</h2>
+          <h2 className="font-display text-base font-bold text-sky-100 drop-shadow">🎄 Новогодний календарь</h2>
           <span className="font-mono text-micro text-sky-300">
             {data.calendar_opened}/{data.calendar.length}
           </span>
@@ -245,8 +275,10 @@ export default function WinterPage() {
               key={item.code}
               item={item}
               canAfford={data.flakes >= item.price}
-              busy={buy.isPending && buy.variables?.code === item.code}
-              onBuy={() => buy.mutate(item)}
+              busy={buy.isPending && buy.variables?.item.code === item.code}
+              onBuy={() => (item.kind === "scout" ? setScouting(item) : buy.mutate({ item }))}
+              pack={item.kind === "stars_pack" ? packOf(item) : undefined}
+              onStarsPurchased={starsDone}
             />
           ))}
         </div>
@@ -267,7 +299,7 @@ export default function WinterPage() {
               <p className="font-display text-sm font-bold text-sky-100">«{data.collection.name}»</p>
               <p className="text-xs text-ink-mist">
                 {data.collection.total === 0
-                  ? "Скоро: звёзды уже примеряют новогодние свитера"
+                  ? "Скоро: новогодняя коллекция уже в пути"
                   : data.collection.completed
                     ? "Коллекция собрана — награда твоя!"
                     : `Собрано ${data.collection.owned} из ${data.collection.total}${
@@ -289,15 +321,24 @@ export default function WinterPage() {
               <button onClick={() => navigate("/collection")} className="flex-1 rounded-xl bg-white/10 py-2 text-xs font-semibold text-ink-chalk">
                 Альбом
               </button>
-              {pack && (
-                <button onClick={() => navigate("/packs")} className="flex-1 rounded-xl bg-sky-300 py-2 text-xs font-bold text-black">
-                  Пак в магазине
-                </button>
-              )}
             </div>
           )}
         </section>
       )}
+
+      {scouting &&
+        scoutPack &&
+        createPortal(
+          <ScoutPicker
+            pack={scoutPack}
+            onPick={(focus) => {
+              setScouting(null);
+              buy.mutate({ item: scouting, focus });
+            }}
+            onCancel={() => setScouting(null)}
+          />,
+          document.body,
+        )}
 
       {reward && (
         <RewardModal
@@ -375,6 +416,9 @@ function DoorTile({
   onClick: () => void;
 }) {
   const big = door.big || last;
+  // Drawn leaves (assets/winter/door*.webp) replace the gradient when present.
+  const leafArt = door.status === "missed" || door.status === "opened" ? undefined
+    : winterArt(last ? "door-wide" : big ? "door-big" : "door");
   return (
     <button
       onClick={onClick}
@@ -391,16 +435,22 @@ function DoorTile({
       )}
       {/* The leaf swings open around its left hinge */}
       <motion.span
-        className={`absolute inset-0 flex origin-left flex-col items-center justify-center ${TILE[door.status]}`}
-        style={{ transformPerspective: 500 }}
+        className={`absolute inset-0 flex origin-left flex-col items-center justify-center bg-cover bg-center ${TILE[door.status]}`}
+        style={{ transformPerspective: 500, ...(leafArt ? { backgroundImage: `url(${leafArt})` } : {}) }}
         initial={false}
         animate={door.status === "opened" || opening ? { rotateY: -100, opacity: door.status === "opened" ? 0 : 1 } : { rotateY: 0, opacity: 1 }}
         transition={{ duration: 0.6, ease: "easeIn" }}
       >
-        {big && door.status !== "opened" && (
+        {big && !leafArt && door.status !== "opened" && (
           <span className="pointer-events-none absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 bg-amber-300/70" aria-hidden />
         )}
-        <span className={`relative font-display font-black leading-none drop-shadow ${last ? "text-2xl" : "text-lg"}`}>{door.n}</span>
+        <span
+          className={`relative font-display font-black leading-none ${last ? "text-2xl" : "text-lg"} ${
+            leafArt ? "[text-shadow:0_1px_3px_rgba(0,0,0,0.9),0_0_8px_rgba(0,0,0,0.6)]" : "drop-shadow"
+          }`}
+        >
+          {door.n}
+        </span>
         <span className="relative mt-0.5 text-[9px] font-semibold leading-none">
           {door.status === "today" ? "открой!" : door.status === "missed" ? `❄${latePrice}` : big ? "🎁" : ""}
         </span>
@@ -440,41 +490,97 @@ function DoorAction({
   );
 }
 
-function ShopTile({ item, canAfford, busy, onBuy }: { item: WinterShopItem; canAfford: boolean; busy: boolean; onBuy: () => void }) {
+function ShopArt({ item }: { item: WinterShopItem }) {
+  const box = "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl";
+  const c = item.cosmetic;
+  const picture =
+    item.kind === "pack" || item.kind === "stars_pack"
+      ? winterArt("pack")
+      : item.kind === "badge"
+        ? winterArt("badge")
+        : item.kind === "scout"
+          ? staticUrl("packs/scout.webp")
+          : c?.kind === "profile_background"
+            ? backgroundArt(c.style_key) ?? undefined
+            : undefined;
+  if (picture) return <img src={picture} alt="" className="h-11 w-11 shrink-0 rounded-xl object-cover" />;
+  if (c?.kind === "profile_frame")
+    return (
+      <span className={`${box} p-[3px] ${FRAME_STYLES[c.style_key] ?? ""}`} style={{ borderRadius: 9999 }}>
+        <span className="flex h-full w-full items-center justify-center rounded-full bg-bg-base text-lg">🙂</span>
+      </span>
+    );
+  if (c?.kind === "card_skin")
+    return <span className={`${box} bg-sky-950 text-xl ${CARD_SKIN_STYLES[c.style_key] ?? ""}`}>🃏</span>;
+  return (
+    <span className={`${box} bg-gradient-to-br from-sky-300/30 to-red-600/30 text-2xl`}>
+      {item.kind === "badge" && item.badge ? item.badge.icon : SHOP_EMOJI[item.kind]}
+    </span>
+  );
+}
+
+function ShopTile({
+  item, canAfford, busy, onBuy, pack, onStarsPurchased,
+}: {
+  item: WinterShopItem;
+  canAfford: boolean;
+  busy: boolean;
+  onBuy: () => void;
+  pack?: Pack;
+  onStarsPurchased: (pack: Pack, result: PackOpenResult) => void;
+}) {
   const soldOut = item.limit > 0 && item.bought >= item.limit;
-  const label = item.kind === "badge" && !item.available && item.badge ? "Уже твой" : soldOut ? "Разобрали" : !item.available ? "Скоро" : null;
+  const doneToday = item.daily_limit > 0 && item.bought_today >= item.daily_limit;
+  const label = item.owned
+    ? "Уже твоё"
+    : soldOut
+      ? "Разобрали"
+      : doneToday
+        ? "Завтра снова"
+        : !item.available
+          ? "Скоро"
+          : null;
   const sub =
     item.kind === "coins"
       ? `${fmt(item.amount)} монет`
       : item.kind === "skill_tokens"
         ? `${item.amount} жет. случайного навыка`
         : item.kind === "pack"
-          ? "3 карточки в ледяной рамке"
-          : "Лимитированный, только этой зимой";
-  const art = item.kind === "pack" ? winterArt("pack") : item.kind === "badge" ? winterArt("badge") : undefined;
+          ? "1 карточка в ледяной рамке"
+          : item.kind === "stars_pack"
+            ? "Та же карточка — за Stars"
+            : item.kind === "scout"
+              ? "1 карта, скаут ищет в твоей коллекции"
+              : item.kind === "cosmetic"
+                ? item.cosmetic?.description ?? "Только в лавке"
+                : "Лимитированный, только этой зимой";
   return (
     <div className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-3 ring-1 ring-sky-400/15">
       <div className="flex items-center gap-2">
-        {art ? (
-          <img src={art} alt="" className="h-11 w-11 rounded-xl object-cover" />
-        ) : (
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-300/30 to-red-600/30 text-2xl">
-            {item.kind === "badge" && item.badge ? item.badge.icon : SHOP_EMOJI[item.kind]}
-          </span>
-        )}
+        <ShopArt item={item} />
         <span className="min-w-0">
           <span className="block font-display text-xs font-bold leading-tight text-ink-chalk">{item.title}</span>
           <span className="block text-micro text-ink-mist">{sub}</span>
         </span>
       </div>
-      {item.limit > 0 && <span className="text-micro text-ink-mist-dim">куплено {item.bought}/{item.limit}</span>}
-      <button
-        onClick={onBuy}
-        disabled={!!label || !canAfford || busy}
-        className="mt-auto rounded-xl bg-gradient-to-r from-sky-300 to-sky-100 py-2 font-display text-xs font-bold text-black disabled:from-white/10 disabled:to-white/10 disabled:text-ink-mist"
-      >
-        {busy ? "…" : label ?? `${fmt(item.price)} ❄️`}
-      </button>
+      {item.daily_limit > 0 ? (
+        <span className="text-micro text-ink-mist-dim">сегодня {item.bought_today}/{item.daily_limit}</span>
+      ) : (
+        item.limit > 1 && <span className="text-micro text-ink-mist-dim">куплено {item.bought}/{item.limit}</span>
+      )}
+      {item.kind === "stars_pack" && pack && !label ? (
+        <div className="mt-auto">
+          <StarsBuyButton compact pack={pack} onPurchased={(r) => onStarsPurchased(pack, r)} />
+        </div>
+      ) : (
+        <button
+          onClick={onBuy}
+          disabled={!!label || !canAfford || busy || item.kind === "stars_pack"}
+          className="mt-auto rounded-xl bg-gradient-to-r from-sky-300 to-sky-100 py-2 font-display text-xs font-bold text-black disabled:from-white/10 disabled:to-white/10 disabled:text-ink-mist"
+        >
+          {busy ? "…" : label ?? (item.kind === "stars_pack" ? `${item.stars_price ?? "?"} ⭐` : `${fmt(item.price)} ❄️`)}
+        </button>
+      )}
     </div>
   );
 }

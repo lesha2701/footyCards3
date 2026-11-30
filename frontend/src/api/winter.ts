@@ -11,7 +11,11 @@ export async function openWinterDoor(n: number): Promise<WinterDoorResult> {
   return data;
 }
 
-export async function buyWinterItem(code: string, idempotencyKey: string): Promise<WinterBuyResult> {
-  const { data } = await api.post<WinterBuyResult>(`/winter/shop/${code}`, { idempotency_key: idempotencyKey });
+/** `focus` — the scout's collection for «Скаутский пак». */
+export async function buyWinterItem(code: string, idempotencyKey: string, focus: number | null = null): Promise<WinterBuyResult> {
+  const { data } = await api.post<WinterBuyResult>(`/winter/shop/${code}`, {
+    idempotency_key: idempotencyKey,
+    focus_collection_id: focus,
+  });
   return data;
 }

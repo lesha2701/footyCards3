@@ -4756,16 +4756,26 @@ export * from "./magic";
 // «❄️ Зимняя сказка» (backend/app/schemas/winter.py)
 export interface WinterShopItem {
   code: string;
-  kind: "pack" | "coins" | "skill_tokens" | "badge";
+  kind: "pack" | "scout" | "stars_pack" | "coins" | "skill_tokens" | "badge" | "cosmetic";
   title: string;
+  /** Snowflakes (0 for a stars_pack). */
   price: number;
   amount: number;
+  /** For the whole event, 0 = unlimited. */
   limit: number;
   bought: number;
+  /** A local day, 0 = unlimited. */
+  daily_limit: number;
+  bought_today: number;
+  /** stars_pack only. */
+  stars_price: number | null;
+  /** A badge / cosmetic already owned. */
+  owned: boolean;
   available: boolean;
   pack_id: number | null;
   pack_name: string | null;
   badge: Badge | null;
+  cosmetic: Cosmetic | null;
 }
 
 export interface WinterDoor {
@@ -4823,4 +4833,5 @@ export interface WinterBuyResult {
   skill_code: string | null;
   skill_tokens: number;
   badge: Badge | null;
+  cosmetic: Cosmetic | null;
 }

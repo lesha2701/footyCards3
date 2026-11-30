@@ -1,13 +1,15 @@
 """«❄️ Зимняя сказка»: snowflakes (winter_wallets / winter_ledger), the event
 switch, dates and numbers on game_config, the badge «Снеговик 2026», the
-collection «Легенды в свитерах» (card frame "frost") and its «Новогодний пак»
-(drops only that collection).
+collection «Легенды в свитерах» (card frame "frost", a placeholder name — the
+owner's own collection replaces it), its one-card «Новогодний пак» (snowflakes
+and calendar only, never for coins) with a Stars twin (35 ⭐, 10 a day), and
+three cosmetics sold only in «Лавка Деда Мороза».
 
 The event is switched on here and runs 01.12.2026 – 31.12.2026 (Moscow), so it
-starts by itself. The collection and the pack start switched off and empty —
-the footballers come with their art in a later migration, then an admin turns
-them on; until then the calendar gives coins instead of the pack and the shop
-shows the pack as «Скоро».
+starts by itself. The collection and both packs start switched off and empty —
+the footballers come with their art in a later migration that turns the
+collection and the Stars pack on; until then the calendar gives coins instead
+of the pack and the shop shows the pack as «Скоро».
 
 Revision ID: 0350
 Revises: 0349
@@ -15,6 +17,7 @@ Revises: 0349
 import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from typing import Optional
 
 import sqlalchemy as sa
 from alembic import op
@@ -32,7 +35,42 @@ COLLECTION = "Легенды в свитерах"
 BADGE = "Снеговик 2026"
 BADGE_IMAGE = "badges/winter_snowman_2026.webp"
 PACK_IMAGE = "packs/winter-sweaters-2026.webp"
+STARS_PACK_SLUG = "winter-stars-2026"
 PACK_ODDS = (("rare", Decimal("0.55")), ("epic", Decimal("0.35")), ("legendary", Decimal("0.10")))
+PACK_DESCR = "Только в декабре: карточка новогодней коллекции в ледяной рамке."
+# Sold only in «Лавка Деда Мороза» (is_exclusive: never in the style shop).
+# (winter_settings key, kind, name, description, style_key, order)
+COSMETICS = (
+    ("background_id", "profile_background", "Зимняя ночь", "Фон профиля: снежный стадион в новогоднюю ночь",
+     "winter_night", 20),
+    ("frame_id", "profile_frame", "Иней", "Рамка аватара: лёд и снежный блеск", "ice", 20),
+    ("card_skin_id", "card_skin", "Иней", "Ледяная обводка твоих карточек", "ice", 20),
+)
+
+
+def _pack(conn, slug: str, name: str, stars: Optional[int], pool: str) -> int:
+    """One card of the collection. The snowflake pack stays switched off for
+    good (never in the coins shop; the event opens it while its collection is
+    on); the Stars twin is switched on together with the collection, 10 a day."""
+    pack_id = conn.execute(sa.text(
+        "INSERT INTO packs (slug, name, description, price, stars_price, daily_limit_per_user, card_count, "
+        "guaranteed_min_rarity, is_active, sort_order, available_from, available_until, pity_enabled, "
+        "coach_drop_chance, stadium_drop_chance, skill_token_drop_chance, player_pool, muse_drop_chance, image_path, "
+        "created_at, updated_at) "
+        "VALUES (:slug, :name, :descr, 0, :stars, :daily, 1, 'rare', false, -10, :start, :end, :pity, 0, 0, 0, :pool, "
+        "0, :img, now(), now()) ON CONFLICT (slug) DO NOTHING RETURNING id"
+    ), {
+        "slug": slug, "name": name, "descr": PACK_DESCR, "stars": stars, "daily": 10 if stars else None,
+        "start": STARTS_AT, "end": ENDS_AT, "pity": stars is not None, "pool": pool, "img": PACK_IMAGE,
+    }).scalar()
+    if pack_id is None:
+        return conn.execute(sa.text("SELECT id FROM packs WHERE slug = :s"), {"s": slug}).scalar_one()
+    for rarity, p in PACK_ODDS:
+        conn.execute(sa.text(
+            "INSERT INTO pack_rarity_probabilities (pack_id, rarity, probability) "
+            "VALUES (:p, CAST(:r AS rarity_enum), :prob)"
+        ), {"p": pack_id, "r": rarity, "prob": p})
+    return pack_id
 
 
 def upgrade() -> None:
@@ -87,31 +125,28 @@ def upgrade() -> None:
         ), {"name": COLLECTION, "descr": "Звёзды надели новогодние свитера. Собери всех — получи награду."}
         ).scalar_one()
 
-    pack_id = conn.execute(sa.text(
-        "INSERT INTO packs (slug, name, description, price, card_count, guaranteed_min_rarity, is_active, sort_order, "
-        "available_from, available_until, pity_enabled, coach_drop_chance, stadium_drop_chance, "
-        "skill_token_drop_chance, player_pool, muse_drop_chance, image_path, created_at, updated_at) "
-        "VALUES (:slug, :name, :descr, 2500, 3, 'rare', false, -10, :start, :end, false, 0, 0, 0, :pool, 0, :img, now(), now()) "
-        "ON CONFLICT (slug) DO NOTHING RETURNING id"
-    ), {
-        "slug": PACK_SLUG, "name": "Новогодний пак",
-        "descr": "Только в декабре: 3 карточки новогодней коллекции в ледяной рамке.", "img": PACK_IMAGE,
-        "start": STARTS_AT, "end": ENDS_AT, "pool": f"collection:{collection_id}",
-    }).scalar()
-    if pack_id is not None:
-        for rarity, p in PACK_ODDS:
-            conn.execute(sa.text(
-                "INSERT INTO pack_rarity_probabilities (pack_id, rarity, probability) "
-                "VALUES (:p, CAST(:r AS rarity_enum), :prob)"
-            ), {"p": pack_id, "r": rarity, "prob": p})
-    else:
-        pack_id = conn.execute(sa.text("SELECT id FROM packs WHERE slug = :s"), {"s": PACK_SLUG}).scalar_one()
+    pool = f"collection:{collection_id}"
+    pack_id = _pack(conn, PACK_SLUG, "Новогодний пак", None, pool)
+    stars_pack_id = _pack(conn, STARS_PACK_SLUG, "Новогодний пак ⭐", 35, pool)
+    scout_pack_id = conn.execute(sa.text("SELECT id FROM packs WHERE slug = 'scout'")).scalar()
+
+    cosmetic_ids = {}
+    for setting, kind, name, descr, key, order in COSMETICS:
+        cid = conn.execute(sa.text("SELECT id FROM cosmetics WHERE kind = :k AND style_key = :key"),
+                           {"k": kind, "key": key}).scalar()
+        if cid is None:
+            cid = conn.execute(sa.text(
+                "INSERT INTO cosmetics (kind, name, description, style_key, coins_price, stars_price, is_exclusive, "
+                "sort_order) VALUES (:k, :name, :descr, :key, 0, 0, true, :order) RETURNING id"
+            ), {"k": kind, "name": name, "descr": descr, "key": key, "order": order}).scalar_one()
+        cosmetic_ids[setting] = cid
 
     conn.execute(sa.text(
         "UPDATE game_config SET winter_enabled = true, winter_starts_at = :start, winter_ends_at = :end, "
         "winter_settings = CAST(:settings AS JSON) WHERE id = 1"
     ), {"start": STARTS_AT, "end": ENDS_AT, "settings": json.dumps(
-        {"pack_id": pack_id, "badge_id": badge_id, "collection_id": collection_id})})
+        {"pack_id": pack_id, "stars_pack_id": stars_pack_id, "scout_pack_id": scout_pack_id, "badge_id": badge_id,
+         "collection_id": collection_id, **cosmetic_ids})})
 
 
 def downgrade() -> None:

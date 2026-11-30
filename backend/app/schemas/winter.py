@@ -6,21 +6,26 @@ from pydantic import BaseModel, Field
 from app.schemas.badge import BadgeOut
 from app.schemas.card import UserCardOut
 from app.schemas.halloween import HalloweenCollectionOut
-from app.schemas.monetization import GrantedRewardsOut, RewardBundleOut
+from app.schemas.monetization import CosmeticOut, GrantedRewardsOut, RewardBundleOut
 
 
 class WinterShopItemOut(BaseModel):
     code: str
-    kind: str  # pack / coins / skill_tokens / badge
+    kind: str  # pack / scout / stars_pack / coins / skill_tokens / badge / cosmetic
     title: str
-    price: int
+    price: int  # snowflakes (0 for a stars_pack)
     amount: int = 0
-    limit: int = 0  # 0 = unlimited
+    limit: int = 0  # for the event, 0 = unlimited
     bought: int = 0
+    daily_limit: int = 0  # a local day, 0 = unlimited
+    bought_today: int = 0
+    stars_price: Optional[int] = None  # stars_pack only
+    owned: bool = False  # a badge / cosmetic already owned
     available: bool = True
     pack_id: Optional[int] = None
     pack_name: Optional[str] = None
     badge: Optional[BadgeOut] = None
+    cosmetic: Optional[CosmeticOut] = None
 
 
 class WinterDoorOut(BaseModel):
@@ -74,6 +79,7 @@ class WinterDoorResultOut(BaseModel):
 
 class WinterBuyRequest(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=64)
+    focus_collection_id: Optional[int] = None  # «Скаутский пак»: the scout's collection
 
 
 class WinterBuyOut(BaseModel):
@@ -86,6 +92,7 @@ class WinterBuyOut(BaseModel):
     skill_code: Optional[str] = None
     skill_tokens: int = 0
     badge: Optional[BadgeOut] = None
+    cosmetic: Optional[CosmeticOut] = None
 
 
 class WinterAdminOut(BaseModel):

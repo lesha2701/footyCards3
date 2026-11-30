@@ -153,3 +153,92 @@ async def test_disabled_event_is_hidden_and_closed(client, db_session, bot_token
 def test_default_calendar_has_31_doors_and_validates():
     assert len(winter_service.DEFAULT_SETTINGS["calendar"]) == 31
     winter_service.validate_settings({"calendar": winter_service.DEFAULT_SETTINGS["calendar"]})
+
+
+async def test_event_pack_sells_for_snowflakes_only_while_its_collection_is_on(client, db_session, bot_token):
+    from app.models.card_collection import CardCollection
+
+    collection = CardCollection(name="Зима тест", is_active=False)
+    db_session.add(collection)
+    await db_session.commit()
+    await create_player(db_session, rarity=Rarity.rare, collection_id=collection.id)
+    # The pack row stays off for good — it never shows in the coins shop.
+    pack = await create_pack(db_session, "winter-one", 0, 1, {Rarity.rare: 1.0}, is_active=False,
+                             player_pool=f"collection:{collection.id}")
+    await _settings(db_session, pack_id=pack.id, shop=[
+        {"code": "winter_pack", "kind": "pack", "title": "Пак", "price": 30, "limit": 0, "daily_limit": 2},
+    ])
+    headers, user = await _register(client, db_session, bot_token, 975007)
+    await _give(db_session, user.id, 200)
+    body = lambda k: {"idempotency_key": f"winter-pack-{k:04d}"}  # noqa: E731
+    assert (await client.post(f"{API}/shop/winter_pack", headers=headers, json=body(1))).status_code == 409
+
+    collection.is_active = True
+    await db_session.commit()
+    item = (await client.get(API, headers=headers)).json()["shop"][0]
+    assert item["available"] is True and item["daily_limit"] == 2 and item["bought_today"] == 0
+    for k in (2, 3):
+        opened = await client.post(f"{API}/shop/winter_pack", headers=headers, json=body(k))
+        assert opened.status_code == 200, opened.text
+        assert len(opened.json()["cards"]) == 1
+    third = await client.post(f"{API}/shop/winter_pack", headers=headers, json=body(4))
+    assert third.status_code == 409 and third.json()["error"]["details"]["reason"] == "daily_limit"
+    item = (await client.get(API, headers=headers)).json()["shop"][0]
+    assert item["bought_today"] == 2 and item["available"] is False
+    assert await _flakes(db_session, user.id) == 140
+
+
+async def test_scout_pack_for_snowflakes_takes_the_scouts_collection(client, db_session, bot_token):
+    from sqlalchemy import select
+
+    from app.models.card import UserCard
+    from app.models.card_collection import CardCollection
+    from app.models.player import Player
+
+    for _ in range(3):
+        await create_player(db_session, rarity=Rarity.rare)
+    focus = CardCollection(name="Скауты зимой", is_active=True)
+    db_session.add(focus)
+    await db_session.commit()
+    await create_player(db_session, rarity=Rarity.rare, collection_id=focus.id)
+    scout = await create_pack(db_session, "scout-w", 3000, 1, {Rarity.rare: 1.0}, focus_chance=1.0)
+    await _settings(db_session, scout_pack_id=scout.id)
+    headers, user = await _register(client, db_session, bot_token, 975008)
+    await _give(db_session, user.id, 100)
+
+    missing = await client.post(f"{API}/shop/scout_pack", headers=headers, json={"idempotency_key": "winter-scout-01"})
+    assert missing.status_code == 409 and missing.json()["error"]["details"]["reason"] == "focus_required"
+    ok = await client.post(f"{API}/shop/scout_pack", headers=headers,
+                           json={"idempotency_key": "winter-scout-02", "focus_collection_id": focus.id})
+    assert ok.status_code == 200, ok.text
+    rows = (await db_session.execute(
+        select(Player.collection_id).join(UserCard, UserCard.player_id == Player.id).where(UserCard.owner_id == user.id)
+    )).scalars().all()
+    assert rows == [focus.id]
+    assert await _flakes(db_session, user.id) == 60
+
+
+async def test_cosmetic_once_and_stars_pack_is_not_for_snowflakes(client, db_session, bot_token):
+    from app.models.monetization import Cosmetic
+
+    bg = Cosmetic(kind="profile_background", name="Зимняя ночь", style_key="winter_night", is_exclusive=True)
+    db_session.add(bg)
+    await db_session.commit()
+    stars = await create_pack(db_session, "winter-stars-t", 0, 1, {Rarity.rare: 1.0}, stars_price=35,
+                              daily_limit_per_user=10)
+    await _settings(db_session, background_id=bg.id, stars_pack_id=stars.id)
+    headers, user = await _register(client, db_session, bot_token, 975009)
+    await _give(db_session, user.id, 300)
+
+    first = await client.post(f"{API}/shop/bg_winter", headers=headers, json={"idempotency_key": "winter-bg-0001"})
+    assert first.status_code == 200, first.text
+    assert first.json()["cosmetic"]["style_key"] == "winter_night"
+    again = await client.post(f"{API}/shop/bg_winter", headers=headers, json={"idempotency_key": "winter-bg-0002"})
+    assert again.status_code == 409
+    shop = {i["code"]: i for i in (await client.get(API, headers=headers)).json()["shop"]}
+    assert shop["bg_winter"]["owned"] is True and shop["bg_winter"]["available"] is False
+    assert shop["winter_pack_stars"]["stars_price"] == 35 and shop["winter_pack_stars"]["daily_limit"] == 10
+    assert shop["winter_pack_stars"]["available"] is True
+    assert (await client.post(f"{API}/shop/winter_pack_stars", headers=headers,
+                              json={"idempotency_key": "winter-st-0001"})).status_code == 409
+    assert await _flakes(db_session, user.id) == 180

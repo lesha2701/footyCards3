@@ -26,4 +26,4 @@ async def open_door(n: int, db: AsyncSession = Depends(get_db), user: User = Dep
 async def buy(item_code: str, payload: WinterBuyRequest, db: AsyncSession = Depends(get_db),
               user: User = Depends(get_current_user)):
     await check_rate_limit(f"winter_shop:{user.id}", max_calls=20, window_seconds=60)
-    return await winter_service.buy(db, user, item_code, payload.idempotency_key)
+    return await winter_service.buy(db, user, item_code, payload.idempotency_key, payload.focus_collection_id)

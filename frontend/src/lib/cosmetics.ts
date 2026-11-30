@@ -28,6 +28,8 @@ export const FRAME_STYLES: Record<string, string> = {
   // what small places (rankings, chips) show instead of the picture.
   captain: "bg-gradient-to-br from-amber-300 via-blue-700 to-amber-400 shadow-[0_0_14px_rgba(37,99,235,0.55)]",
   golden_boot: "bg-gradient-to-br from-yellow-200 via-amber-500 to-yellow-700 shadow-[0_0_16px_rgba(251,191,36,0.65)]",
+  // «❄️ Зимняя сказка» (Лавка Деда Мороза only): ice and a snowy glint.
+  ice: "bg-[conic-gradient(from_30deg,#f0f9ff,#7dd3fc,#1e3a8a,#bae6fd,#ffffff,#38bdf8,#f0f9ff)] shadow-[0_0_18px_rgba(125,211,252,0.7)]",
 };
 
 /** Frames drawn as a transparent picture over the avatar (the hole in the
@@ -56,6 +58,7 @@ export const BACKGROUND_STYLES: Record<string, string> = {
   locker: "bg-gradient-to-b from-sky-800/40 via-slate-900 to-bg-surface",
   ultras_stands: "bg-gradient-to-b from-red-700/50 via-zinc-950 to-orange-900/40",
   trophy_room: "bg-gradient-to-b from-amber-600/40 via-stone-950 to-amber-950",
+  winter_night: "bg-gradient-to-b from-sky-800/50 via-[#0b1d3a] to-slate-950",
 };
 
 /** Profile backgrounds are pictures (assets/profile/bg/<style_key>.webp);
@@ -76,6 +79,7 @@ export const CARD_SKIN_STYLES: Record<string, string> = {
   holo: "ring-2 ring-fuchsia-300/80 shadow-[0_0_12px_rgba(232,121,249,0.55)]",
   gold: "ring-2 ring-amber-300/90 shadow-[0_0_10px_rgba(252,211,77,0.5)]",
   emerald: "ring-2 ring-emerald-300/80 shadow-[0_0_10px_rgba(110,231,183,0.5)]",
+  ice: "ring-2 ring-sky-200/90 shadow-[0_0_12px_rgba(125,211,252,0.65)]",
 };
 
 /** «Бруталити» finishers for «Мордобой» (the joke texts live on the backend,
