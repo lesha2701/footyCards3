@@ -53,7 +53,7 @@ export default function MatchdayCard({ view, club, onTactics, onLeague }: {
       {next ? (
         <button onClick={onTactics} className="flex flex-col gap-1.5 rounded-2xl bg-bg-base/50 p-3 text-left active:scale-[0.99]" data-testid="matchday-next">
           <span className="flex items-center justify-between text-micro font-bold uppercase tracking-[0.16em] text-emerald-200">
-            <span>⚽ Следующий матч · {next.home ? "дома" : "в гостях"}</span>
+            <span>{next.derby ? "🔥 Дерби" : "⚽ Следующий матч"} · {next.home ? "дома" : "в гостях"}</span>
             <span className="normal-case tracking-normal text-ink-mist">{when(next.at)}</span>
           </span>
           <span className="flex items-center gap-2">

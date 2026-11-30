@@ -200,7 +200,32 @@ Main features:
   a hidden growth tempo; one find signs into `scout_slots` as a
   `manager_alumni` row with source "scout" (no filial), so the alumni's
   curve, wages and market serve it; maybe a real «Академия» card on trial for
-  coins (one a season); Stars rush / check only. Numbers: GameConfig.manager_finance
+  coins (one a season); Stars rush / check only. «Сеть скаутов»
+  (`manager_scout_net.py`, `office["scout_net"]`): up to `scout_net_max` regional scouts on a
+  retainer paid at the season start, each sends one seeded dossier a season that signs into the
+  same scout places. «Аренда молодых» (`manager_loans.py`, no table: `office["loans_out"]` /
+  `["loans_in"]` / `["loan_offers"]`): in the window an alumnus up to `loan_max_age` goes for a
+  season to a president's club the owner knows; nobody sells him meanwhile, his home place stays
+  taken (`out_count`), `return_due` brings him back before the next season's clubs are prepared,
+  +`loan_peak_bonus` peak while he grows. «Еврокубок» (`manager_euro.py`, a `manager_cups` row
+  keyed "E" + the season — `manager_cup.NOT_EURO` keeps the cup off it): the 8 strongest clubs of
+  a season (division, then XI rating), two seeded groups of four, crosswise semi-finals and the
+  final at `euro_round_hours`; prizes `euro_prizes_pct`, `office["euro_titles"]` in the museum.
+  «Стадион по секциям» (`manager_stadium.py`, `office["stadium"]`): VIP-ложи / фан-сектор / крыша
+  ordered one at a time in the window from the free budget, built for `stadium_build_seasons`,
+  opened at a season start and frozen into `team["stadium"]` (home tickets %, home support %). «Раздевалка» (`manager_dressing.py`, no
+  table: `office["captain"]` / `office["favourite"]`, league `state["mood"]`,
+  team `dressing`): the captain in the XI lifts every line and calms the
+  unrest; a contract / catalog / alumnus footballer out of the matchday squad
+  `dress_bench_rounds` rounds in a row asks for a transfer and costs every
+  line; the club's top scorer is the fans' favourite, selling him brings a
+  ticket boycott for the first home matches of the next season. «Дерби» /
+  «Сборная недели» (`manager_rivals.py`, `office["rivals"]`): head-to-heads with other
+  presidents' clubs, the most-met one is the sworn rival — derby tickets ×`derby_ticket_pct`,
+  a win streak brings a trophy; the settled season's best «Мои игроки» (4-3-3, read from the
+  leagues' `state["players"]`) get XP. «Музей клуба» (`manager_museum.py`): retired alumni /
+  scout finds with `legend_seasons`+ seasons at the club are legends, capped +% to the home
+  tickets. Numbers: GameConfig.manager_finance
   over `manager_finance.DEFAULTS`;
 - «Мой игрок» extras (`my_player_extras.py`): a weekly «Спонсор» (one of
   three brands of `my_player_sponsors`, goals counted by hooks in the

@@ -210,6 +210,8 @@ export interface ManagerNextMatch {
   /** The style my side plays it with (the coach's when he sets the tactics). */
   my_style?: ManagerStyle;
   by_coach?: boolean;
+  /** «Дерби»: the opponent is our sworn rival (or we are theirs). */
+  derby?: boolean;
 }
 
 /** «Главный тренер» with a character (manager_coach). */
@@ -985,6 +987,8 @@ export interface ManagerStockRow {
   cap: number;
   /** Shares I can buy now: holders' asks + unsold IPO + the exchange's pool. */
   available: number;
+  /** IPO shares over this season's cap: on sale from the next season. */
+  ipo_waiting: number;
   /** Offers, cheapest first: holders' asks pay the seller, the IPO pays the club, the pool pays nobody. */
   offers: { price: number; shares: number; kind: "ask" | "ipo" | "pool" }[];
   /** What the exchange pays at once for a share (price − spread). */
@@ -1028,7 +1032,7 @@ export interface ManagerExchange {
   budget: number;
   free_budget: number;
   rules: Record<
-    "shares_total" | "ipo_max_pct" | "holder_max_pct" | "exchange_fee_pct" | "buyback_premium_pct" | "ipo_season_cap_pct"
+    "shares_total" | "ipo_max_pct" | "holder_max_pct" | "exchange_fee_pct" | "buyback_premium_pct" | "ipo_season_value_pct"
     | "exchange_spread_pct" | "ask_band_pct"
     | "dividend_pct" | "bond_rate_min_pct" | "bond_rate_max_pct" | "bond_unit_eur" | "bond_seasons_max" | "bond_holder_max_pct",
     number
@@ -1605,6 +1609,31 @@ export interface ManagerScoutView {
   window_open: boolean;
   /** «Зал находок»: the scout's best finds ever. */
   finds: { id: number; name: string; flag: string; position: string; peak: number; status: string; mine: boolean; trait: string | null; age: number }[];
+  /** «Сеть скаутов»: regional scouts on a retainer, a dossier from each a season. */
+  net: ManagerScoutNet;
+}
+
+export type ManagerScoutNetLine = "GK" | "DEF" | "MID" | "FWD" | "any";
+
+export interface ManagerScoutNet {
+  max: number; retainer: number; pct: number;
+  seats: { region: string; region_name: string; emoji: string | null; country: string; flag: string; line: ManagerScoutNetLine }[];
+  inbox: (ManagerScoutDossier & { region: string })[];
+}
+
+export async function hireManagerScoutNet(region: string, country: string, line: ManagerScoutNetLine): Promise<ManagerScoutView> {
+  const { data } = await api.post<ManagerScoutView>("/manager/scouting/net", { region, country, line });
+  return data;
+}
+
+export async function fireManagerScoutNet(region: string): Promise<ManagerScoutView> {
+  const { data } = await api.post<ManagerScoutView>("/manager/scouting/net/fire", { region });
+  return data;
+}
+
+export async function signManagerScoutNet(index: number): Promise<ManagerScoutView> {
+  const { data } = await api.post<ManagerScoutView>("/manager/scouting/net/sign", { index });
+  return data;
 }
 
 export interface ManagerScoutBrief {
@@ -1630,5 +1659,175 @@ export async function signManagerScout(index: number | null): Promise<ManagerSco
 /** The real «Академия» card on trial: keep it for coins or decline. */
 export async function realManagerScout(keep: boolean): Promise<ManagerScoutView> {
   const { data } = await api.post<ManagerScoutView>("/manager/scouting/real", { keep });
+  return data;
+}
+
+// --- «Раздевалка» --------------------------------------------------------------------------------
+
+export interface ManagerDressingPlayer {
+  key: string; kind: string; name: string; position: string; rating: number; starter: boolean;
+  /** Only footballers the club can lose have a mood. */
+  moody: boolean; bench_streak: number; mood: "ok" | "doubt" | "unhappy";
+}
+
+export interface ManagerDressingView {
+  enabled: boolean;
+  captain: { key: string; name: string; starter: boolean } | null;
+  players: ManagerDressingPlayer[];
+  unhappy: number;
+  /** −% on every line from the unhappy ones (already cut by the captain on the pitch). */
+  unrest_pct: number;
+  captain_pct: number;
+  rules: {
+    bench_rounds: number; unrest_pct: number; unrest_max_pct: number; captain_calm_pct: number;
+    fav_goals: number; boycott_rounds: number; boycott_pct: number;
+  };
+  favourite: { key: string; name: string; goals: number; since: string; here: boolean } | null;
+  boycott_left: number;
+  season_running: boolean;
+}
+
+export async function fetchManagerDressing(): Promise<ManagerDressingView> {
+  const { data } = await api.get<ManagerDressingView>("/manager/dressing");
+  return data;
+}
+
+/** key = the new captain; null = nobody wears the armband. */
+export async function setManagerCaptain(key: string | null): Promise<ManagerDressingView> {
+  const { data } = await api.post<ManagerDressingView>("/manager/dressing/captain", { key });
+  return data;
+}
+
+// --- «Дерби» и «Сборная недели» -----------------------------------------------------------------
+
+export interface ManagerRivalRow {
+  club_id: number; name: string; p: number; w: number; d: number; l: number; gf: number; ga: number;
+  /** + wins in a row, − losses in a row. */
+  streak: number;
+}
+
+export interface ManagerTotwPlayer {
+  user_id: number; name: string; line: ManagerLine; avg: number; goals: number; club: string; division: number;
+}
+
+export interface ManagerRivalsView {
+  enabled: boolean;
+  rival: ManagerRivalRow | null;
+  rows: ManagerRivalRow[];
+  trophies: { vs: string; season: string; streak: number }[];
+  rules: { min_meetings: number; ticket_pct: number; streak: number; totw_xp: number; totw_min_matches: number };
+  team_of_week: { season: string; players: ManagerTotwPlayer[] } | null;
+}
+
+export async function fetchManagerRivals(): Promise<ManagerRivalsView> {
+  const { data } = await api.get<ManagerRivalsView>("/manager/rivals");
+  return data;
+}
+
+// --- «Музей клуба» -------------------------------------------------------------------------------
+
+export interface ManagerLegend {
+  id: number; name: string; flag: string; position: string; peak: number; goals: number; seasons: number; source: string;
+}
+
+export interface ManagerMuseumView {
+  legends: ManagerLegend[];
+  /** +% to the home tickets from the legends (frozen at the season start). */
+  legend_pct: number;
+  rules: { seasons: number; ticket_pct: number; max_pct: number };
+  titles: number; euro_titles: number; seasons_played: number; best_division: string | null;
+  derby_trophies: { vs: string; season: string; streak: number }[];
+}
+
+export async function fetchManagerMuseum(): Promise<ManagerMuseumView> {
+  const { data } = await api.get<ManagerMuseumView>("/manager/museum");
+  return data;
+}
+
+// --- «Аренда молодых» ----------------------------------------------------------------------------
+
+export interface ManagerLoanRow { id: number; name: string; position: string; key: string; from_name?: string; to_name?: string }
+export interface ManagerLoanOffer {
+  id: number; from_name: string; name: string; position: string; flag: string; age: number; rating: number; stars: number;
+}
+
+export interface ManagerLoansView {
+  enabled: boolean;
+  rules: { max_age: number; peak_bonus: number };
+  window_open: boolean;
+  /** The club's alumni young enough to go on loan. */
+  young: ManagerAlumnus[];
+  /** Presidents' clubs the club has met or plays a league with. */
+  targets: { club_id: number; name: string; division: number }[];
+  out: ManagerLoanRow[];
+  in: ManagerLoanRow[];
+  offers: ManagerLoanOffer[];
+}
+
+export async function fetchManagerLoans(): Promise<ManagerLoansView> {
+  const { data } = await api.get<ManagerLoansView>("/manager/loans");
+  return data;
+}
+
+export async function offerManagerLoan(alumnusId: number, clubId: number): Promise<ManagerLoansView> {
+  const { data } = await api.post<ManagerLoansView>("/manager/loans/offer", { alumnus_id: alumnusId, club_id: clubId });
+  return data;
+}
+
+export async function answerManagerLoan(alumnusId: number, accept: boolean): Promise<ManagerLoansView> {
+  const { data } = await api.post<ManagerLoansView>("/manager/loans/answer", { alumnus_id: alumnusId, accept });
+  return data;
+}
+
+// --- «Еврокубок» ---------------------------------------------------------------------------------
+
+export interface ManagerEuroMatch {
+  a: string | null; b: string | null; hs: number | null; as: number | null; pens: number[] | null;
+  winner: string | null; mine: boolean; bye: boolean; group: number | null; ko: boolean;
+}
+
+export interface ManagerEuroRow { club_id: number; name: string | null; p: number; w: number; d: number; l: number; gf: number; ga: number; pts: number; mine: boolean }
+
+export interface ManagerEuroView {
+  enabled: boolean; clubs: number; titles: number;
+  prizes: { stage: string; amount: number }[];
+  history: { season_key: string; winner: string | null }[];
+  euro: null | {
+    season_key: string; status: "active" | "finished"; played: number; total: number; next_at: string | null;
+    groups: { name: string; table: ManagerEuroRow[] }[];
+    results: ManagerEuroMatch[][];
+    next: ManagerEuroMatch[];
+    in: boolean; winner: string | null;
+  };
+}
+
+export async function fetchManagerEuro(): Promise<ManagerEuroView> {
+  const { data } = await api.get<ManagerEuroView>("/manager/euro");
+  return data;
+}
+
+// --- «Стадион по секциям» ------------------------------------------------------------------------
+
+export type ManagerStadiumCode = "vip" | "fan" | "roof";
+
+export interface ManagerStadiumSection {
+  code: ManagerStadiumCode; emoji: string; name: string; about: string; built: boolean; cost: number; seasons: number;
+  ticket_pct: number; support_pct: number;
+}
+
+export interface ManagerStadiumView {
+  enabled: boolean; window_open: boolean; free_budget: number;
+  effects: { ticket_pct: number; support_pct: number };
+  build: null | { code: ManagerStadiumCode; ready: string; cost: number; emoji: string; name: string; seasons_left: number };
+  sections: ManagerStadiumSection[];
+}
+
+export async function fetchManagerStadium(): Promise<ManagerStadiumView> {
+  const { data } = await api.get<ManagerStadiumView>("/manager/stadium");
+  return data;
+}
+
+export async function buildManagerStadium(code: ManagerStadiumCode): Promise<ManagerStadiumView> {
+  const { data } = await api.post<ManagerStadiumView>("/manager/stadium/build", { code });
   return data;
 }

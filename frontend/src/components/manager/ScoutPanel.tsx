@@ -17,6 +17,7 @@ import {
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { ListSkeleton } from "@/components/common/Skeleton";
 import { AlumnusRow, WorldMap, type Ask } from "@/components/manager/FilialPanel";
+import ScoutNetwork from "@/components/manager/ScoutNetwork";
 import { staticUrl } from "@/lib/api";
 import { MIcon } from "@/lib/managerIcons";
 import { eur } from "@/lib/managerMoney";
@@ -79,6 +80,7 @@ export default function ScoutPanel({ onError, onTab = () => {} }: { onError: (e:
       {trip?.status === "report" && (
         <Report trip={trip} view={data} busy={busy} confirm={setAsk} onError={onError} run={(f) => act.mutate(f)} />
       )}
+      <ScoutNetwork view={data} busy={busy} run={(f) => act.mutate(f)} />
       {data.alumni.length > 0 && (
         <div className="flex flex-col gap-2" data-testid="scout-alumni">
           <p className="px-1 text-micro font-bold uppercase tracking-wide text-ink-mist">🔭 Мои находки · места {data.slots_used}/{data.slots}</p>

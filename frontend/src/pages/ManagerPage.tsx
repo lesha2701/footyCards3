@@ -40,6 +40,11 @@ import ShareButton from "@/components/common/ShareButton";
 import { CupPanel, NewsPanel } from "@/components/manager/CupNewsPanel";
 import { ListSkeleton } from "@/components/common/Skeleton";
 import { IconCoin, IconProfile, IconSearch, IconTrophy } from "@/components/icons";
+import DressingRoom from "@/components/manager/DressingRoom";
+import EuroPanel from "@/components/manager/EuroPanel";
+import LoansPanel from "@/components/manager/LoansPanel";
+import MuseumPanel from "@/components/manager/MuseumPanel";
+import RivalsPanel from "@/components/manager/RivalsPanel";
 import ClubCardSheet from "@/components/manager/ClubCardSheet";
 import { ExtendNpcForm, RenewContractForm } from "@/components/manager/RenewForms";
 import AcademyPicker from "@/components/manager/AcademyPicker";
@@ -435,6 +440,7 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
           <Stat label="стоимость состава" value={eur(club.squad_value)} />
         </div>
       </section>
+      <MuseumPanel />
       <StyleTab view={view} onView={onView} onError={onError} club={club} />
       <StaffGarage onError={onError} />
       </>}
@@ -462,6 +468,7 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
         </section>
       )}
       <Bench squad={club.squad} />
+      <DressingRoom onError={onError} />
 
       {club.incoming.length > 0 && (
         <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4 ring-1 ring-accent-lime/50" data-focus="incoming">
@@ -731,7 +738,7 @@ function TransfersTab({ view, club, onView, onError }: TabProps & { club: Manage
       {section === "users" && <UsersMarket view={view} club={club} onView={onView} onError={onError} />}
       {section === "catalog" && <Catalog club={club} analyst={!!view.shop.passes?.find((x) => x.code === "analytics")?.active} onView={onView} onError={onError} />}
       {section === "scout" && <Scout club={club} />}
-      {section === "moves" && <Moves />}
+      {section === "moves" && <><LoansPanel onError={onError} /><Moves /></>}
       {section === "me" && <MeTab view={view} onView={onView} onError={onError} />}
     </div>
   );
@@ -1084,6 +1091,8 @@ function LeagueTab({ view, onError }: { view: ManagerView; onError: (e: unknown)
     <div className="flex flex-col gap-3">
       <NewsPanel />
       <CupPanel />
+      <EuroPanel />
+      <RivalsPanel />
       {league ? <div data-focus="table" className="rounded-2xl"><LeagueTable league={league} onClub={setClubId} /></div> : (
         <EmptyState icon={IconTrophy} title="Лиги пока нет" description="Лиги собираются, когда закрывается трансферное окно." />
       )}

@@ -83,6 +83,12 @@ from app.services import manager_staff as staff
 from app.services import manager_assistant as assistant, manager_conflicts as conflicts, manager_press as press
 from app.services import manager_budget
 from app.services import manager_coach as coach
+from app.services import manager_dressing as dressing
+from app.services import manager_scout_net as scout_net
+from app.services import manager_loans as loans
+from app.services import manager_euro as euro
+from app.services import manager_stadium as stadium
+from app.services import manager_rivals as rivals
 from app.services import manager_filial as filial
 from app.services import manager_cup as cup, manager_events as events, manager_perks as perks, manager_exchange as exchange, manager_finance as finance, manager_tactics as tactics, trade_guard_service, wallet_service
 from app.services.manager_tactics import DEFAULT_FORMATION
@@ -1835,8 +1841,11 @@ async def _prepare_club(db: AsyncSession, club: ManagerClub, key: str, now: date
     # The season roster is frozen (no trading during a season); the XI is
     # picked from it every round with the club's formation of that moment.
     roster = [{k: e[k] for k in ROSTER_KEYS if k in e} for e in entries]
+    dress = await dressing.season_start(db, club, entries, key, config)  # «Раздевалка»: the favourite, a boycott
+    await scout_net.season_start(db, club, key, config)  # «Сеть скаутов»: the retainers, a dossier from each
+    arena = await stadium.season_start(db, club, key, config)  # «Стадион по секциям»: the built sections' effects
     return {"club": club, "xi": [{k: p[k] for k in (*ROSTER_KEYS, "slot") if k in p} for p in xi], "roster": roster,
-            "filler": filler, "rating": _avg(xi), "notes": notes, "base": snap, "finance": money_state}
+            "filler": filler, "rating": _avg(xi), "notes": notes, "base": snap, "finance": money_state, "dressing": dress, "stadium": arena}
 
 
 def _bot_team(index: int, club: dict) -> dict:
@@ -1918,6 +1927,7 @@ async def ensure_season(db: AsyncSession, now: Optional[datetime] = None) -> boo
         select(Player).where(Player.is_active.is_(True), Player.path_talent_code.is_(None)).order_by(Player.rating.desc(), Player.id)
     )).scalars().all():
         pool_by_line.setdefault(_category(p.position), []).append(p)
+    await loans.return_due(db, clubs, key, config)  # «Аренда молодых»: last season's loans come home first
     prepared = [await _prepare_club(db, club, key, now, taken, pool_by_line, config) for club in clubs.values()]
     catalog = await pcc.club_catalog(db, config)
     owners = await _users(db, [p["club"].owner_id for p in prepared])
@@ -1932,7 +1942,7 @@ async def ensure_season(db: AsyncSession, now: Optional[datetime] = None) -> boo
                     "index": len(teams), "club_id": club.id, "owner_id": club.owner_id,
                     "owner_name": _name(owners.get(club.owner_id)), "key": f"mc:{club.id}", "name": club.name,
                     "rating": p["rating"], "players": None, "xi": p["xi"], "roster": p["roster"], "filler": p["filler"],
-                    "base": p["base"], "finance": p["finance"],
+                    "base": p["base"], "finance": p["finance"], "dressing": p.get("dressing") or {}, "stadium": p.get("stadium") or {},
                 })
             names = {t["name"] for t in teams}
             # Bots as strong as the league's own clubs — not the division's «ideal».
@@ -1962,6 +1972,7 @@ async def ensure_season(db: AsyncSession, now: Optional[datetime] = None) -> boo
                     related_object_type=RELATED, related_object_id=club.id,
                 )
     await cup.create(db, key, starts, [p["club"] for p in prepared], config)  # «Кубок менеджеров» of the season
+    await euro.create(db, key, starts, prepared, config)  # «Еврокубок»: the strongest clubs across the divisions
     await _record_values(db, key, config)
     await db.commit()
     return True
@@ -2037,7 +2048,10 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
             t["xi"] = xi
             fc = finance.cfg(config)
             minutes, subs_max = coach.sub_rules(trait, [int(m) for m in fc["sub_minutes"]], int(fc["subs_max"]))
-            plan[t["index"]] = {"xi": xi, "bench": matchday_bench(bench, int(fc["bench_size"])), "cards": live,
+            subs_bench = matchday_bench(bench, int(fc["bench_size"]))
+            # «Раздевалка»: the captain on the pitch, the unrest of the ones left out.
+            dress_pct = await dressing.before_round(db, club, state, roster, xi, subs_bench, config)
+            plan[t["index"]] = {"xi": xi, "bench": subs_bench, "cards": live, "dress_pct": dress_pct,
                                 "formation": formation, "style": tactics.clean_style(club.style), "name": club.name,
                                 "trait": trait if boss and boss["auto"] else None, "minutes": minutes, "subs_max": subs_max}
         else:
@@ -2047,6 +2061,8 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
     rng = random.Random(league.id * 7919 + round_index)
     results = []
     for home, away in state["fixtures"][round_index]:
+        hc, ac = teams[home]["club_id"], teams[away]["club_id"]
+        derby = bool(hc and ac) and rivals.is_derby(clubs[hc], clubs[ac], config)  # «Дерби»: the club's sworn rival
         specs = {}
         for idx, opp in ((home, away), (away, home)):
             p = dict(plan[idx])
@@ -2057,8 +2073,10 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
             if teams[idx]["club_id"]:  # «Установка на матч» and the events' form
                 mods = events.match_mods(mods, clubs[teams[idx]["club_id"]], league.id, round_index, config)
                 mods = staff.coach_mods(mods, teams[idx].get("base") or {}, idx == home)  # head coach, stadium / transport
+                mods = dressing.match_mods(mods, p)  # «Раздевалка»: the captain, the unrest
             if idx == home and teams[idx]["club_id"]:
                 mods = finance.support_mods(mods, teams[idx].get("finance") or {}, config)  # the home crowd (ticket price)
+                mods = stadium.support_mods(mods, teams[idx])  # the fan sector / the roof
             specs["a" if idx == home else "b"] = {**p, "index": idx, "mods": mods}
         subs = _Subs(specs, config)
         match = tournament_match_engine.simulate_match_controlled(subs, config, teams[home]["name"], teams[away]["name"])
@@ -2070,15 +2088,19 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
                      for x in subs.subs],
             "styles": [specs["a"]["style"], specs["b"]["style"]],
             "formations": [specs["a"]["formation"], specs["b"]["formation"]],
+            **({"derby": True} if derby else {}),
         })
         for idx, side in ((home, "a"), (away, "b")):
             t = teams[idx]
             if not t["club_id"]:
                 continue
             await _settle_match(db, clubs[t["club_id"]], t, played[side], match, side, idx == home, league.division,
-                                at, rng, config, state, _match_rating, cups, league.season_key)
+                                at, rng, config, state, _match_rating, cups, league.season_key,
+                                derby_pct=rivals.ticket_pct(derby, config))
             await _injury(db, clubs[t["club_id"]], t, plan[idx]["xi"], league, round_index, state, config,
                           events.injury_factor(clubs[t["club_id"]], league.id, round_index, config))
+        if hc and ac:  # the two presidents' head-to-head
+            await rivals.after_match(db, clubs[hc], clubs[ac], match.score_a, match.score_b, league.season_key, derby, config)
     state["results"].append(results)
     league.state = state
     flag_modified(league, "state")
@@ -2151,13 +2173,15 @@ async def injuries_of(db: AsyncSession, club: ManagerClub) -> list[dict]:
 
 
 async def _settle_match(db, club, team, lineup, match, side, home, division, at, rng, config, state, match_rating, cups,
-                        key: str) -> None:
+                        key: str, derby_pct: int = 100) -> None:
     own, opp = (match.score_a, match.score_b) if side == "a" else (match.score_b, match.score_a)
     income = config.manager_income_win if own > opp else config.manager_income_draw if own == opp else config.manager_income_loss
     if home:
         ticket_pct = int((team.get("finance") or {}).get("ticket_pct", 100))
+        boycott = dressing.ticket_pct(team, config)  # «Раздевалка»: the fans boycott after their favourite was sold
         await finance.book(db, club, "tickets",
-                           ticket_income(division, team.get("base") or {}, config) * finance.ticket_factor(ticket_pct, config) // 100, key)
+                           ticket_income(division, team.get("base") or {}, config) * finance.ticket_factor(ticket_pct, config) // 100
+                           * boycott // 100 * derby_pct // 100 * stadium.ticket_pct(team) // 100, key)
     # The match income (unless the TV rights were sold), tour fans' tickets, the sponsor's win bonus.
     await finance.match_money(db, club, team.get("finance") or {}, key, own > opp, home, division,
                               income * _pct(config.manager_division_income_pct, division) // 100, config)
@@ -2184,6 +2208,7 @@ async def _settle_match(db, club, team, lineup, match, side, home, division, at,
         totals = state["players"].setdefault(str(uid) if subject == PLAYER else f"{subject}:{uid}", {
             "name": p["name"], "team_index": team["index"], "matches": 0, "goals": 0, "assists": 0, "rating_sum": 0.0,
         })
+        totals.setdefault("line", line)  # «Сборная недели» picks by line
         totals["matches"] += 1
         totals["goals"] += goals
         totals["assists"] += assists
@@ -2361,6 +2386,7 @@ async def _settle(db: AsyncSession, key: str, config) -> None:
         # Sponsors' season results, deposits, the venture fund («Кабинет президента»).
         await finance.season_end(db, club, key, rank[club.id][0] if club.id in rank else None, club.id in relegated, config)
         await manager_budget.season_end(db, club, key, config)  # the budget plan and the hands-on bonus
+    await rivals.season_end(db, key, config)  # «Сборная недели»
     season.depth = depth
     season.settled_at = now
 
@@ -2388,7 +2414,7 @@ async def resolve_all_due(db: AsyncSession, now: Optional[datetime] = None) -> i
     played = sum([await resolve_league(db, league_id, now) for league_id in ids])
     await perks.remind(db, now)
     await assistant.window_sweep(db, now)  # «Помощник»: the window's chores before it closes
-    return played + await cup.resolve(db, now)
+    return played + await cup.resolve(db, now) + await euro.resolve(db, now)
 
 
 # --- view -----------------------------------------------------------------------------------
@@ -2448,6 +2474,7 @@ async def next_match(db: AsyncSession, league: ManagerLeague, club: ManagerClub,
         "style": style, "formation": formation, "edge": tactics.edge(my_style, style),
         "mods": tactics.modifiers(my_style, club.formation, style, config),
         "my_style": my_style, "by_coach": bool(boss and boss["auto"]),
+        "derby": bool(other["club_id"]) and rivals.is_derby(club, rival, config),
     }
 
 

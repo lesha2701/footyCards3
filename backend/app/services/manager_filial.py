@@ -290,7 +290,10 @@ async def on_promotion(db: AsyncSession, club, key: str, config) -> list[tuple[s
 
 
 async def used_contracts(db: AsyncSession, f: ManagerFilial, key: str) -> int:
-    return sum(1 for al in await club_alumni(db, f.club_id, key) if al.filial_id == f.id)
+    from app.services import manager_loans as loans
+
+    away = loans.out_count(await db.get(ManagerClub, f.club_id), filial_id=f.id)  # on loan, still his contract
+    return away + sum(1 for al in await club_alumni(db, f.club_id, key) if al.filial_id == f.id)
 
 
 def wage_of(al: ManagerAlumnus, key: str, club: ManagerClub, snap: dict, config) -> int:
@@ -538,6 +541,10 @@ async def _mine(db: AsyncSession, club: ManagerClub, alumnus_id: int, key: str) 
     al = await db.get(ManagerAlumnus, alumnus_id, with_for_update=True)
     if al is None or al.club_id != club.id or al.status != "club" or age_at(al, key) > al.retire_age:
         raise NotFoundError("Такого выпускника в клубе нет")
+    from app.services import manager_loans as loans
+
+    if loans.is_loaned(club, al.id):
+        raise ConflictError("Он у тебя в аренде — вернётся в свой клуб к следующему сезону")
     return al
 
 

@@ -35,6 +35,8 @@ from app.services.notification_service import notify
 
 RELATED = "manager_club"
 HISTORY = 5
+# «Еврокубок» (manager_euro) keeps its rows here keyed "E" + the season.
+NOT_EURO = ~ManagerCup.season_key.like("E%")
 
 
 def _f(config) -> dict:
@@ -170,7 +172,7 @@ async def resolve(db: AsyncSession, now: Optional[datetime] = None) -> int:
     """Every due round of the running cups (the bot's sweep, reads)."""
     now = now or datetime.now(timezone.utc)
     config = await get_config(db)
-    keys = (await db.execute(select(ManagerCup.season_key).where(ManagerCup.status == "active"))).scalars().all()
+    keys = (await db.execute(select(ManagerCup.season_key).where(ManagerCup.status == "active", NOT_EURO))).scalars().all()
     played = 0
     for key in keys:
         cup = (await db.execute(
@@ -200,9 +202,9 @@ async def view(db: AsyncSession, user: User, now: Optional[datetime] = None) -> 
     await resolve(db, now)
     config = await get_config(db)
     club = await ms._owned_club(db, user.id)
-    cup = (await db.execute(select(ManagerCup).order_by(ManagerCup.created_at.desc()).limit(1))).scalar_one_or_none()
+    cup = (await db.execute(select(ManagerCup).where(NOT_EURO).order_by(ManagerCup.created_at.desc()).limit(1))).scalar_one_or_none()
     history = (await db.execute(
-        select(ManagerCup).where(ManagerCup.status == "finished").order_by(ManagerCup.created_at.desc()).limit(HISTORY)
+        select(ManagerCup).where(ManagerCup.status == "finished", NOT_EURO).order_by(ManagerCup.created_at.desc()).limit(HISTORY)
     )).scalars().all()
     pcts = [finance._num(x) for x in _f(config)["cup_prizes_pct"]]
     grant = finance.grant_of(club.division, config) if club else 0

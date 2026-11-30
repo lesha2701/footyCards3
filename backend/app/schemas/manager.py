@@ -201,3 +201,38 @@ class ManagerScoutTripIn(BaseModel):
 
 class ManagerScoutRealIn(BaseModel):
     keep: bool
+
+
+class ManagerCaptainIn(BaseModel):
+    key: Optional[str] = Field(default=None, max_length=32)
+
+
+class ManagerScoutNetIn(BaseModel):
+    """«Сеть скаутов»: a regional scout's brief."""
+    region: str = Field(min_length=2, max_length=24)
+    country: str = Field(min_length=2, max_length=32)
+    line: Literal["GK", "DEF", "MID", "FWD", "any"] = "any"
+
+
+class ManagerScoutNetFireIn(BaseModel):
+    region: str = Field(min_length=2, max_length=24)
+
+
+class ManagerScoutNetSignIn(BaseModel):
+    index: int = Field(ge=0, le=20)
+
+
+class ManagerLoanOfferIn(BaseModel):
+    """«Аренда молодых»: the alumnus and the club he goes to."""
+    alumnus_id: int = Field(ge=1)
+    club_id: int = Field(ge=1)
+
+
+class ManagerLoanAnswerIn(BaseModel):
+    alumnus_id: int = Field(ge=1)
+    accept: bool
+
+
+class ManagerStadiumBuildIn(BaseModel):
+    """«Стадион по секциям»: the section to build."""
+    code: Literal["vip", "fan", "roof"]

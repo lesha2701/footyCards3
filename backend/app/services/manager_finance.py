@@ -94,6 +94,26 @@ DEFAULTS: dict = {
     # scout_real_coins coins, declined — gone. Stars (convenience only):
     # scout_rush_stars brings him back now, scout_check_stars shows the exact
     # ratings.
+    "legend_seasons": 5, "legend_ticket_pct": 3, "legend_max_pct": 15,
+    "derby_enabled": True, "derby_min_meetings": 2, "derby_ticket_pct": 200, "derby_streak": 3,
+    "totw_min_matches": 3, "totw_xp": 50,
+    "dress_enabled": True, "dress_captain_pct": 2, "dress_captain_calm_pct": 50, "dress_bench_rounds": 3,
+    "dress_unrest_pct": 1, "dress_unrest_max_pct": 4, "dress_fav_goals": 3, "dress_boycott_rounds": 3, "dress_boycott_pct": 50,
+    # «Сеть скаутов» (manager_scout_net): up to scout_net_max regional scouts on
+    # a retainer of scout_net_pct % of the division's grant each, paid at the
+    # season start (not enough budget -> he leaves); each sends one dossier a season.
+    "scout_net_max": 3, "scout_net_pct": 2,
+    # «Аренда молодых» (manager_loans): an alumnus up to loan_max_age goes for a
+    # season to another president's club and comes back with +loan_peak_bonus peak.
+    "loan_enabled": True, "loan_max_age": 21, "loan_peak_bonus": 2,
+    # «Еврокубок» (manager_euro): the 8 strongest clubs of a season, two groups of
+    # four, semi-finals and the final at euro_round_hours after the preseason end;
+    # prizes % of the division grant: winner, finalist, semi-finalist, group stage.
+    # «Стадион по секциям» (manager_stadium): lists in the order vip / fan / roof —
+    # the cost (% of the division grant), the build in seasons, the effects.
+    "stadium_enabled": True, "stadium_cost_pct": [15, 10, 25], "stadium_build_seasons": [2, 1, 3],
+    "stadium_ticket_pct": [12, 0, 8], "stadium_support_pct": [0, 2, 1],
+    "euro_enabled": True, "euro_round_hours": [44, 68, 92, 104, 116], "euro_prizes_pct": [50, 25, 12, 5],
     "scout_enabled": True, "scout_trip_pct": [3, 8], "scout_trip_hours": [24, 72], "scout_dossiers": [2, 3],
     "scout_slots": 2, "scout_potential_max": 8, "scout_grow_gap": 14, "scout_ready_gap": 3,
     "scout_real_pct": [15, 40], "scout_real_coins": 3000, "scout_rush_stars": 49, "scout_check_stars": 39,
@@ -153,9 +173,11 @@ DEFAULTS: dict = {
     "farm_fee_pct": 6, "farm_loan_cut_pct": 30, "farm_kid_rating": 3, "farm_kid_per_training_level": 0.2,
     # Exchange (manager_exchange): shares per club, IPO up to ipo_max_pct, one
     # holder up to holder_max_pct of a club, fee burnt on every trade, IPO
-    # money per season up to ipo_season_cap_pct of G.
+    # money per season up to ipo_season_value_pct % of the club's capitalisation
+    # (price × shares_total). ipo_season_cap_pct (% of G) is the old cap, no longer
+    # played: G is far below a club's value, so most IPO shares could never sell.
     "exchange_enabled": True, "shares_total": 1000, "ipo_max_pct": 49, "holder_max_pct": 25, "exchange_fee_pct": 2,
-    "buyback_premium_pct": 10, "ipo_season_cap_pct": 50, "exchange_spread_pct": 5, "ask_band_pct": 15,
+    "buyback_premium_pct": 10, "ipo_season_cap_pct": 50, "ipo_season_value_pct": 25, "exchange_spread_pct": 5, "ask_band_pct": 15,
     # Price = the club value without its budget / shares × the form: +price_ppg_pct
     # per point a game above 1.4 (the season), +price_form_pct per point above
     # 1.4 (the last 5 games), within price_min_pct..price_max_pct.
@@ -467,6 +489,9 @@ KINDS: dict[str, tuple[str, str]] = {
     "fleet_upkeep": ("expense", "Содержание транспорта"),
     "staff_order": ("expense", "Поручения штаба"),
     "scout_trip": ("expense", "Скаутские поездки"),
+    "scout_net": ("expense", "Сеть скаутов"),
+    "euro": ("income", "Еврокубок"),
+    "stadium_build": ("expense", "Стройка стадиона"),
     "budget_bonus": ("income", "Бонус за бюджет сезона"),
     "hands_on": ("income", "Бонус ручного управления"),
     "achievement": ("income", "Достижения президента"),
@@ -509,7 +534,8 @@ def validate(raw: dict) -> dict:
             if not isinstance(value, list) or not value or not all(isinstance(x, dict) and x.get("code") for x in value):
                 raise ValueError(f"{key}: нужен список объектов с code")
             out[key] = value
-        elif key in ("cup_round_hours", "cup_prizes_pct", "sub_minutes", "tired_pct", "filial_fields_coins",
+        elif key in ("cup_round_hours", "cup_prizes_pct", "euro_round_hours", "euro_prizes_pct", "stadium_cost_pct",
+                     "stadium_build_seasons", "stadium_ticket_pct", "stadium_support_pct", "sub_minutes", "tired_pct", "filial_fields_coins",
                      "filial_internat_coins", "filial_scout_coins", "filial_gym_coins", "filial_peak_age", "filial_retire_age",
                      "scout_trip_pct", "scout_trip_hours", "scout_dossiers", "scout_real_pct"):
             if not isinstance(value, list) or not value or not all(isinstance(x, (int, float)) and x >= 0 for x in value):
