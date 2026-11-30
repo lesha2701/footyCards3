@@ -30,7 +30,7 @@ import copy
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Optional
 
-from sqlalchemy import func, inspect, select
+from sqlalchemy import func, inspect, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -319,6 +319,31 @@ async def grant_boss_bonus(db: AsyncSession, user: User, battle_id: int, state: 
     return await add_flakes(db, user, extra, "boss", ref_key=f"kontra-boss:{battle_id}", config=config)
 
 
+async def sync_collection(db: AsyncSession) -> Optional[tuple[int, datetime]]:
+    """The event's collection (settings.collection_id) is in the album from the
+    moment the event is set up until it ends — before the start as a teaser
+    «Доступна с …» (its cards drop only from the event packs, closed until
+    then) — and off after the end, like «Нам 100 дней». Lazily on the album /
+    event reads; an admin toggle of it is overridden while the event is set
+    up. Returns (collection_id, start) while the start is still ahead."""
+    from app.services.game_config_service import get_config
+
+    config = await get_config(db)
+    collection_id = settings_of(config).get("collection_id") if config is not None else None
+    if not collection_id:
+        return None
+    start, end = window(config)
+    now = _now()
+    want = bool(config.winter_enabled) and now < end
+    changed = await db.execute(
+        update(CardCollection).where(CardCollection.id == collection_id, CardCollection.is_active.is_not(want))
+        .values(is_active=want)
+    )
+    if changed.rowcount:
+        await db.commit()
+    return (int(collection_id), start) if want and now < start else None
+
+
 # --- «Новогодний календарь» -----------------------------------------------------
 
 async def _pack_on(db: AsyncSession, pack_id: Optional[int]) -> bool:
@@ -455,7 +480,7 @@ async def _bought_counts(db: AsyncSession, user_id: int, key: str, today: bool =
 
 async def _shop_out(db: AsyncSession, user: User, s: dict, key: str, active: bool) -> list[WinterShopItemOut]:
     from app.services.cosmetic_service import owned_ids
-    from app.services.pack_service import today_count
+    from app.services.pack_service import is_on_sale, today_count
 
     bought = await _bought_counts(db, user.id, key)
     bought_today = await _bought_counts(db, user.id, key, today=True)
@@ -474,7 +499,7 @@ async def _shop_out(db: AsyncSession, user: User, s: dict, key: str, active: boo
         if kind == "pack":
             configured = await _pack_on(db, item.get("pack_id"))
         elif kind in ("scout", "stars_pack"):
-            configured = pack is not None and pack.is_active
+            configured = pack is not None and pack.is_active and is_on_sale(pack)
         else:
             configured = (kind != "badge" or badge is not None) and (kind != "cosmetic" or cosmetic is not None)
         stars_price = None

@@ -13,6 +13,7 @@ router = APIRouter(prefix="/winter", tags=["winter"])
 
 @router.get("", response_model=WinterStateOut)
 async def get_state(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await winter_service.sync_collection(db)
     return await winter_service.get_state(db, user)
 
 

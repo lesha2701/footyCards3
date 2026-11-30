@@ -242,3 +242,26 @@ async def test_cosmetic_once_and_stars_pack_is_not_for_snowflakes(client, db_ses
     assert (await client.post(f"{API}/shop/winter_pack_stars", headers=headers,
                               json={"idempotency_key": "winter-st-0001"})).status_code == 409
     assert await _flakes(db_session, user.id) == 180
+
+
+async def test_collection_shows_from_setup_and_hides_after_the_end(db_session):
+    from app.models.card_collection import CardCollection
+
+    collection = CardCollection(name="Зимняя тест", is_active=False)
+    db_session.add(collection)
+    await db_session.commit()
+    config = await db_session.get(GameConfig, 1)
+    now = datetime.now(timezone.utc)
+    config.winter_starts_at = now + timedelta(days=1)
+    config.winter_settings = {"collection_id": collection.id}
+    await db_session.commit()
+    upcoming = await winter_service.sync_collection(db_session)
+    await db_session.refresh(collection)
+    assert collection.is_active is True and upcoming[0] == collection.id  # teaser before the start
+
+    config.winter_starts_at = now - timedelta(days=40)
+    config.winter_ends_at = now - timedelta(days=1)
+    await db_session.commit()
+    assert await winter_service.sync_collection(db_session) is None
+    await db_session.refresh(collection)
+    assert collection.is_active is False

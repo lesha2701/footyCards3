@@ -1,15 +1,18 @@
 """«❄️ Зимняя сказка»: snowflakes (winter_wallets / winter_ledger), the event
 switch, dates and numbers on game_config, the badge «Снеговик 2026», the
-collection «Легенды в свитерах» (card frame "frost", a placeholder name — the
-owner's own collection replaces it), its one-card «Новогодний пак» (snowflakes
-and calendar only, never for coins) with a Stars twin (35 ⭐, 10 a day), and
-three cosmetics sold only in «Лавка Деда Мороза».
+collection «Зимняя сказка» — 26 footballers (cover
+static/card_collections/zimnyaya-skazka.webp, art in
+static/players/<rarity>/ws_*.webp, card frame "frost") — its one-card
+«Новогодний пак» (snowflakes and calendar only, never for coins) with a Stars
+twin (35 ⭐, 10 a day), and three cosmetics sold only in «Лавка Деда Мороза».
 
 The event is switched on here and runs 01.12.2026 – 31.12.2026 (Moscow), so it
-starts by itself. The collection and both packs start switched off and empty —
-the footballers come with their art in a later migration that turns the
-collection and the Stars pack on; until then the calendar gives coins instead
-of the pack and the shop shows the pack as «Скоро».
+starts by itself. The collection is created switched off: winter_service.
+sync_collection shows it in the album while the event is set up (a teaser
+«Доступна с …» before the start) and hides it after the end. Its cards are not
+pack-droppable — they come only from the event packs. Ratings: the main stat
+(attack or defence) at most 2 above the overall, nothing above 95; rarity by
+rating: 90+ legendary, 85–89 epic, 80–84 rare.
 
 Revision ID: 0350
 Revises: 0349
@@ -31,7 +34,49 @@ _MSK = timezone(timedelta(hours=3))
 STARTS_AT = datetime(2026, 12, 1, tzinfo=_MSK)
 ENDS_AT = datetime(2027, 1, 1, tzinfo=_MSK)  # through 31.12 inclusive
 PACK_SLUG = "winter-sweaters-2026"
-COLLECTION = "Легенды в свитерах"
+COLLECTION = "Зимняя сказка"
+COLLECTION_DESCR = "Звёзды в новогодней сказке. Собери всех — получи награду."
+COVER = "card_collections/zimnyaya-skazka.webp"
+SELL_PRICE = {"common": 10, "rare": 35, "epic": 120, "legendary": 400}
+
+# name, art slug, position, country, club, rating, attack, defence
+PLAYERS = (
+    ("Криштиану Роналду", "ronaldo", "ST", "Португалия", "Реал Мадрид", 94, 95, 42),
+    ("Тьерри Анри", "henry", "ST", "Франция", "Арсенал", 93, 95, 45),
+    ("Роберто Карлос", "roberto_carlos", "LB", "Бразилия", "Реал Мадрид", 91, 88, 93),
+    ("Андрей Шевченко", "shevchenko", "ST", "Украина", "Милан", 91, 93, 42),
+    ("Эрлинг Холанд", "haaland", "ST", "Норвегия", "Манчестер Сити", 91, 93, 45),
+    ("Филипп Лам", "lahm", "RB", "Германия", "Бавария", 90, 82, 92),
+    ("Лусиу", "lucio", "CB", "Бразилия", "Интер", 89, 65, 91),
+    ("Педри", "pedri", "CM", "Испания", "Барселона", 89, 90, 74),
+    ("Лоран Блан", "blanc", "CB", "Франция", "Монпелье", 88, 62, 90),
+    ("Флориан Вирц", "wirtz", "CAM", "Германия", "Ливерпуль", 88, 90, 52),
+    ("Джамал Мусиала", "musiala", "CAM", "Германия", "Бавария", 88, 90, 50),
+    ("Хвича Кварацхелия", "kvaratskhelia", "LW", "Грузия", "ПСЖ", 88, 90, 42),
+    ("Витинья", "vitinha", "CM", "Португалия", "ПСЖ", 88, 88, 76),
+    ("Вильям Салиба", "saliba", "CB", "Франция", "Арсенал", 88, 60, 90),
+    ("Андрей Аршавин", "arshavin", "LW", "Россия", "Зенит", 87, 89, 45),
+    ("Жоау Невеш", "neves", "CM", "Португалия", "ПСЖ", 86, 86, 80),
+    ("Пау Кубарси", "cubarsi", "CB", "Испания", "Барселона", 85, 58, 87),
+    ("Кенан Йылдыз", "yildiz", "LW", "Турция", "Ювентус", 85, 87, 40),
+    ("Арда Гюлер", "guler", "CAM", "Турция", "Реал Мадрид", 84, 86, 48),
+    ("Жереми Доку", "doku", "RW", "Бельгия", "Манчестер Сити", 84, 86, 38),
+    ("Люка Шевалье", "chevalier", "GK", "Франция", "ПСЖ", 84, 40, 86),
+    ("Беньямин Шешко", "sesko", "ST", "Словения", "Манчестер Юнайтед", 83, 85, 40),
+    ("Уоррен Заир-Эмери", "zaire_emery", "CM", "Франция", "ПСЖ", 83, 83, 78),
+    ("Эстевао", "estevao", "RW", "Бразилия", "Челси", 83, 85, 38),
+    ("Леннарт Карл", "karl", "RW", "Германия", "Бавария", 80, 82, 40),
+    ("Жеовани Кенда", "quenda", "LW", "Португалия", "Спортинг", 80, 82, 40),
+)
+
+
+def _rarity(rating: int) -> str:
+    return "legendary" if rating >= 90 else "epic" if rating >= 85 else "rare" if rating >= 80 else "common"
+
+
+def _split(display_name: str) -> tuple[str, str]:
+    parts = display_name.split(maxsplit=1)
+    return parts[0], parts[1] if len(parts) > 1 else parts[0]
 BADGE = "Снеговик 2026"
 BADGE_IMAGE = "badges/winter_snowman_2026.webp"
 PACK_IMAGE = "packs/winter-sweaters-2026.webp"
@@ -51,16 +96,17 @@ COSMETICS = (
 def _pack(conn, slug: str, name: str, stars: Optional[int], pool: str) -> int:
     """One card of the collection. The snowflake pack stays switched off for
     good (never in the coins shop; the event opens it while its collection is
-    on); the Stars twin is switched on together with the collection, 10 a day."""
+    on); the Stars twin is on, sold only inside the event dates, 10 a day."""
     pack_id = conn.execute(sa.text(
         "INSERT INTO packs (slug, name, description, price, stars_price, daily_limit_per_user, card_count, "
         "guaranteed_min_rarity, is_active, sort_order, available_from, available_until, pity_enabled, "
         "coach_drop_chance, stadium_drop_chance, skill_token_drop_chance, player_pool, muse_drop_chance, image_path, "
         "created_at, updated_at) "
-        "VALUES (:slug, :name, :descr, 0, :stars, :daily, 1, 'rare', false, -10, :start, :end, :pity, 0, 0, 0, :pool, "
+        "VALUES (:slug, :name, :descr, 0, :stars, :daily, 1, 'rare', :active, -10, :start, :end, :pity, 0, 0, 0, :pool, "
         "0, :img, now(), now()) ON CONFLICT (slug) DO NOTHING RETURNING id"
     ), {
         "slug": slug, "name": name, "descr": PACK_DESCR, "stars": stars, "daily": 10 if stars else None,
+        "active": stars is not None,
         "start": STARTS_AT, "end": ENDS_AT, "pity": stars is not None, "pool": pool, "img": PACK_IMAGE,
     }).scalar()
     if pack_id is None:
@@ -120,10 +166,30 @@ def upgrade() -> None:
     collection_id = conn.execute(sa.text("SELECT id FROM card_collections WHERE name = :n"), {"n": COLLECTION}).scalar()
     if collection_id is None:
         collection_id = conn.execute(sa.text(
-            "INSERT INTO card_collections (name, description, is_active, sort_order, reward_coins, card_skin, "
-            "created_at, updated_at) VALUES (:name, :descr, false, 905, 5000, 'frost', now(), now()) RETURNING id"
-        ), {"name": COLLECTION, "descr": "Звёзды надели новогодние свитера. Собери всех — получи награду."}
-        ).scalar_one()
+            "INSERT INTO card_collections (name, description, image_path, is_active, sort_order, reward_coins, "
+            "card_skin, created_at, updated_at) VALUES (:name, :descr, :img, false, 905, 5000, 'frost', now(), now()) "
+            "RETURNING id"
+        ), {"name": COLLECTION, "descr": COLLECTION_DESCR, "img": COVER}).scalar_one()
+
+    for name, slug, position, country, club, rating, attack, defence in PLAYERS:
+        assert max(rating, attack, defence) <= 95 and max(attack, defence) <= rating + 2, slug
+        if conn.execute(sa.text(
+            "SELECT 1 FROM players WHERE display_name = :n AND collection_id = :c"
+        ), {"n": name, "c": collection_id}).first():
+            continue
+        rarity = _rarity(rating)
+        first, last = _split(name)
+        conn.execute(sa.text(
+            "INSERT INTO players (first_name, last_name, display_name, rating, attack_rating, defense_rating, rarity, "
+            "country, club, position, image_path, quick_sell_price, is_active, is_pack_droppable, collection_id, "
+            "next_serial_number, next_club_serial_number, created_at, updated_at) "
+            "VALUES (:first, :last, :name, :rating, :atk, :dfn, CAST(:rarity AS rarity_enum), :country, :club, "
+            "CAST(:position AS position_enum), :image, :sell, true, false, :collection, 1, 1, now(), now())"
+        ), {
+            "first": first, "last": last, "name": name, "rating": rating, "atk": attack, "dfn": defence,
+            "rarity": rarity, "country": country, "club": club, "position": position,
+            "image": f"players/{rarity}/ws_{slug}.webp", "sell": SELL_PRICE[rarity], "collection": collection_id,
+        })
 
     pool = f"collection:{collection_id}"
     pack_id = _pack(conn, PACK_SLUG, "Новогодний пак", None, pool)
