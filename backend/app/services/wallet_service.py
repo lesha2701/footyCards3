@@ -80,6 +80,10 @@ async def credit_coins(
     from app.services import anniversary_service
 
     await anniversary_service.count_game(db, user, tx_type, amount)
+    # «❄️ Зимняя сказка»: and snowflakes while it runs.
+    from app.services import winter_service
+
+    await winter_service.grant_game_flakes(db, user, tx_type, amount)
     return tx
 
 

@@ -30,7 +30,7 @@ PARTS = (
     "/academy", "/matches/stats", "/career", "/club-base", "/clubs/me", "/player-tournaments/current",
     "/town", "/artifacts", "/cosmetics", "/packs/daily-offer", "/packs",
     "/streak-rewards/unseen", "/loyalty/unseen", "/comeback-gifts/unseen", "/stars-patron/letters",
-    "/muses", "/halloween", "/fans", "/anniversary", "/loyalty/status", "/daily-rewards/calendar", "/tasks",
+    "/muses", "/halloween", "/fans", "/anniversary", "/winter", "/loyalty/status", "/daily-rewards/calendar", "/tasks",
     "/free-pack/status", "/manager/summary", "/prospect", "/profile/me/attention", "/weekly-top/awards",
 )
 _routes: dict[str, APIRoute] = {}

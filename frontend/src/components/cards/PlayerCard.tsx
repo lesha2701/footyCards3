@@ -118,6 +118,8 @@ function PlayerCard({
   const fanSkin = !isPath && !hwSkin && player.collection_skin === "fans";
   // «Клуб Центурионов» of «💯 Нам 100 дней!»: the gold anniversary frame.
   const goldSkin = !isPath && !hwSkin && player.collection_skin === "gold100";
+  // «Легенды в свитерах» of «❄️ Зимняя сказка»: the ice frame.
+  const frostSkin = !isPath && !hwSkin && player.collection_skin === "frost";
   // «Редкий номер» (№1, last of an edition, famous shirt numbers) and a
   // starred-up copy both show on the card itself, not only in its sheet.
   const special = specialSerial(serial, player.edition_size);
@@ -130,7 +132,7 @@ function PlayerCard({
   const night = finish === "night" && !isPath;
   // Full-art: a legendary or diamond footballer's photo runs under the whole
   // card and the name lies on it, no separate strip (not over event frames).
-  const fullArt = (player.rarity === "legendary" || player.rarity === "diamond") && !isPath && !hwSkin && !fanSkin;
+  const fullArt = (player.rarity === "legendary" || player.rarity === "diamond") && !isPath && !hwSkin && !fanSkin && !frostSkin;
   const imageUrl = staticUrl(player.image_path ?? undefined) ?? staticUrl("players/placeholder/player_placeholder.webp");
 
   const photo = (
@@ -168,7 +170,7 @@ function PlayerCard({
         gold ? "shadow-[0_0_14px_rgba(234,179,8,0.45)]" : night ? "bg-gradient-to-b from-indigo-300 via-violet-700 to-slate-950 shadow-[0_0_14px_rgba(129,140,248,0.45)]" : `bg-gradient-to-b ${frame}`
       } ${
         gold ? "" : isPath ? "p-[3px]" : "p-[2px]"
-      }${!selected ? starGlow : ""}${hwSkin ? ` hw-frame-${hwSkin}` : ""}${fanSkin ? " fans-frame" : ""}${goldSkin ? " gold100-frame" : ""} transition-transform active:scale-[0.97] ${
+      }${!selected ? starGlow : ""}${hwSkin ? ` hw-frame-${hwSkin}` : ""}${fanSkin ? " fans-frame" : ""}${goldSkin ? " gold100-frame" : ""}${frostSkin ? " frost-frame" : ""} transition-transform active:scale-[0.97] ${
         selected ? (player.rarity === "diamond" ? "ring-4 ring-rarity-diamond" : "ring-4 ring-accent-lime") : ""
       } ${dimmed ? "opacity-40 grayscale" : ""} ${onClick ? "cursor-pointer" : "cursor-default"}${
         skin && !selected ? ` ${skin}` : ""
@@ -239,6 +241,11 @@ function PlayerCard({
           {hwSkin && (
             <span className="absolute bottom-1 right-1 rounded-md bg-black/70 px-1 text-caption leading-tight" aria-label={hwSkin === "zombie" ? "Зомби-рамка" : "Вампир-рамка"}>
               {hwSkin === "zombie" ? "🧟" : "🧛"}
+            </span>
+          )}
+          {frostSkin && (
+            <span className="absolute bottom-1 right-1 rounded-md bg-black/60 px-1 text-caption leading-tight" aria-label="Ледяная рамка">
+              ❄️
             </span>
           )}
           {fanSkin && (

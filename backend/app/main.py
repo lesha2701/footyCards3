@@ -63,9 +63,11 @@ from app.routers import (
     admin_loyalty,
     admin_fan_battle,
     admin_halloween,
+    admin_winter,
     anniversary,
     fan_battle,
     halloween,
+    winter,
     announcement,
     auth,
     bingo,
@@ -285,6 +287,8 @@ app.include_router(admin_anniversary.router, prefix=API_PREFIX)
 app.include_router(admin_loyalty.router, prefix=API_PREFIX)
 app.include_router(anniversary.router, prefix=API_PREFIX)
 app.include_router(halloween.router, prefix=API_PREFIX)
+app.include_router(admin_winter.router, prefix=API_PREFIX)
+app.include_router(winter.router, prefix=API_PREFIX)
 app.include_router(admin_games.router, prefix=API_PREFIX)
 app.include_router(admin_career.router, prefix=API_PREFIX)
 app.include_router(admin_log.router, prefix=API_PREFIX)

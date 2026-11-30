@@ -1197,6 +1197,12 @@ class GameConfig(TimestampMixin, Base):
     anniversary_starts_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     anniversary_ends_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     anniversary_settings: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # «❄️ Зимняя сказка» (services/winter_service.py): the same shape —
+    # snowflake drops, the 31-door calendar, the shop, the boss, the ids.
+    winter_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    winter_starts_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    winter_ends_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    winter_settings: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     # Loyalty keepsakes (services/loyalty_service.py): «Старожил», «Основатель»,
     # the «Центурион» card and «Страховка серии» — over loyalty_service.DEFAULTS.
     loyalty_settings: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)

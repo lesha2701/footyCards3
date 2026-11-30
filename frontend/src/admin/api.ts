@@ -1792,3 +1792,21 @@ export async function fetchGiftTransferStats(days = 30): Promise<GiftTransferSta
   const { data } = await api.get<GiftTransferStats>("/admin/gifts/transfer-stats", { params: { days } });
   return data;
 }
+
+// «❄️ Зимняя сказка» (backend/app/routers/admin_winter.py)
+export type AdminWinter = AdminHalloween;
+
+export async function fetchAdminWinter(): Promise<AdminWinter> {
+  const { data } = await api.get<AdminWinter>("/admin/winter");
+  return data;
+}
+
+export async function updateAdminWinter(payload: {
+  enabled?: boolean;
+  starts_at?: string;
+  ends_at?: string;
+  settings?: Record<string, unknown>;
+}): Promise<AdminWinter> {
+  const { data } = await api.put<AdminWinter>("/admin/winter", payload);
+  return data;
+}

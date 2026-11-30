@@ -38,6 +38,7 @@ export const HOME_PARTS: Record<string, QueryKey> = {
   "/halloween": ["halloween"],
   "/fans": ["fan-battle"],
   "/anniversary": ["anniversary"],
+  "/winter": ["winter"],
   "/loyalty/status": ["loyalty-status"],
   "/daily-rewards/calendar": ["daily-reward-calendar"],
   "/tasks": ["tasks"],

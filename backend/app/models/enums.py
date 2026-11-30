@@ -202,6 +202,9 @@ class TransactionType(str, enum.Enum):
     # «💯 Нам 100 дней!» (services/anniversary_service.py): calendar gifts,
     # the community goal «Сотня» and the recap gift.
     anniversary_reward = "anniversary_reward"
+    # «❄️ Зимняя сказка» (services/winter_service.py): coins from the calendar
+    # doors and the «Лавка Деда Мороза».
+    winter_reward = "winter_reward"
 
 
 class GiftKind(str, enum.Enum):

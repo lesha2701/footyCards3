@@ -177,6 +177,8 @@ const AgentLicensePage = lazy(() => import("@/pages/AgentLicensePage"));
 const TasksPage = lazy(() => import("@/pages/TasksPage"));
 const HalloweenPage = lazy(() => import("@/pages/HalloweenPage"));
 const AdminHalloweenPage = lazy(() => import("@/admin/pages/AdminHalloweenPage"));
+const WinterPage = lazy(() => import("@/pages/WinterPage"));
+const AdminWinterPage = lazy(() => import("@/admin/pages/AdminWinterPage"));
 const FanBattlePage = lazy(() => import("@/pages/FanBattlePage"));
 const AdminFanBattlePage = lazy(() => import("@/admin/pages/AdminFanBattlePage"));
 const AnniversaryPage = lazy(() => import("@/pages/AnniversaryPage"));
@@ -329,6 +331,7 @@ export default function App() {
         <Route path="residents" element={<AdminResidentsPage />} />
         <Route path="wheel" element={<AdminWheelPage />} />
         <Route path="halloween" element={<AdminHalloweenPage />} />
+        <Route path="winter" element={<AdminWinterPage />} />
         <Route path="fan-battle" element={<AdminFanBattlePage />} />
         <Route path="anniversary" element={<AdminAnniversaryPage />} />
         <Route path="daily-rewards" element={<AdminDailyRewardsPage />} />
@@ -461,6 +464,7 @@ export default function App() {
         <Route path="/clubs/tournament/:id/matches/:matchId" element={<TournamentMatchPage />} />
         <Route path="/tasks" element={<TasksPage />} />
         <Route path="/halloween" element={<HalloweenPage />} />
+        <Route path="/winter" element={<WinterPage />} />
         <Route path="/fans" element={<FanBattlePage />} />
         <Route path="/anniversary" element={<AnniversaryPage />} />
         <Route path="/wheel" element={<WheelPage />} />

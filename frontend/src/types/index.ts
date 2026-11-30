@@ -4752,3 +4752,75 @@ export interface LoyaltyReward {
 }
 
 export * from "./magic";
+
+// «❄️ Зимняя сказка» (backend/app/schemas/winter.py)
+export interface WinterShopItem {
+  code: string;
+  kind: "pack" | "coins" | "skill_tokens" | "badge";
+  title: string;
+  price: number;
+  amount: number;
+  limit: number;
+  bought: number;
+  available: boolean;
+  pack_id: number | null;
+  pack_name: string | null;
+  badge: Badge | null;
+}
+
+export interface WinterDoor {
+  n: number;
+  date: string;
+  status: "opened" | "today" | "missed" | "locked";
+  reward: RewardBundle;
+  flakes: number;
+  big: boolean;
+}
+
+export interface WinterState {
+  enabled: boolean;
+  active: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  flakes: number;
+  earned_total: number;
+  flakes_per_game: number;
+  games_flakes_today: number;
+  games_daily_cap: number;
+  flakes_per_task: number;
+  flakes_per_daily_chest: number;
+  flakes_per_weekly_chest: number;
+  boss_multiplier: number;
+  boss_name: string | null;
+  calendar: WinterDoor[];
+  calendar_opened: number;
+  late_price: number;
+  door_ready: boolean;
+  day_resets_at: string | null;
+  shop: WinterShopItem[];
+  pack_id: number | null;
+  collection: HalloweenState["collection"];
+}
+
+export interface WinterDoorResult {
+  n: number;
+  late: boolean;
+  title: string;
+  rewards: GrantedRewards;
+  flakes: number;
+  flakes_spent: number;
+  balance_flakes: number;
+  new_balance: number;
+}
+
+export interface WinterBuyResult {
+  item_code: string;
+  flakes: number;
+  new_balance: number;
+  coins: number;
+  pack_name: string | null;
+  cards: UserCard[];
+  skill_code: string | null;
+  skill_tokens: number;
+  badge: Badge | null;
+}

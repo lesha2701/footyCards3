@@ -8,6 +8,7 @@ import { fetchWheelStatus } from "@/api/wheel";
 import AnniversaryBanner from "@/components/anniversary/AnniversaryBanner";
 import FanBattleBanner from "@/components/fans/FanBattleBanner";
 import HalloweenBanner from "@/components/halloween/HalloweenBanner";
+import WinterBanner from "@/components/winter/WinterBanner";
 import HomeHero from "@/components/home/HomeHero";
 import CenturionPath from "@/components/loyalty/CenturionPath";
 import ModesGrid from "@/components/home/ModesGrid";
@@ -28,6 +29,8 @@ export default function HomePage() {
   return (
     <div className="flex flex-col gap-5">
       <HomeHero profile={profile} league={leagueStatus} leaguesEnabled={flags?.leagues_enabled !== false} />
+
+      <WinterBanner />
 
       <HalloweenBanner />
 

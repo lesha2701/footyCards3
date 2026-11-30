@@ -100,6 +100,14 @@ FAN_BATTLE_BOSS = {
 }
 
 
+# «❄️ Зимняя сказка» (winter_service.kontra_boss): the same, while that event runs.
+WINTER_BOSS = {
+    "code": "yeti", "name": "Йети",
+    "tagline": "Закрывает ворота мохнатой спиной и замораживает атаки — выстой до свистка, снежинки ×2",
+    "atk": 240, "def": 330, "spd": 105, "abilities": ("boss_slam", "boss_chant"),
+}
+
+
 def boss_for(day: date) -> dict:
     week = day.isocalendar()
     code, name, tagline, atk, defense, spd, abilities = BOSSES[(week[0] * 53 + week[1]) % len(BOSSES)]

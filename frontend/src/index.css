@@ -438,6 +438,37 @@ body {
   .anni-glow { animation: none; }
 }
 
+/* «❄️ Зимняя сказка»: the winter night, falling snow and the ice frame. */
+.winter-sky {
+  background:
+    radial-gradient(110% 90% at 85% 0%, rgb(125 211 252 / 0.35) 0%, transparent 55%),
+    radial-gradient(100% 80% at 0% 100%, rgb(220 38 38 / 0.28) 0%, transparent 60%),
+    linear-gradient(160deg, #06142b 0%, #0b2447 55%, #10213a 100%);
+}
+@keyframes winterGlow {
+  0%, 100% { box-shadow: 0 0 0 1px rgb(186 230 253 / 0.45), 0 10px 30px -10px rgb(56 189 248 / 0.6); }
+  50% { box-shadow: 0 0 0 1px rgb(186 230 253 / 0.85), 0 10px 36px -8px rgb(250 204 21 / 0.45); }
+}
+.winter-glow { animation: winterGlow 3.2s ease-in-out infinite; }
+@keyframes winterFall {
+  0% { transform: translate3d(0, -12px, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: 1; }
+  100% { transform: translate3d(var(--drift, 10px), 150px, 0) rotate(180deg); opacity: 0; }
+}
+.winter-flake { animation: winterFall linear infinite; }
+@keyframes winterPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgb(250 204 21 / 0.9), 0 0 14px 2px rgb(250 204 21 / 0.55); }
+  50% { box-shadow: 0 0 0 2px rgb(250 204 21 / 0.5), 0 0 24px 6px rgb(250 204 21 / 0.35); }
+}
+.winter-today { animation: winterPulse 1.6s ease-in-out infinite; }
+.frost-frame {
+  background-image: linear-gradient(170deg, #f0f9ff 0%, #7dd3fc 28%, #1d4ed8 62%, #e0f2fe 100%) !important;
+  box-shadow: 0 0 14px rgb(125 211 252 / 0.6), 0 0 26px rgb(29 78 216 / 0.35);
+}
+@media (prefers-reduced-motion: reduce) {
+  .winter-glow, .winter-flake, .winter-today { animation: none; }
+}
+
 /* «Путь к Центуриону» (components/loyalty): purple night, a gold edge. */
 .centurion-sky {
   background:

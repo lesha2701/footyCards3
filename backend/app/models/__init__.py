@@ -103,6 +103,7 @@ from app.models.mordoboi import MordoboiMatch, MordoboiQueueEntry
 from app.models.anniversary import AnniversaryClaim, AnniversaryMember
 from app.models.fan_battle import FanBattleLedger, FanBattleMember
 from app.models.halloween import HalloweenLedger, HalloweenWallet
+from app.models.winter import WinterLedger, WinterWallet
 from app.models.kontra import KontraBattle, KontraGear
 from app.models.magic import MagicRun
 from app.models.weekly_top import WeeklyTopAward, WeeklyTopRun
@@ -178,6 +179,8 @@ __all__ = [
     "FanBattleMember",
     "HalloweenLedger",
     "HalloweenWallet",
+    "WinterLedger",
+    "WinterWallet",
     "ManagerClub",
     "ManagerContract",
     "ManagerLeague",
