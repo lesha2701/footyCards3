@@ -106,9 +106,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # skill_code null = a random skill. A stars_pack has no snowflake price —
     # its Stars price and daily limit are the pack's own.
     "shop": [
-        {"code": "winter_pack", "kind": "pack", "title": "Новогодний пак", "price": 30, "limit": 0,
+        {"code": "winter_pack", "kind": "pack", "title": "Пак «Зимняя сказка»", "price": 30, "limit": 0,
          "daily_limit": 10, "pack_id": None},
-        {"code": "winter_pack_stars", "kind": "stars_pack", "title": "Новогодний пак ⭐", "price": 0, "limit": 0,
+        {"code": "winter_pack_stars", "kind": "stars_pack", "title": "Пак «Зимняя сказка» ⭐", "price": 0, "limit": 0,
          "pack_id": None},
         {"code": "scout_pack", "kind": "scout", "title": "Скаутский пак", "price": 40, "limit": 0,
          "daily_limit": 10, "pack_id": None},

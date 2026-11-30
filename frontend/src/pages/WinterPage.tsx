@@ -416,9 +416,10 @@ function DoorTile({
   onClick: () => void;
 }) {
   const big = door.big || last;
-  // Drawn leaves (assets/winter/door*.webp) replace the gradient when present.
-  const leafArt = door.status === "missed" || door.status === "opened" ? undefined
-    : winterArt(last ? "door-wide" : big ? "door-big" : "door");
+  // Drawn leaves (assets/winter/door*.webp) replace the gradient when present;
+  // a missed door keeps its picture under a coat of frost.
+  const leafArt = door.status === "opened" ? undefined : winterArt(last ? "door-wide" : big ? "door-big" : "door");
+  const frosted = door.status === "missed" && !!leafArt;
   return (
     <button
       onClick={onClick}
@@ -441,6 +442,12 @@ function DoorTile({
         animate={door.status === "opened" || opening ? { rotateY: -100, opacity: door.status === "opened" ? 0 : 1 } : { rotateY: 0, opacity: 1 }}
         transition={{ duration: 0.6, ease: "easeIn" }}
       >
+        {frosted && (
+          <span
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_25%,rgba(255,255,255,0.75),rgba(224,242,254,0.55)_45%,rgba(148,163,184,0.6)_100%)] backdrop-grayscale"
+            aria-hidden
+          />
+        )}
         {big && !leafArt && door.status !== "opened" && (
           <span className="pointer-events-none absolute inset-y-0 left-1/2 w-1.5 -translate-x-1/2 bg-amber-300/70" aria-hidden />
         )}
@@ -451,7 +458,11 @@ function DoorTile({
         >
           {door.n}
         </span>
-        <span className="relative mt-0.5 text-[9px] font-semibold leading-none">
+        <span
+          className={`relative mt-0.5 text-[9px] font-semibold leading-none ${
+            frosted ? "rounded bg-slate-900/75 px-1 py-0.5 text-sky-100" : ""
+          }`}
+        >
           {door.status === "today" ? "открой!" : door.status === "missed" ? `❄${latePrice}` : big ? "🎁" : ""}
         </span>
       </motion.span>

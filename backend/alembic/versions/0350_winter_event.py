@@ -3,7 +3,7 @@ switch, dates and numbers on game_config, the badge «Снеговик 2026», t
 collection «Зимняя сказка» — 26 footballers (cover
 static/card_collections/zimnyaya-skazka.webp, art in
 static/players/<rarity>/ws_*.webp, card frame "frost") — its one-card
-«Новогодний пак» (snowflakes and calendar only, never for coins) with a Stars
+pack «Зимняя сказка» (snowflakes and calendar only, never for coins) with a Stars
 twin (35 ⭐, 10 a day), and three cosmetics sold only in «Лавка Деда Мороза».
 
 The event is switched on here and runs 01.12.2026 – 31.12.2026 (Moscow), so it
@@ -192,8 +192,8 @@ def upgrade() -> None:
         })
 
     pool = f"collection:{collection_id}"
-    pack_id = _pack(conn, PACK_SLUG, "Новогодний пак", None, pool)
-    stars_pack_id = _pack(conn, STARS_PACK_SLUG, "Новогодний пак ⭐", 35, pool)
+    pack_id = _pack(conn, PACK_SLUG, "Пак «Зимняя сказка»", None, pool)
+    stars_pack_id = _pack(conn, STARS_PACK_SLUG, "Пак «Зимняя сказка» ⭐", 35, pool)
     scout_pack_id = conn.execute(sa.text("SELECT id FROM packs WHERE slug = 'scout'")).scalar()
 
     cosmetic_ids = {}
