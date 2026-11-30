@@ -3,7 +3,7 @@ switch, dates and numbers on game_config, the badge «Снеговик 2026», t
 collection «Легенды в свитерах» (card frame "frost") and its «Новогодний пак»
 (drops only that collection).
 
-The event is switched on here and runs 01.12.2026 – 07.01.2027 (Moscow), so it
+The event is switched on here and runs 01.12.2026 – 31.12.2026 (Moscow), so it
 starts by itself. The collection and the pack start switched off and empty —
 the footballers come with their art in a later migration, then an admin turns
 them on; until then the calendar gives coins instead of the pack and the shop
@@ -26,7 +26,7 @@ depends_on = None
 
 _MSK = timezone(timedelta(hours=3))
 STARTS_AT = datetime(2026, 12, 1, tzinfo=_MSK)
-ENDS_AT = datetime(2027, 1, 8, tzinfo=_MSK)
+ENDS_AT = datetime(2027, 1, 1, tzinfo=_MSK)  # through 31.12 inclusive
 PACK_SLUG = "winter-sweaters-2026"
 COLLECTION = "Легенды в свитерах"
 BADGE = "Снеговик 2026"

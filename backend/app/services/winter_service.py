@@ -98,9 +98,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     ],
 }
 
-# A fixed default window: 01.12 for 38 days (through 07.01), local time.
+# A fixed default window: 01.12 for 31 days (through 31.12), local time.
 _DEFAULT_START = (12, 1)
-_DEFAULT_DAYS = 38
+_DEFAULT_DAYS = 31
 
 
 def _now() -> datetime:
