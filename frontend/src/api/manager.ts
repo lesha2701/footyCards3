@@ -1969,6 +1969,15 @@ export interface ManagerDepthPlayer {
   auto: boolean;
   /** Contract bonuses: per goal or assist, on promotion (euros; coins for a user's player). */
   bonus?: { goal_bonus?: number; promo_bonus?: number };
+  /** The contract / catalog deal / alumnus id the row acts on. */
+  ref?: number | null;
+  photo?: string | null;
+  appearance?: MyPlayerAppearance | null;
+  number?: number | null;
+  /** Alumni: "filial" / "scout" / "free", the market's buy-back, young enough for «Аренда молодых». */
+  source?: string;
+  sell_back?: number | null;
+  loanable?: boolean;
 }
 
 export interface ManagerDepthSlot {
@@ -2081,4 +2090,40 @@ export async function fetchManagerDepth(): Promise<ManagerDepth> {
 
 export async function seenManagerPresentation(): Promise<void> {
   await api.post("/manager/presentation/seen");
+}
+
+// --- «Свободные агенты» ---------------------------------------------------------------
+
+export interface ManagerFreeAgent {
+  index: number;
+  name: string;
+  country: string;
+  flag: string;
+  position: string;
+  line: ManagerLine;
+  age: number;
+  rating: number;
+  fee: number;
+  wage: number;
+  seasons: number;
+  signed: boolean;
+}
+
+export interface ManagerFreeAgents {
+  enabled: boolean;
+  agents: ManagerFreeAgent[];
+  lines: Record<string, string>;
+  window_open: boolean;
+  kid_rating: number;
+  division_rating: number;
+}
+
+export async function fetchManagerFreeAgents(): Promise<ManagerFreeAgents> {
+  const { data } = await api.get<ManagerFreeAgents>("/manager/free-agents");
+  return data;
+}
+
+export async function signManagerFreeAgent(index: number): Promise<ManagerFreeAgents> {
+  const { data } = await api.post<ManagerFreeAgents>("/manager/free-agents/sign", { index });
+  return data;
 }

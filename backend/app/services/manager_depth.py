@@ -117,6 +117,7 @@ async def depth(db: AsyncSession, user: User) -> dict:
         seasons = None
         role = None
         bonus: dict = {}
+        extra: dict = {}
         value = ms.value_of(e["rating"], config) if kind != "kid" else 0
         if kind == "live":
             c = contracts.get(e["ref"])
@@ -138,6 +139,11 @@ async def depth(db: AsyncSession, user: User) -> dict:
             al = await db.get(ManagerAlumnus, e["ref"])
             if al is not None:
                 wage = filial.wage_of(al, key, club, snap, config)
+                seasons = max(0, int(al.retire_age) - filial.age_at(al, key))
+                free = al.source == "free"
+                extra = {"source": al.source,
+                         "sell_back": None if free else ms._nice(value * config.manager_sell_back_pct / 100),
+                         "loanable": not free and filial.age_at(al, key) <= int(finance.cfg(config)["loan_max_age"])}
         line = ms._category(Position(e["position"])) if e.get("position") else "MID"
         rows.append({
             "key": e["key"], "name": e["name"], "position": e.get("position"), "line": line, "rating": e["rating"],
@@ -145,6 +151,9 @@ async def depth(db: AsyncSession, user: User) -> dict:
             "status": "xi" if e["key"] in xi_keys else "bench" if e["key"] in bench_keys else "out",
             "wage": int(wage), "coins": int(coins), "seasons_left": seasons, "value": int(value), "role": role,
             "age": e.get("age"), "flag": e.get("flag"), "auto": bool(e.get("auto")), "bonus": bonus,
+            # what the card draws and what its contract row acts on
+            "ref": e.get("ref"), "photo": e.get("photo"), "appearance": e.get("appearance"), "number": e.get("number"),
+            **extra,
         })
     needs = _needs(formation)
     lines = []

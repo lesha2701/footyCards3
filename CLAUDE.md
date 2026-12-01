@@ -158,7 +158,16 @@ Main features:
   income + fans once). «Глубина состава» — `manager_depth.py`, GET /manager/squad: every
   formation slot is a deck (`_slots`: the starter, the queue of his line
   with the rating drop, «что если травма» = `pick_xi` again without him);
-  the club view's XI uses the coach's formation too. The season grant is `grant_pct` % of the division budget.
+  the club view's XI uses the coach's formation too. «Состав» in the app is that one block: the
+  decks with card photos, then «Контракты» — every player by lines with his
+  deal and the actions of his kind (`ContractActions.tsx`: renew / sell /
+  loan out «Аренда молодых» / release). «Свободные агенты»
+  (`manager_free_agents.py`, `/manager/free-agents`): a seeded list per club
+  and season of veterans `free_agent_gap` under the division (above the
+  academy kids), signed in the window for `free_agent_fee_pct` of the value as
+  `manager_alumni` rows with source "free" that retire after
+  `free_agent_seasons`; never sold (market or presidents), only let go, and
+  one unpaid at the season start leaves for nothing. The season grant is `grant_pct` % of the division budget.
   «Личный турнир» plays the same layer (`personal_squads.style`, GameConfig
   `ptour_style_edge_pct` / `ptour_formation_effect_pct`, `GET
   /player-tournaments/tactics` shows the next opponent's style); its old

@@ -15,7 +15,6 @@ import {
   fetchManagerSummary,
   foundManagerClub,
   offerManagerContract,
-  releaseManagerNpc,
   respondManagerOffer,
   setManagerMarket,
   fetchManagerTalks,
@@ -37,7 +36,6 @@ import {
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import EmptyState from "@/components/common/EmptyState";
 import leagueArt from "@/assets/manager/league.webp";
-import squadArt from "@/assets/manager/squad.webp";
 import transfersArt from "@/assets/manager/transfers.webp";
 import ShareButton from "@/components/common/ShareButton";
 import { CupPanel, NewsPanel } from "@/components/manager/CupNewsPanel";
@@ -45,11 +43,12 @@ import { ListSkeleton } from "@/components/common/Skeleton";
 import { IconCoin, IconProfile, IconSearch, IconTrophy } from "@/components/icons";
 import DressingRoom from "@/components/manager/DressingRoom";
 import EuroPanel from "@/components/manager/EuroPanel";
+import ContractActions from "@/components/manager/ContractActions";
+import FreeAgentsPanel from "@/components/manager/FreeAgentsPanel";
 import LoansPanel from "@/components/manager/LoansPanel";
 import MuseumPanel from "@/components/manager/MuseumPanel";
 import RivalsPanel from "@/components/manager/RivalsPanel";
 import ClubCardSheet from "@/components/manager/ClubCardSheet";
-import { ExtendNpcForm, RenewContractForm } from "@/components/manager/RenewForms";
 import AcademyPicker from "@/components/manager/AcademyPicker";
 import AnalyticsPanel from "@/components/manager/AnalyticsPanel";
 import CoachCareerPanel from "@/components/manager/CoachCareerPanel";
@@ -63,7 +62,6 @@ import SectionTitle from "@/components/manager/SectionTitle";
 import Stadium from "@/components/manager/Stadium";
 import TodayPanel, { Timeline } from "@/components/manager/TodayPanel";
 import Emblem, { KitShirt } from "@/components/manager/Emblem";
-import ManagerPitch from "@/components/manager/ManagerPitch";
 import PresidentTab from "@/components/manager/PresidentTab";
 import { ProspectClubSection, ProspectMeSection } from "@/components/manager/ProspectPanels";
 import DealCheck from "@/components/manager/DealCheck";
@@ -406,14 +404,10 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
   });
   const [confirm, setConfirm] = useState<{ title: string; text: string; run: () => void } | null>(null);
   const patch = useMutation({ mutationFn: updateManagerClub, onSuccess: onView, onError });
-  const release = useMutation({ mutationFn: (id: number) => endManagerContract(id), onSuccess: onView, onError });
   const cancel = useMutation({ mutationFn: (id: number) => cancelManagerOffer(id), onSuccess: onView, onError });
   const respond = useMutation({
     mutationFn: ({ id, accept }: { id: number; accept: boolean }) => respondManagerOffer(id, accept), onSuccess: onView, onError,
   });
-  const sellNpc = useMutation({ mutationFn: (id: number) => releaseManagerNpc(id), onSuccess: onView, onError });
-  const [renewing, setRenewing] = useState<string | null>(null);
-  const done = (v: ManagerView) => { onView(v); setRenewing(null); };
   const locked = club.trade_locked;
   const rules = view.rules;
   return (
@@ -458,30 +452,6 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
 
 
       {sub === "squad" && <>
-      <div className="-mb-2 flex items-center justify-between gap-2 px-1">
-        <h2><SectionTitle art={squadArt}>Состав · {club.squad.formation}</SectionTitle></h2>
-        <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-micro font-bold text-ink-chalk">рейтинг {club.squad.rating}</span>
-      </div>
-      <ManagerPitch xi={club.squad.xi} formation={club.squad.formation} />
-      {(club.squad.kids > 0 || club.live_count < rules.max_live) && (
-        <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4 ring-1 ring-amber-300/25" data-testid="refill">
-          <h2 className="font-display text-base font-bold text-ink-chalk">➕ Пополнить состав</h2>
-          <p className="-mt-1 text-caption text-ink-mist">
-            {club.squad.kids > 0
-              ? <><b className="text-amber-300">{club.squad.kids} мест пустует.</b> Не успеешь — при старте сезона система сама возьмёт в аренду средних футболистов.</>
-              : `Ещё ${rules.max_live - club.live_count} мест для «Моих игроков» других пользователей.`}
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => { onTab("transfers"); goTo("users"); }} className="rounded-xl bg-floodlight py-2.5 text-xs font-bold text-bg-base">🤝 Игроки ({club.live_count}/{rules.max_live})</button>
-            <button onClick={() => { onTab("transfers"); goTo("market"); }} className="rounded-xl bg-bg-raised py-2.5 text-xs font-bold text-ink-chalk">📋 Футболисты</button>
-          </div>
-          {club.academy_options.length === 0 && <p className="text-micro text-ink-mist">🎓 Игрок академии выпадает в паке «Академия» — он всегда в старте.</p>}
-        </section>
-      )}
-      <Bench squad={club.squad} />
-      <SquadDepth />
-      <DressingRoom onError={onError} />
-
       {club.incoming.length > 0 && (
         <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4 ring-1 ring-accent-lime/50" data-focus="incoming">
           <h2 className="font-display text-base font-bold text-ink-chalk">💰 Запросы на твоих игроков</h2>
@@ -507,6 +477,25 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
           ))}
         </section>
       )}
+      <SquadDepth rating={club.squad.rating}
+        actions={(p) => <ContractActions p={p} view={view} club={club} onView={onView} onError={onError} ask={setConfirm} />} />
+      {(club.squad.kids > 0 || club.live_count < rules.max_live) && (
+        <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4 ring-1 ring-amber-300/25" data-testid="refill">
+          <h2 className="font-display text-base font-bold text-ink-chalk">➕ Пополнить состав</h2>
+          <p className="-mt-1 text-caption text-ink-mist">
+            {club.squad.kids > 0
+              ? <><b className="text-amber-300">{club.squad.kids} мест пустует.</b> Не успеешь — при старте сезона система сама возьмёт в аренду средних футболистов.</>
+              : `Ещё ${rules.max_live - club.live_count} мест для «Моих игроков» других пользователей.`}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={() => { onTab("transfers"); goTo("users"); }} className="rounded-xl bg-floodlight py-2.5 text-xs font-bold text-bg-base">🤝 Игроки ({club.live_count}/{rules.max_live})</button>
+            <button onClick={() => { onTab("transfers"); goTo("market"); }} className="rounded-xl bg-bg-raised py-2.5 text-xs font-bold text-ink-chalk">📋 Футболисты</button>
+          </div>
+          {club.academy_options.length === 0 && <p className="text-micro text-ink-mist">🎓 Игрок академии выпадает в паке «Академия» — он всегда в старте.</p>}
+        </section>
+      )}
+      <DressingRoom onError={onError} />
+
 
       {club.academy_options.length > 0 && (
         <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4">
@@ -526,42 +515,9 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
 
       <ProspectClubSection view={view} club={club} busy={patch.isPending} onStarts={(on) => patch.mutate({ prospect_starts: on })} />
 
-      {(club.contracts.length > 0 || club.offers_sent.length > 0) && (
-      <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4">
-        <h2 className="font-display text-base font-bold text-ink-chalk">🤝 Игроки пользователей · {club.live_count}/{rules.max_live}</h2>
-        {club.contracts.map((c) => (
-          <div key={c.id} className="flex flex-col gap-2 rounded-xl bg-bg-raised p-2.5">
-            <div className="flex items-start gap-2">
-              <span className="min-w-0 flex-1">
-                <NameLine name={c.player_name} position={c.position} rating={c.rating} tags={<>
-                  {c.kind === "loan" && <span className="shrink-0 rounded bg-white/10 px-1 text-micro font-normal text-ink-mist">аренда</span>}
-                  {c.status === "on_loan" && <span className="shrink-0 rounded bg-white/10 px-1 text-micro font-normal text-ink-mist">в аренде</span>}
-                </>} />
-                <span className="block text-micro text-ink-mist">
-                  <span className="break-words">{c.owner_name}</span> · {eur(c.value ?? 0)} · {c.wage} мон./сезон ·{" "}
-                  <span className={c.seasons_left <= 0 ? "text-amber-300" : undefined}>{c.seasons_left <= 0 ? "последний сезон" : `сезонов ${c.seasons_left}`}</span>
-                  {" "}· ⚽ {c.goals} 🅰️ {c.assists}
-                </span>
-              </span>
-              {!locked && c.status === "active" && (
-                <button onClick={() => setConfirm({ title: `Отпустить ${c.player_name}?`, text: "Контракт будет расторгнут, игрок станет свободным.", run: () => release.mutate(c.id) })}
-                  className="shrink-0 rounded-lg bg-bg-surface px-2.5 py-1.5 text-micro text-ink-mist">Отпустить</button>
-              )}
-            </div>
-            {c.status === "active" && c.kind !== "loan" && (
-              club.offers_sent.some((o) => o.kind === "renew" && o.user_id === c.user_id && (o.subject ?? "player") === (c.subject ?? "player")) ? (
-                <p className="text-micro text-ink-mist">✉️ Новый контракт предложен — ждём ответа игрока</p>
-              ) : (
-                <button onClick={() => setRenewing(renewing === `c${c.id}` ? null : `c${c.id}`)}
-                  className="rounded-lg bg-bg-surface py-1.5 text-xs font-semibold text-ink-chalk">
-                  ✍️ {c.seasons_left <= 0 ? "Продлить контракт" : "Новый контракт"}
-                </button>
-              )
-            )}
-            {renewing === `c${c.id}` && <RenewContractForm contract={c} view={view} club={club} onDone={done} onError={onError} />}
-            {c.status === "active" && <ShareButton kind="manager_transfer" id={c.id} label="Here we go! — поделиться" compact />}
-          </div>
-        ))}
+      {club.offers_sent.length > 0 && (
+      <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-3" data-testid="offers-sent">
+        <h2 className="font-display text-sm font-bold text-ink-chalk">✉️ Отправленные предложения</h2>
         {club.offers_sent.map((c) => (
           <div key={c.id} className="flex items-center gap-2 rounded-xl border border-dashed border-white/10 p-2.5">
             <span className="min-w-0 flex-1 text-micro text-ink-mist">
@@ -578,48 +534,6 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
 
       )}
 
-      {club.npcs.length > 0 && (
-      <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4">
-        <h2 className="font-display text-base font-bold text-ink-chalk">📋 Футболисты</h2>
-        {club.npcs.map((n) => {
-          const ends = n.seasons_left <= 0;
-          const canExtend = !locked && (n.kind === "loan" ? ends : n.seasons_left < 3);
-          return (
-            <div key={n.id} className="flex flex-col gap-2 rounded-xl bg-bg-raised p-2.5">
-              <div className="flex items-center gap-2">
-                <span className="w-9 shrink-0 font-mono text-micro text-ink-mist">{n.position}</span>
-                <span className="min-w-0 flex-1">
-                  <NameLine name={n.name} className="text-sm" tags={
-                    <span className={`shrink-0 rounded px-1 text-micro ${ends ? "bg-amber-400/15 text-amber-300" : "bg-white/10 text-ink-mist"}`}>
-                      {n.kind === "loan" ? (n.auto ? "авто-аренда" : "аренда") : ends ? "последний сезон" : `контракт ${n.seasons_left} сез.`}
-                    </span>
-                  } />
-                  <span className="block text-micro text-ink-mist">{eur(n.value)} · зарплата {eur(n.wage)}/сезон{n.goals > 0 && ` · ⚽ ${n.goals}`}</span>
-                </span>
-                <b className="shrink-0 text-sm text-ink-chalk">{n.rating}</b>
-                {canExtend && (
-                  <button onClick={() => setRenewing(renewing === `n${n.id}` ? null : `n${n.id}`)}
-                    className="shrink-0 rounded-lg bg-bg-surface px-2 py-1.5 text-micro font-semibold text-ink-chalk">Продлить</button>
-                )}
-                {!locked && (
-              <button
-                onClick={() => setConfirm({
-                  title: n.kind === "buy" ? `Продать ${n.name}?` : `Вернуть ${n.name} из аренды?`,
-                  text: n.kind === "buy" ? `В бюджет вернётся ${eur(n.sell_back)}.` : "Деньги за аренду не возвращаются.",
-                  run: () => sellNpc.mutate(n.id),
-                })}
-                className="shrink-0 rounded-lg bg-bg-surface px-2 py-1.5 text-micro text-ink-mist"
-              >
-                {n.kind === "buy" ? "Продать" : "Вернуть"}
-              </button>
-                )}
-              </div>
-              {renewing === `n${n.id}` && <ExtendNpcForm npc={n} club={club} onDone={done} onError={onError} />}
-            </div>
-          );
-        })}
-      </section>
-      )}
       </>}
 
       {sub === "coach" && <>
@@ -645,38 +559,6 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
  * position and tags always stay visible (phones). */
 /** The matchday bench (they come on for tired starters after the hour)
  * and, under it, the players left out of the squad. */
-function Bench({ squad }: { squad: ManagerClub["squad"] }) {
-  const subs = squad.bench.filter((p) => p.sub);
-  const rest = squad.bench.filter((p) => !p.sub);
-  const size = squad.bench_size ?? subs.length;
-  return (
-    <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-3" data-testid="bench">
-      <div className="flex items-baseline justify-between">
-        <p className="text-micro font-bold uppercase tracking-wide text-ink-mist">🔄 Скамейка · {subs.length}/{size}</p>
-        <p className="text-[10px] text-ink-mist">в заявке {squad.xi.length + subs.length}</p>
-      </div>
-      {subs.length > 0 ? (
-        <div className="grid grid-cols-2 gap-1.5">
-          {subs.map((p) => (
-            <span key={p.key} className="flex items-center gap-1.5 rounded-lg bg-bg-raised px-2 py-1.5 text-micro text-ink-chalk">
-              <span className="w-8 shrink-0 font-mono text-ink-mist">{p.position}</span>
-              <span className="min-w-0 flex-1 truncate">
-                {(p.kind === "prospect" || p.subject === "prospect") && "🧒 "}{(p.kind === "graduate" || p.subject === "graduate") && "🎓 "}{p.kind === "alum" && `${p.flag ?? "🌍"} `}{p.name}
-              </span>
-              <b>{p.rating}</b>
-            </span>
-          ))}
-        </div>
-      ) : (
-        <p className="text-caption text-ink-mist">Запасных нет — после {squad.sub_from ?? 60}-й минуты уставших некем заменить. Возьми ещё игроков в «Трансферах».</p>
-      )}
-      <p className="text-[10px] leading-snug text-ink-mist">После {squad.sub_from ?? 60}-й минуты основа устаёт, и тренер выпускает свежих: замен за матч до {squad.subs_max ?? 3}.</p>
-      {rest.length > 0 && (
-        <p className="text-[10px] text-ink-mist">Вне заявки: {rest.map((p) => `${p.name} ${p.rating}`).join(", ")}</p>
-      )}
-    </section>
-  );
-}
 
 function NameLine({ name, position, rating, tags, className = "text-sm font-semibold" }: {
   name: string; position?: string | null; rating?: number | null; tags?: ReactNode; className?: string;
@@ -728,6 +610,7 @@ function TransfersTab({ view, club, onView, onError }: TabProps & { club: Manage
       {section !== "me" && <BudgetBar club={club} />}
       {club.trade_locked && section !== "me" && <p className="rounded-xl bg-amber-400/10 px-3 py-2 text-caption text-amber-300">Идёт сезон — сделки откроются после последнего тура.</p>}
       {section === "users" && <UsersMarket view={view} club={club} onView={onView} onError={onError} />}
+      {section === "catalog" && <FreeAgentsPanel onError={onError} />}
       {section === "catalog" && <Catalog club={club} analyst={!!view.shop.passes?.find((x) => x.code === "analytics")?.active} onError={onError} />}
       {section === "scout" && <Scout club={club} />}
       {section === "moves" && <><LoansPanel onError={onError} /><Moves /></>}

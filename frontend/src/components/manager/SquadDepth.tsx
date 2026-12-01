@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { fetchManagerDepth, type ManagerDepth, type ManagerDepthPlayer, type ManagerDepthSlot } from "@/api/manager";
+import PlayerAvatar from "@/components/myPlayer/PlayerAvatar";
+import { staticUrl } from "@/lib/api";
 import { POSITION_LABELS } from "@/lib/rarity";
 import { MIcon } from "@/lib/managerIcons";
 import { eur } from "@/lib/managerMoney";
-
-type View = "pitch" | "deals";
 
 /** Card rarity bands by rating (legendary 90+, epic 85–89, rare 80–84). */
 function tone(rating: number): { ring: string; bg: string; text: string } {
@@ -46,27 +46,6 @@ function Pips({ left }: { left: number | null }) {
 
 /** One footballer on the depth chart: a rating disc in his rarity colour,
  * the surname, and the contract's colour stripe on the left. */
-function Chip({ p, on, onTap }: { p: ManagerDepthPlayer; on: boolean; onTap: () => void }) {
-  const t = tone(p.rating);
-  const k = kindOf(p);
-  const dim = p.status === "out" ? "opacity-55" : "";
-  return (
-    <button onClick={onTap} data-testid={`depth-player-${p.key}`}
-      className={`relative flex min-w-0 items-center gap-1.5 overflow-hidden rounded-xl py-1 pl-1 pr-2 text-left shadow-md transition active:scale-95 ${dim} ${
-        on ? "bg-white/25 ring-2 ring-white" : p.status === "xi" ? "bg-black/45 ring-1 ring-white/15" : "border border-dashed border-white/25 bg-black/25"}`}>
-      <span className="absolute inset-y-0 left-0 w-1" style={{ background: k.color }} />
-      <span className={`ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-black ring-2 ${t.bg} ${t.text} ${t.ring}`}>{p.rating}</span>
-      <span className="min-w-0">
-        <span className="block truncate text-[11px] font-bold leading-tight text-white">{surname(p.name)}</span>
-        <span className="block truncate text-[9px] leading-tight text-white/60">
-          {p.position}{p.status === "bench" ? " · запас" : p.status === "out" ? " · вне заявки" : ""}
-        </span>
-      </span>
-      {p.role === 2 && <span className="absolute right-0.5 top-0.5 text-[9px]" title="обещана основа">⭐</span>}
-    </button>
-  );
-}
-
 function Detail({ p }: { p: ManagerDepthPlayer }) {
   const k = kindOf(p);
   return (
@@ -122,19 +101,31 @@ function placed(slots: ManagerDepthSlot[]): Placed[] {
   });
 }
 
-/** A card face: the rating in its rarity colour (an academy kid grey and hatched). */
-function Face({ p, size = "md", dim = false }: { p: ManagerDepthPlayer | undefined; size?: "md" | "lg"; dim?: boolean }) {
-  const box = size === "lg" ? "h-[66px] w-[50px] text-base" : "h-12 w-9 text-xs";
+/** The picture of a player: a «Мой игрок» avatar, a card photo, or initials. */
+export function Photo({ p }: { p: ManagerDepthPlayer }) {
+  if (p.appearance && (p.kind === "own" || p.kind === "live" || p.kind === "prospect" || p.kind === "graduate")) {
+    return <PlayerAvatar appearance={p.appearance} number={p.number ?? undefined} className="h-full w-full" />;
+  }
+  if (p.photo) return <img src={staticUrl(p.photo)} alt="" loading="lazy" className="h-full w-full object-cover object-top" />;
+  const initials = p.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2);
+  return <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-white/70">{p.flag ?? initials}</span>;
+}
+
+/** A card face: the picture in a frame of its rarity colour, the rating on a
+ * strip (an academy kid grey and hatched). */
+function Face({ p, size = "md", dim = false }: { p: ManagerDepthPlayer | undefined; size?: "sm" | "md" | "lg"; dim?: boolean }) {
+  const box = size === "lg" ? "h-[66px] w-[50px]" : size === "sm" ? "h-11 w-8" : "h-[60px] w-[46px]";
   if (!p) {
     return <span className={`${box} flex items-center justify-center rounded-md border-[1.5px] border-dashed border-red-300/70 bg-red-500/10 font-black text-red-200`}>+</span>;
   }
   const t = tone(p.rating);
   const kid = p.kind === "kid";
   return (
-    <span className={`${box} relative flex flex-col items-center justify-center overflow-hidden rounded-md font-black shadow-md ring-1 ${
-      kid ? "bg-[repeating-linear-gradient(45deg,#475569_0_4px,#334155_4px_8px)] text-white/80 ring-white/20" : `${t.bg} ${t.text} ${t.ring}`} ${dim ? "grayscale brightness-50" : ""}`}>
-      <span className="absolute inset-x-0 top-0 h-1" style={{ background: kindOf(p).color }} />
-      {p.rating}
+    <span className={`${box} relative flex shrink-0 flex-col overflow-hidden rounded-md shadow-md ring-1 ${
+      kid ? "bg-[repeating-linear-gradient(45deg,#475569_0_4px,#334155_4px_8px)] ring-white/20" : `${t.bg} ${t.ring}`} ${dim ? "grayscale brightness-50" : ""}`}>
+      <span className="absolute inset-x-0 top-0 z-10 h-[3px]" style={{ background: kindOf(p).color }} />
+      <span className="relative min-h-0 flex-1 overflow-hidden bg-black/20">{!kid && <Photo p={p} />}</span>
+      <span className={`text-center font-display text-[10px] font-black leading-[13px] ${kid ? "text-white/80" : t.text}`}>{p.rating}</span>
     </span>
   );
 }
@@ -153,7 +144,7 @@ function Deck({ slot, by, on, check, onTap }: {
     <button onClick={onTap} data-testid={`deck-${slot.code}`} aria-label={`${pos}: ${starter?.name ?? "пусто"}, замен ${behind.length}`}
       className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center transition active:scale-95 ${on ? "z-40 scale-110" : "z-10"}`}
       style={{ left: `${slot.x}%`, top: `${slotY(slot)}%` }}>
-      <span className="relative" style={{ width: 36 + behind.length * 5, height: 48 + behind.length * 2 }}>
+      <span className="relative" style={{ width: 46 + behind.length * 5, height: 60 + behind.length * 2 }}>
         {behind.map((b, i) => (
           <span key={b.key} className="absolute" style={{ left: (behind.length - i) * 5, top: 0, zIndex: i }}>
             <Face p={b} />
@@ -291,9 +282,6 @@ function Pitch({ data }: { data: ManagerDepth }) {
   const empty = slots.filter((s) => s.starter && s.backups.length === 0 && by.get(s.starter)?.kind !== "kid");
   const cliff = [...slots].filter((s) => s.backups.length).sort((a, b) => b.backups[0].drop - a.backups[0].drop)[0];
   const worst = [...slots].filter((s) => s.injury).sort((a, b) => lossOf(b) - lossOf(a))[0];
-  const queued = new Set(slots.flatMap((s) => s.backups.map((b) => b.key)));
-  const loose = data.players.filter((p) => p.status !== "xi" && !queued.has(p.key));
-  const looseOpen = loose.find((p) => p.key === open);
   const bad = check ? !!worst && lossOf(worst) > 3 : empty.length > 0 || (!!cliff && cliff.backups[0].drop > 8);
   return (
     <div className="flex flex-col gap-2">
@@ -302,7 +290,7 @@ function Pitch({ data }: { data: ManagerDepth }) {
           check ? "bg-red-500 text-white shadow" : "bg-bg-raised text-ink-chalk ring-1 ring-white/10"}`}>
         🩹 {check ? "Режим травм: нажми на карту · выйти" : "Проверить на травмы"}
       </button>
-      <div className="relative h-[380px] overflow-hidden rounded-2xl bg-gradient-to-b from-emerald-700 via-emerald-800 to-emerald-900 shadow-inner" data-testid="depth-pitch">
+      <div className="relative h-[430px] overflow-hidden rounded-2xl bg-gradient-to-b from-emerald-700 via-emerald-800 to-emerald-900 shadow-inner" data-testid="depth-pitch">
         <div className="pointer-events-none absolute inset-2 rounded-xl border border-white/15" />
         <div className="pointer-events-none absolute inset-x-2 top-1/2 border-t border-white/10" />
         <div className="pointer-events-none absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10" />
@@ -344,54 +332,87 @@ function Pitch({ data }: { data: ManagerDepth }) {
                 : "Нажми на колоду — увидишь очередь на позицию."}
         </p>
       )}
-      {loose.length > 0 && (
-        <div className="flex flex-col gap-1" data-testid="depth-loose">
-          <p className="px-0.5 text-[10px] text-ink-mist">Ещё в составе</p>
-          <div className="grid grid-cols-2 gap-1 min-[400px]:grid-cols-3">
-            {loose.map((p) => <Chip key={p.key} p={p} on={open === p.key} onTap={() => setOpen(open === p.key ? null : p.key)} />)}
-          </div>
-          <AnimatePresence>{looseOpen && <Detail key={looseOpen.key} p={looseOpen} />}</AnimatePresence>
-        </div>
-      )}
     </div>
   );
 }
 
-/** «Контракты»: who costs what — wage bars, seasons left; the reserve kids
- * folded at the bottom. */
-function Deals({ data }: { data: ManagerDepth }) {
+const STATUS: Record<ManagerDepthPlayer["status"], { name: string; cls: string }> = {
+  xi: { name: "основа", cls: "bg-emerald-400/15 text-emerald-300" },
+  bench: { name: "скамейка", cls: "bg-sky-400/15 text-sky-300" },
+  out: { name: "вне заявки", cls: "bg-white/10 text-ink-mist" },
+};
+
+/** «Контракты»: everyone in the squad by lines — the picture, the deal
+ * (wage, seasons left, value) and, on a tap, the actions the page passes in
+ * (renew, sell, loan, release); the reserve kids folded at the bottom. */
+function Contracts({ data, actions }: { data: ManagerDepth; actions?: (p: ManagerDepthPlayer) => ReactNode }) {
   const [kidsOpen, setKidsOpen] = useState(false);
-  const paid = data.players.filter((p) => p.kind !== "kid").sort((a, b) => b.wage - a.wage || b.rating - a.rating);
+  const [open, setOpen] = useState<string | null>(null);
+  const paid = data.players.filter((p) => p.kind !== "kid");
   const kids = data.players.filter((p) => p.kind === "kid");
-  const top = Math.max(1, ...paid.map((p) => p.wage));
-  const ending = paid.filter((p) => p.seasons_left != null && p.seasons_left <= 0);
+  const ending = paid.filter((p) => p.seasons_left != null && p.seasons_left <= 0 && p.kind !== "alum");
   return (
     <div className="flex flex-col gap-1.5" data-testid="depth-deals">
+      <div className="flex items-baseline justify-between gap-2 px-0.5">
+        <h4 className="font-display text-sm font-bold text-ink-chalk">📄 Контракты</h4>
+        <span className="truncate text-[10px] text-ink-mist">нажми — продлить, продать, аренда</span>
+      </div>
       {ending.length > 0 && (
         <p className="rounded-xl bg-amber-400/10 px-2.5 py-1.5 text-[10px] text-amber-200 ring-1 ring-amber-300/30">
           ⏳ Последний сезон: {ending.map((p) => surname(p.name)).join(", ")} — продли или ищи замену.
         </p>
       )}
-      {paid.map((p) => {
-        const k = kindOf(p);
-        const t = tone(p.rating);
+      {(["GK", "DEF", "MID", "FWD"] as const).map((line) => {
+        const ps = paid.filter((p) => p.line === line);
+        if (!ps.length) return null;
         return (
-          <div key={p.key} className="flex items-center gap-2 rounded-xl bg-bg-raised px-2 py-1.5">
-            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-black ${t.bg} ${t.text}`}>{p.rating}</span>
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1.5">
-                <span className="truncate text-[11px] font-bold text-ink-chalk">{p.name}</span>
-                <span className="shrink-0 rounded px-1 text-[8px] font-bold" style={{ background: `${k.color}26`, color: k.color }}>{p.label}</span>
-              </span>
-              <span className="mt-0.5 block h-1.5 overflow-hidden rounded-full bg-white/5">
-                <motion.span className="block h-full rounded-full" style={{ background: k.color }}
-                  initial={{ width: 0 }} animate={{ width: `${Math.max(3, (p.wage / top) * 100)}%` }} transition={{ duration: 0.6 }} />
-              </span>
-            </span>
-            <span className="flex shrink-0 flex-col items-end gap-0.5">
-              <b className="text-[10px] text-ink-chalk">{p.wage > 0 ? eur(p.wage) : p.coins > 0 ? `${p.coins} мон.` : "—"}</b>
-              <Pips left={p.seasons_left} />
-            </span>
+          <div key={line} className="flex flex-col gap-1">
+            <p className="px-0.5 pt-1 text-[9px] font-bold uppercase tracking-wide text-ink-mist">{LINE_TITLE[line]} · {ps.length}</p>
+            {ps.map((p) => {
+              const k = kindOf(p);
+              const st = STATUS[p.status];
+              const on = open === p.key;
+              return (
+                <div key={p.key} className={`rounded-xl bg-bg-raised ${on ? "ring-1 ring-white/25" : ""}`} data-testid={`contract-${p.key}`}>
+                  <button onClick={() => setOpen(on ? null : p.key)} className="flex w-full items-center gap-2 px-2 py-1.5 text-left">
+                    <Face p={p} size="sm" />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1">
+                        <span className="truncate text-[11px] font-bold text-ink-chalk">{p.flag && p.kind === "alum" ? `${p.flag} ` : ""}{p.name}</span>
+                        {p.role === 2 && <span className="text-[9px]" title="обещана основа">⭐</span>}
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px]">
+                        <span className="font-mono text-ink-mist">{p.position}</span>
+                        <span className="rounded px-1 font-bold" style={{ background: `${k.color}26`, color: k.color }}>
+                          {p.source === "free" ? "Свободный агент" : p.label}{p.auto ? " · авто" : ""}
+                        </span>
+                        <span className={`rounded px-1 font-semibold ${st.cls}`}>{st.name}</span>
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 flex-col items-end gap-0.5">
+                      <b className="text-[10px] text-ink-chalk">{p.wage > 0 ? eur(p.wage) : p.coins > 0 ? `${p.coins} мон.` : "—"}</b>
+                      {p.seasons_left == null ? <span className="text-[9px] text-ink-mist">свой</span> : <Pips left={p.seasons_left} />}
+                    </span>
+                  </button>
+                  <AnimatePresence>
+                    {on && (
+                      <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                        <div className="flex flex-col gap-1.5 border-t border-white/5 px-2 pb-2 pt-1.5" data-testid="contract-open">
+                          <p className="text-[10px] text-ink-mist">
+                            {p.age ? `${p.age} лет · ` : ""}стоимость <b className="text-ink-chalk">{p.value > 0 ? eur(p.value) : "—"}</b>
+                            {p.seasons_left != null && <> · {p.kind === "alum" ? `карьера ещё ${p.seasons_left} сез.` : p.seasons_left <= 0 ? "последний сезон" : `контракт ещё ${p.seasons_left} сез.`}</>}
+                            {!!p.bonus?.goal_bonus && <> · ⚽ за гол/пас {p.kind === "live" ? `${p.bonus.goal_bonus} мон.` : eur(p.bonus.goal_bonus)}</>}
+                            {!!p.bonus?.promo_bonus && <> · 🚀 за повышение {p.kind === "live" ? `${p.bonus.promo_bonus} мон.` : eur(p.bonus.promo_bonus)}</>}
+                          </p>
+                          {p.role === 2 && <p className="text-[10px] text-amber-200">⭐ Обещано место в основе — без старта он быстро обидится.</p>}
+                          {actions?.(p)}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              );
+            })}
           </div>
         );
       })}
@@ -405,30 +426,27 @@ function Deals({ data }: { data: ManagerDepth }) {
   );
 }
 
-/** «Глубина состава»: the squad as a depth chart on the pitch (who starts,
- * who backs up, which line is thin) or as contracts (wages, seasons), with
- * the wage bill, owned vs loaned value and the squad's make-up on top. */
-export default function SquadDepth() {
+/** «Состав»: the squad as a depth chart on the pitch (who starts, who backs
+ * up, the injury check) and under it every contract with its actions; the
+ * wage bill and owned vs loaned value between them. `actions` renders a
+ * player's buttons (the page owns the mutations and the forms). */
+export default function SquadDepth({ rating, actions }: { rating?: number; actions?: (p: ManagerDepthPlayer) => ReactNode }) {
   const { data } = useQuery({ queryKey: ["manager", "depth"], queryFn: fetchManagerDepth });
-  const [view, setView] = useState<View>("pitch");
   if (!data) return null;
   const t = data.totals;
-  const counts = new Map<string, { n: number; color: string }>();
-  for (const p of data.players) {
-    const k = kindOf(p);
-    counts.set(k.name, { n: (counts.get(k.name)?.n ?? 0) + 1, color: k.color });
-  }
-  const total = data.players.length || 1;
   return (
     <section className="flex flex-col gap-2.5 rounded-2xl bg-bg-surface p-3" data-testid="squad-depth">
       <div className="flex items-center gap-2">
         <MIcon code="squad_depth" emoji="📊" className="h-9 w-9" emojiClass="text-2xl" />
         <span className="min-w-0 flex-1">
-          <h3 className="font-display text-body font-bold text-ink-chalk">Глубина состава</h3>
-          <p className="truncate text-[10px] leading-tight text-ink-mist">Схема {data.formation} — её выбирает {data.coach}</p>
+          <h3 className="font-display text-body font-bold text-ink-chalk">Состав · {data.formation}</h3>
+          <p className="truncate text-[10px] leading-tight text-ink-mist">Схему выбирает {data.coach}</p>
         </span>
+        {rating != null && <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-ink-chalk">рейтинг {rating}</span>}
         <span className="shrink-0 rounded-full bg-bg-raised px-2 py-0.5 text-[10px] font-bold text-ink-chalk" title="игроков в заявке">{t.count}/{t.squad_max}</span>
       </div>
+
+      <Pitch data={data} />
 
       <div className="grid grid-cols-3 gap-1.5 text-center" data-testid="depth-totals">
         <span className="rounded-xl bg-black/25 p-1.5"><b className="block text-xs text-ink-chalk">{eur(t.wages)}</b><span className="text-[9px] text-ink-mist">зарплаты/сезон{t.coins ? ` + ${t.coins} мон.` : ""}</span></span>
@@ -436,31 +454,7 @@ export default function SquadDepth() {
         <span className="rounded-xl bg-black/25 p-1.5"><b className="block text-xs text-orange-300">{eur(t.loaned_value)}</b><span className="text-[9px] text-ink-mist">в аренде{t.loans ? ` · ${t.loans}` : ""}</span></span>
       </div>
 
-      {/* what the squad is made of */}
-      <div className="flex flex-col gap-1" data-testid="depth-makeup">
-        <div className="flex h-2 overflow-hidden rounded-full bg-white/5">
-          {[...counts.entries()].map(([name, c]) => (
-            <motion.span key={name} style={{ background: c.color }} initial={{ width: 0 }} animate={{ width: `${(c.n / total) * 100}%` }} transition={{ duration: 0.5 }} />
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-x-2.5 gap-y-0.5">
-          {[...counts.entries()].map(([name, c]) => (
-            <span key={name} className="flex items-center gap-1 text-[9px] text-ink-mist">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: c.color }} />{name} {c.n}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-bg-raised p-1" role="tablist">
-        {([["pitch", "🏟 Расстановка"], ["deals", "📄 Контракты"]] as [View, string][]).map(([v, label]) => (
-          <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}
-            className={`rounded-lg py-1.5 text-[11px] font-bold transition ${view === v ? "bg-floodlight text-bg-base shadow" : "text-ink-mist"}`}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {view === "pitch" ? <Pitch data={data} /> : <Deals data={data} />}
+      <Contracts data={data} actions={actions} />
     </section>
   );
 }
