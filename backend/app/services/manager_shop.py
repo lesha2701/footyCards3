@@ -356,6 +356,10 @@ async def scout(db: AsyncSession, user: User) -> dict:
 # --- Telegram Stars (through my_player_service's invoice flow, key "manager:<code>") ---------------
 
 async def stars_order(db: AsyncSession, user_id: int, code: str, config) -> tuple[str, str, str, int]:
+    if code.startswith("coach_licence:"):  # «Карьера тренера»: no club needed
+        from app.services import manager_coaches
+
+        return await manager_coaches.licence_stars_order(db, user_id, code, config)
     gift = manager_perks.parse_gift(code)
     if gift is not None:
         item = next((i for i in catalog(config) if i["code"] == gift[1]), None)
@@ -390,6 +394,10 @@ async def stars_order(db: AsyncSession, user_id: int, code: str, config) -> tupl
 
 async def validate_stars(db: AsyncSession, invoice, config) -> tuple[bool, str]:
     code = invoice.my_player_purchase.split(":", 1)[1]
+    if code.startswith("coach_licence:"):
+        from app.services import manager_coaches
+
+        return await manager_coaches.licence_validate_stars(db, invoice, config)
     gift = manager_perks.parse_gift(code)
     if gift is not None:
         item = next((i for i in catalog(config) if i["code"] == gift[1]), None)
@@ -430,6 +438,10 @@ async def validate_stars(db: AsyncSession, invoice, config) -> tuple[bool, str]:
 async def deliver_stars(db: AsyncSession, user: User, invoice, config) -> dict:
     """Paid already — never refuses (the caller holds the invoice lock and commits)."""
     code = invoice.my_player_purchase.split(":", 1)[1]
+    if code.startswith("coach_licence:"):
+        from app.services import manager_coaches
+
+        return await manager_coaches.licence_deliver_stars(db, user, invoice, config)
     gift = manager_perks.parse_gift(code)
     if gift is not None:
         item = next((i for i in catalog(config) if i["code"] == gift[1]), {"code": gift[1], "name": gift[1]})

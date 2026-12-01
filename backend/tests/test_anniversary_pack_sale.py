@@ -102,7 +102,7 @@ async def test_stars_pack_window_checked_at_pre_checkout(client, db_session, bot
     assert pre.json()["ok"] is False
 
 
-async def test_collection_announced_before_the_event_and_gone_after(client, db_session, bot_token):
+async def test_collection_announced_before_the_event_and_archived_after(client, db_session, bot_token):
     from app.services import anniversary_service
     from app.services.game_config_service import get_config
 
@@ -133,8 +133,21 @@ async def test_collection_announced_before_the_event_and_gone_after(client, db_s
     await db_session.commit()
     item = await album_item()
     assert item is not None and item["available_from"] is None
-    # It's over: gone from the album.
+    assert item["archived"] is False
+    # It's over: the collection itself is off (nothing drops it), the album keeps it as an archive.
     config.anniversary_ends_at = now - timedelta(minutes=1)
+    await db_session.commit()
+    item = await album_item()
+    assert item is not None and item["archived"] is True and item["available_from"] is None
+    detail = (await client.get(f"/api/v1/collection/album/{collection.id}", headers=headers)).json()
+    assert detail["archived"] is True
+    assert (await db_session.get(CardCollection, collection.id, populate_existing=True)).is_active is False
+    # Switched off by hand after the start: an archive too; never before the start.
+    config.anniversary_ends_at = now + timedelta(days=5)
+    config.anniversary_enabled = False
+    await db_session.commit()
+    assert (await album_item())["archived"] is True
+    config.anniversary_starts_at = now + timedelta(days=1)
     await db_session.commit()
     assert await album_item() is None
 

@@ -131,9 +131,59 @@ Main features:
   `tired_pct` from `sub_minutes` and fresher subs of the same line come on
   (`subs_max`). «Главный тренер» (`manager_coach.py`): a character of twelve
   rolled at the hiring (`office["coach"]`) runs the match day — formation,
-  style, «Установка на матч», substitutions — unless the president takes the
-  tactics back (`office["coach_auto"]`), and asks for the player the XI lacks
-  («Сегодня в клубе»). The season grant is `grant_pct` % of the division budget.
+  style, «Установка на матч», substitutions; the president has no tactics at
+  all (PATCH formation/style/coach_auto and `set_plan` → 409); the coach asks
+  for the player the XI lacks («Сегодня в клубе»). `coach_of`: a market coach
+  (`manager_coaches.py`, table `manager_coaches`: npc pool by season key, a
+  user-coach's career with licences C→Pro (earned by seasons and reputation, or the
+  next one for Stars `coach_licence_stars`, key "manager:coach_licence:<i>", `stats["licence_bought"]`), reputation by place vs expected,
+  firing penalty `coach_fire_pct`, poaching with a release fee) → the staff
+  seat → the interim «Помощник тренера»; a club with no coach at the season
+  start gets a weak board appointee (`terms.auto`, `coach_auto_pct` /
+  `coach_auto_wage_pct`, fired for free). A coach contract carries a season
+  goal (`GOAL_NAMES`, `goal_met`): met → reputation + a bonus
+  `coach_goal_bonus_pct`, failed → reputation down and a free firing
+  (`terms.goal_failed`). Footballers' contracts carry «Бонус за гол или пас» /
+  «Бонус за повышение» (`manager_bonuses.py`: catalog footballers in euros
+  from the budget, a user's player in coins inside `manager_live_wage_max`).
+  Any user can start a coach career at once. A user-coach sets orders for the
+  club he coaches (never his own; his own division is fine) and is paid coins inside
+  `manager_live_wage_max` with his player's wage. «Переговоры»
+  (`manager_talks.py`, table `manager_negotiations`): clauses per subject
+  (coach / catalog footballer's agent / a user's player on `make_offer`),
+  npc sides answer at once by hidden asks and patience, users by turns with
+  a deadline; a catalog deal is signed only through it. Loans pay
+  `loan_wage_premium_pct` more and count `value_loan_pct` in club value; a
+  buy kept through a season start sells back at `sell_back_kept_pct`; a star
+  bought (`star_gap` over the division) gets «Презентация» (`manager_show.py`,
+  income + fans once). «Глубина состава» — `manager_depth.py`, GET /manager/squad: every
+  formation slot is a deck (`_slots`: the starter, the queue of his line
+  with the rating drop, «что если травма» = `pick_xi` again without him);
+  the club view's XI uses the coach's formation too. «Состав» in the app is that one block: the
+  decks with card photos, then «Контракты» — every player by lines with his
+  deal and the actions of his kind (`ContractActions.tsx`: renew / sell /
+  loan out «Аренда молодых» / release). «Свободные агенты»
+  (`manager_free_agents.py`, `/manager/free-agents`): a seeded list per club
+  and season of veterans `free_agent_gap` under the division (above the
+  academy kids), signed in the window for `free_agent_fee_pct` of the value as
+  `manager_alumni` rows with source "free" that retire after
+  `free_agent_seasons`; never sold (market or presidents), only let go, and
+  one unpaid at the season start leaves for nothing. The season grant is `grant_pct` % of the division budget.
+  «Карьера тренера» (/play/career) and «Менеджер» are separate: the career plays the user's own
+  cards only; a user-coach coaches the president's club inside the manager league (its squad,
+  `orders`, the manager engine; `orders["lineup"]` = his starting XI, `pick_xi` puts the
+  chosen first, gaps by rating) — there is no career-season link.
+  A hired user-coach's season gives the president «🧢 Тренер» points in «Лучший
+  президент» (`coaches.coach_points`, `office["coach_points"]`, `rating_coach_*` in DEFAULTS).
+  Injuries are the head coach's call (`manager_service.INJURY_CALLS`, league `state["injuries"]`
+  record `decision`): rest, «ускоренное лечение» (`injury_rush_pct` more, back `injury_rush_rounds`
+  earlier, final) or «через боль» (starts, `injury_play_drop_pct` weaker on the pitch, may get worse
+  `injury_play_worse_pct`); a market / staff coach decides at once by `coach.INJURY_CALL`, a
+  user-coach via `POST /manager/coach/injury` (pending till then); the president only sees them.
+  A coach is fired and hired any time (no window for coaches): the squad is the club's and stays,
+  the new coach runs it from the next round (the assistant meanwhile). A live side's turn in
+  «Переговоры» lasts `talks_turn_hours` (a countdown in the scene), `talks_remind_minutes` before
+  the end it is reminded, then `manager_talks.sweep` (bot's manager sweep) expires it and tells both.
   «Личный турнир» plays the same layer (`personal_squads.style`, GameConfig
   `ptour_style_edge_pct` / `ptour_formation_effect_pct`, `GET
   /player-tournaments/tactics` shows the next opponent's style); its old

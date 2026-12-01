@@ -34,17 +34,19 @@ function wrap() {
 
 describe("MatchPlanPanel", () => {
   it("shows the event's choices with their effects and the plans for the next match", async () => {
-    fetchManagerEvents.mockResolvedValue(VIEW);
+    fetchManagerEvents.mockResolvedValue({ ...VIEW, plan: "press", can_plan: false });
     setManagerPlan.mockResolvedValue({ ...VIEW, plan: "press" });
     chooseManagerEvent.mockResolvedValue({ ...VIEW, events: [] });
     wrap();
     expect(await screen.findByText("💰 Звезда просит прибавку")).toBeInTheDocument();
     expect(screen.getByText("−€120 тыс")).toBeInTheDocument();
     expect(screen.getByText("форма +3% на 3 тура")).toBeInTheDocument();
+    // The plan is the head coach's: shown read-only, no picker.
+    expect(screen.getByTestId("match-plan")).toHaveTextContent("Установка тренера на матч");
+    expect(screen.getByTestId("match-plan")).toHaveTextContent("Высокий прессинг");
     expect(screen.getByText("форма +3%")).toBeInTheDocument();
-    expect(screen.getByText("травмы ×1.5")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("🔥 Высокий прессинг"));
-    await waitFor(() => expect(setManagerPlan).toHaveBeenCalledWith("press", expect.anything()));
+    expect(screen.queryByRole("button", { name: /Высокий прессинг/ })).not.toBeInTheDocument();
+    expect(setManagerPlan).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Отказать"));
     await waitFor(() => expect(chooseManagerEvent).toHaveBeenCalledWith(7, "refuse"));
   });

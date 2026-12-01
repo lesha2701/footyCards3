@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { setManagerTickets, type ManagerOffice } from "@/api/manager";
 import matchdayArt from "@/assets/manager/matchday.webp";
+import { injuryCall } from "@/lib/managerInjury";
 import { eur } from "@/lib/managerMoney";
 
 type Tickets = ManagerOffice["tickets"];
@@ -66,8 +67,10 @@ export default function MatchdayPanel({ office, onDone, onError, busy, onInsure 
           <ul data-focus="injuries" className="mt-2 flex flex-col gap-1">
             {office.injuries.map((i, n) => (
               <li key={n} className="flex justify-between rounded-lg bg-red-400/10 px-2.5 py-1.5 text-caption">
-                <span className="text-ink-chalk">🤕 {i.name}</span>
-                <span className="text-red-200">ещё {i.rounds_left} тур. · {eur(i.cost)}</span>
+                <span className="min-w-0 text-ink-chalk">🤕 {i.name}
+                  <span className="block text-micro text-ink-mist">{injuryCall(i)}</span>
+                </span>
+                <span className="shrink-0 text-red-200">ещё {i.rounds_left} тур. · {eur(i.cost)}</span>
               </li>
             ))}
           </ul>

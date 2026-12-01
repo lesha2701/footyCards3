@@ -34,8 +34,10 @@ async def test_plan_for_the_next_match_and_an_event_after_its_round(client, db_s
         await events.set_plan(db_session, await _user(db_session, uid), "press")
     start = _next_season_start(config)
     assert await manager_service.ensure_season(db_session, start)
-    view = await events.set_plan(db_session, await _user(db_session, uid), "rotate")
-    assert view["plan"] == "rotate" and view["can_plan"]
+    with pytest.raises(ConflictError):  # the head coach picks the plan, not the president
+        await events.set_plan(db_session, await _user(db_session, uid), "rotate")
+    view = await events.view(db_session, await _user(db_session, uid))
+    assert not view["can_plan"]
     assert {p["code"] for p in view["plans"]} == {"press", "bus", "rotate"}
 
     league_id = (await _club_row(db_session, club_id)).league_id
@@ -44,9 +46,6 @@ async def test_plan_for_the_next_match_and_an_event_after_its_round(client, db_s
     await manager_service.resolve_league(db_session, league_id, now=start + timedelta(hours=30))
     league = await db_session.get(ManagerLeague, league_id, populate_existing=True)
     assert league.rounds_played >= rounds[0]
-    # Rotation spared the first round: nobody was hurt in it.
-    hurt = (league.state.get("injuries") or {}).get(str(club_id)) or {}
-    assert all(v["back"] - v["rounds"] - 1 != 0 for v in hurt.values())
     opened = (await db_session.execute(select(ManagerEvent).where(ManagerEvent.club_id == club_id))).scalars().all()
     opened = [e for e in opened if e.slot < press.PRESS_SLOT]  # press conferences have their own slots
     assert [e.slot for e in opened] == [0] if league.rounds_played < rounds[1] else len(opened) >= 1

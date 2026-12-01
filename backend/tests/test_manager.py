@@ -182,9 +182,9 @@ async def test_own_player_and_academy_always_start(client, db_session, bot_token
     assert [o["card_id"] for o in view["club"]["academy_options"]] == [card.id]
     assert (await client.patch(f"{API}/manager/club", headers=a_headers, json={"academy_card_id": plain.id})).status_code == 409
     await client.patch(f"{API}/manager/club", headers=a_headers, json={"academy_card_id": card.id})
-    # Three stronger defenders from the catalog for the 4 defence slots: the
-    # own player and the academy kid still start, one of the three sits.
-    for name in ("Сильный Защитник 1", "Сильный Защитник 2", "Сильный Защитник 3"):
+    # Stronger defenders from the catalog — one more than even the coach's
+    # five-back line holds: the own player and the academy kid still start, one of them sits.
+    for name in ("Сильный Защитник 1", "Сильный Защитник 2", "Сильный Защитник 3", "Сильный Защитник 4"):
         p = await create_player(db_session, rating=65, position=Position.CB, display_name=name)
         assert (await client.post(f"{API}/manager/npc", headers=a_headers, json={"player_id": p.id, "kind": "loan"})).status_code == 200
     club = (await client.get(f"{API}/manager", headers=a_headers)).json()["club"]
@@ -478,10 +478,13 @@ async def test_tactics_formation_style_and_the_style_circle(client, db_session, 
     a_id, a_headers = await _player(client, db_session, bot_token, 894301, "CM")
     await _club(client, a_headers)
     assert (await client.patch(f"{API}/manager/club", headers=a_headers, json={"style": "chaos"})).status_code == 409
-    view = (await client.patch(f"{API}/manager/club", headers=a_headers, json={"formation": "3-5-2", "style": "counter"})).json()
+    # The head coach owns the tactics: the president can't set a formation or a style.
+    for body in ({"formation": "3-5-2"}, {"style": "counter"}, {"coach_auto": False}):
+        r = await client.patch(f"{API}/manager/club", headers=a_headers, json=body)
+        assert r.status_code == 409 and "главный тренер" in r.text
+    view = (await client.get(f"{API}/manager", headers=a_headers)).json()
     club = view["club"]
-    assert club["formation"] == "3-5-2" and club["style"] == "counter" and club["squad"]["formation"] == "3-5-2"
-    assert sum(1 for p in club["squad"]["xi"] if p["slot"].startswith("MID")) == 5  # the formation's slots
+    assert club["coach"]["source"] == "interim"
     assert [s["value"] for s in view["rules"]["tactics"]["styles"]] == list(manager_tactics.STYLES)
     # The own player's picture data for the pitch.
     own = next(p for p in club["squad"]["xi"] if p["kind"] == "own")
@@ -641,7 +644,9 @@ async def test_window_reserves_the_squad_wages_and_logs_every_move(client, db_se
     moves = (await db_session.execute(
         select(ManagerMove).where(ManagerMove.club_id == club_id, ManagerMove.kind == "unpaid")
     )).scalars().all()
-    assert len(moves) == 1 and moves[0].fee == terms["sell_back"] and moves[0].who == "Первый Форвард"
+    # Kept through a season start: sells back for sell_back_kept_pct, not the window's manager_sell_back_pct.
+    kept = manager_service._nice(manager_service.value_of(70, config) * manager_finance.cfg(config)["sell_back_kept_pct"] / 100)
+    assert len(moves) == 1 and moves[0].fee == kept and moves[0].fee > terms["sell_back"] and moves[0].who == "Первый Форвард"
 
 
 async def test_one_transfer_window_for_every_club(client, db_session, bot_token):

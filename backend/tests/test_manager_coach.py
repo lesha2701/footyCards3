@@ -97,14 +97,14 @@ async def test_hired_coach_runs_the_match_day(client, db_session, bot_token):
     assert club.match_plan["by"] == "coach" and club.match_plan["round"] == 1
     assert any("Тренер Петрович" in (e.get("text") or "") for e in (club.office.get("log") or []))
 
-    # The president takes the tactics back: his own formation plays.
+    # The president can't take the tactics back: they are the coach's.
     r = await client.patch(f"{API}/manager/club", headers=headers, json={"coach_auto": False, "formation": "4-4-2"})
-    assert r.status_code == 200 and r.json()["club"]["coach"]["auto"] is False
+    assert r.status_code == 409
     second = datetime.fromisoformat(league.state["schedule"][1])
     await manager_service.resolve_league(db_session, league_id, now=second + timedelta(minutes=1))
     league = await db_session.get(ManagerLeague, league_id, populate_existing=True)
     game = next(g for g in league.state["results"][1] if index in (g["home"], g["away"]))
-    assert game["formations"][0 if game["home"] == index else 1] == "4-4-2"
+    assert game["formations"][0 if game["home"] == index else 1] == "4-1-4-1"
 
     # Fired: the character goes with him.
     r = await client.post(f"{API}/manager/staff/{hired['id']}/fire", headers=headers)

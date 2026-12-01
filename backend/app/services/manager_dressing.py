@@ -78,6 +78,7 @@ async def before_round(db: AsyncSession, club: ManagerClub, state: dict, roster:
         return 0.0
     moods = state.setdefault("mood", {}).setdefault(str(club.id), {})
     in_squad = {p.get("key") for p in (*xi, *bench)}
+    xi_keys = {p.get("key") for p in xi}
     cap = captain_key(club)
     captain_plays = bool(cap) and cap in {p.get("key") for p in xi}
     present = {e.get("key") for e in roster if e.get("kind") in MOODY}
@@ -88,10 +89,13 @@ async def before_round(db: AsyncSession, club: ManagerClub, state: dict, roster:
         key = e.get("key")
         if e.get("kind") not in MOODY or not key:
             continue
-        if key in in_squad:
+        # «Переговоры»: a player promised a place in the XI (role 2) sulks the
+        # first round he doesn't start; the others when left out of the squad.
+        promised = int(e.get("role") or 0) >= 2
+        if key in (xi_keys if promised else in_squad):
             moods[key] = 0
             continue
-        moods[key] = int(moods.get(key, 0)) + 1
+        moods[key] = max(need - 1, int(moods.get(key, 0))) + 1 if promised else int(moods.get(key, 0)) + 1
         if moods[key] == need:
             await notify(db, club.owner_id, NotificationType.manager_event, f"«{club.name}»: игрок недоволен 😤",
                          f"{e.get('name') or 'Игрок'} {need} тура не попадает в заявку и просит трансфер. "

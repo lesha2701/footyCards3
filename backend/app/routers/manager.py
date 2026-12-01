@@ -34,6 +34,14 @@ from app.schemas.manager import (
     ManagerSharesIn,
     ManagerTicketsIn,
     ManagerStadiumNameIn,
+    ManagerTalkOpenIn,
+    ManagerTalkOfferIn,
+    ManagerFreeAgentIn,
+    ManagerTalkAcceptIn,
+    ManagerCoachStartIn,
+    ManagerCoachSeekingIn,
+    ManagerCoachInjuryIn,
+    ManagerCoachOrdersIn,
     ManagerAlumnusPriceIn,
     ManagerFilialBuildIn,
     ManagerFilialNameIn,
@@ -44,6 +52,7 @@ from app.schemas.manager import (
     ManagerFilialOpenIn,
     ManagerFilialPickIn,
 )
+from app.services import manager_coaches, manager_depth, manager_free_agents, manager_show, manager_talks
 from app.services import manager_assistant, manager_budget, manager_dressing, manager_euro, manager_filial, manager_loans, manager_museum, manager_rivals, manager_scout, manager_scout_net, manager_stadium, manager_staff
 from app.services import manager_cup, manager_events, manager_exchange, manager_finance, manager_news, manager_perks, manager_service, manager_shop, manager_today
 
@@ -576,6 +585,17 @@ async def buy_alumnus(alumnus_id: int, db: AsyncSession = Depends(get_db), user:
 
 # --- «Скаутская миссия» (manager_scout) ---------------------------------------------------------
 
+@router.get("/free-agents")
+async def get_free_agents(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_free_agents.view(db, user)
+
+
+@router.post("/free-agents/sign")
+async def sign_free_agent(payload: ManagerFreeAgentIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_free:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_free_agents.sign(db, user, payload.index)
+
+
 @router.get("/scouting")
 async def get_scouting(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     return await manager_scout.view(db, user)
@@ -675,3 +695,103 @@ async def get_rivals(db: AsyncSession = Depends(get_db), user: User = Depends(ge
 @router.get("/museum")
 async def get_museum(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     return await manager_museum.view(db, user)
+
+
+# --- «Тренерский рынок», «Карьера тренера», «Переговоры», the squad depth, the star show --------
+
+def _terms(t) -> dict:
+    return {k: v for k, v in t.model_dump().items() if v is not None}
+
+
+@router.get("/coaches")
+async def coaches_market(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_coaches.market(db, user)
+
+
+@router.post("/coaches/fire")
+async def coaches_fire(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_coach_fire:{user.id}", max_calls=10, window_seconds=60)
+    return await manager_coaches.fire(db, user)
+
+
+@router.get("/coach/career")
+async def coach_career(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_coaches.career(db, user)
+
+
+@router.post("/coach/career")
+async def coach_career_start(payload: ManagerCoachStartIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_coaches.start(db, user, payload.trait)
+
+
+@router.post("/coach/seeking")
+async def coach_seeking(payload: ManagerCoachSeekingIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_coaches.set_seeking(db, user, payload.on)
+
+
+@router.post("/coach/orders")
+async def coach_orders(payload: ManagerCoachOrdersIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_coach_orders:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_coaches.set_orders(db, user, payload.formation, payload.style, payload.plan, payload.lineup)
+
+
+@router.post("/coach/injury")
+async def coach_injury(payload: ManagerCoachInjuryIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_coach_injury:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_coaches.set_injury(db, user, payload.key, payload.decision)
+
+
+@router.post("/coach/resign")
+async def coach_resign(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_coaches.resign(db, user)
+
+
+@router.get("/talks")
+async def talks_list(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return {"talks": await manager_talks.list_for(db, user)}
+
+
+@router.get("/talks/{talk_id}")
+async def talks_get(talk_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_talks.get(db, user, talk_id)
+
+
+@router.post("/talks")
+async def talks_open(payload: ManagerTalkOpenIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_talks:{user.id}", max_calls=30, window_seconds=60)
+    if payload.subject == "coach":
+        return await manager_talks.open_coach(db, user, payload.ref_id, _terms(payload.terms))
+    return await manager_talks.open_npc(db, user, payload.ref_id, payload.kind or "buy", _terms(payload.terms))
+
+
+@router.post("/talks/{talk_id}/offer")
+async def talks_offer(talk_id: int, payload: ManagerTalkOfferIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_talks:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_talks.offer(db, user, talk_id, _terms(payload.terms), payload.version)
+
+
+@router.post("/talks/{talk_id}/accept")
+async def talks_accept(talk_id: int, payload: ManagerTalkAcceptIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_talks:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_talks.accept(db, user, talk_id, payload.version)
+
+
+@router.post("/talks/{talk_id}/walk")
+async def talks_walk(talk_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_talks.walk(db, user, talk_id)
+
+
+@router.get("/squad")
+async def squad_depth(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_depth.depth(db, user)
+
+
+@router.post("/presentation/seen")
+async def presentation_seen(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    from app.services import manager_service as ms
+
+    club = await ms._owned_club(db, user.id, lock=True)
+    if club is not None:
+        manager_show.seen(club)
+        await db.commit()
+    return {"ok": True}

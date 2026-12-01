@@ -119,6 +119,8 @@ class ManagerContract(Base):
     assists: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     earned: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    # Clauses agreed in «Переговоры» (role, release fee, bonuses) — manager_talks.
+    terms: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
@@ -148,6 +150,8 @@ class ManagerNpc(Base):
     seasons_left: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     auto: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     goals: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Bonuses agreed with the agent: {"goal_bonus": € a goal or assist, "promo_bonus": € on promotion}.
+    terms: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -474,3 +478,67 @@ class ManagerFriendly(Base):
     data: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
+
+
+class ManagerCoach(Base):
+    """A head coach of the coach market (`kind` npc — generated, with a
+    character and a reputation) or a real user's coach career (`kind` user,
+    one row per user). `club_id` = the club he coaches now (one coach a club);
+    `wage` = euros per season for an npc, coins per season for a user (inside
+    the common wage cap); `orders` = a user-coach's tactics for his club;
+    `stats` = this season's rounds and the rounds he set the tactics for;
+    `history` = past seasons. Rules in manager_coaches.py."""
+
+    __tablename__ = "manager_coaches"
+    __table_args__ = (
+        Index("uq_manager_coaches_club", "club_id", unique=True,
+              postgresql_where=text("club_id IS NOT NULL"), sqlite_where=text("club_id IS NOT NULL")),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False, default="npc")
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True, unique=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    trait: Mapped[str] = mapped_column(String(16), nullable=False)
+    reputation: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
+    seasons: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    titles: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    club_id: Mapped[Optional[int]] = mapped_column(ForeignKey("manager_clubs.id", ondelete="SET NULL"), nullable=True)
+    wage: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    seasons_left: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    terms: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    orders: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    stats: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    history: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    seeking: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    market_key: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    hired_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class ManagerNegotiation(Base):
+    """«Переговоры»: a club and a coach / a user's player / a catalog
+    footballer's agent bargain over a contract in turns (`turn` club|other).
+    `terms` = the offer on the table, `ask` = the other side's last demand,
+    `hidden` = an npc's priorities and patience (never sent to the client),
+    `history` = the rounds. Rules in manager_talks.py."""
+
+    __tablename__ = "manager_negotiations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    club_id: Mapped[int] = mapped_column(ForeignKey("manager_clubs.id", ondelete="CASCADE"), nullable=False, index=True)
+    subject: Mapped[str] = mapped_column(String(8), nullable=False)
+    ref_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="open", index=True)
+    turn: Mapped[str] = mapped_column(String(8), nullable=False, default="other")
+    round: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    terms: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    ask: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    hidden: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    history: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    mood: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    deadline: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

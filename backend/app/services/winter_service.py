@@ -344,6 +344,22 @@ async def sync_collection(db: AsyncSession) -> Optional[tuple[int, datetime]]:
     return (int(collection_id), start) if want and now < start else None
 
 
+async def archived_collection(db: AsyncSession) -> Optional[int]:
+    """After the event the collection stays in the album as an archive: its
+    owners keep their cards on show and everyone sees what it was, while the
+    collection itself stays off (`sync_collection`), so nothing drops it."""
+    from app.services.game_config_service import get_config
+
+    config = await get_config(db)
+    collection_id = settings_of(config).get("collection_id") if config is not None else None
+    if not collection_id:
+        return None
+    start, end = window(config)
+    now = _now()
+    # It ran (the start has passed) and runs no more: over, or switched off.
+    return int(collection_id) if now >= start and not (bool(config.winter_enabled) and now < end) else None
+
+
 # --- «Новогодний календарь» -----------------------------------------------------
 
 async def _pack_on(db: AsyncSession, pack_id: Optional[int]) -> bool:

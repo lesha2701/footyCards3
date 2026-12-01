@@ -1,20 +1,20 @@
-"""«Главный тренер» with a character: the head coach of «Персонал» runs the
-match day himself — the formation and style of every league match, the
-«Установка на матч», the substitutions — and asks the president for the
-player his team lacks. Without a coach the president (and «Алиса», the
-assistant) does it.
+"""«Главный тренер» with a character runs the match day — the formation
+and style of every match, the «Установка на матч», the substitutions — and
+asks the president for the player his team lacks. The president has no
+tactics of his own: the coach owns them (a coach of the market, a real
+user-coach with his own orders, the owner's resident on the «Штат» seat, or,
+with nobody hired, the interim assistant coach) — see manager_coaches.
 
-The character is rolled at random when the coach is hired and kept in the
-office JSON (`office["coach"] = {"resident_id", "trait"}`); a coach hired
-before characters existed gets one from his resident id. The president may
-take the tactics back (`office["coach_auto"] = False`): the coach then only
-advises and keeps the substitutions.
+A resident's character is rolled at the hiring and kept in the office JSON
+(`office["coach"] = {"resident_id", "trait"}`); one hired before characters
+existed gets one from his resident id.
 
 Pure rules here, no DB except `coach_of`.
 """
 import random
 from typing import Optional
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.manager_club import ManagerClub
@@ -95,22 +95,71 @@ def trait_for(club: Optional[ManagerClub], resident_id: int) -> str:
 
 
 def auto(club: Optional[ManagerClub]) -> bool:
-    """Does the coach set the tactics (default), or the president himself?"""
-    return ((club.office if club else None) or {}).get("coach_auto", True) is not False
+    """The coach always sets the tactics (the president has no say since
+    the coach market; the old office["coach_auto"] is ignored)."""
+    return True
 
 
-async def coach_of(db: AsyncSession, club: ManagerClub) -> Optional[dict]:
-    """The hired head coach: {"trait", "resident_id", "name", "auto", **TRAITS[trait]}."""
+# «Травмы»: what a coach of this character does with an injured key player
+# (one of the XI's three best) — the rest are always rested.
+INJURY_CALL = {"gambler": "play", "pragmatist": "play", "motivator": "play", "englishman": "play",
+               "german": "rush", "strategist": "rush", "portuguese": "rush", "spaniard": "rush"}
+
+
+def injury_call(trait: str, star: bool, rounds: int) -> str:
+    """rest | rush | play — a hired / resident / interim coach decides himself."""
+    call = INJURY_CALL.get(trait, "rest") if star else "rest"
+    return "rest" if call == "rush" and rounds < 2 else call
+
+
+# Nobody hired: the assistant coach stands in and plays the squad's best formation.
+INTERIM = "strategist"
+INTERIM_NAME = "Помощник тренера (и. о.)"
+
+
+async def coach_of(db: AsyncSession, club: ManagerClub) -> dict:
+    """The head coach who runs the match day — always somebody:
+    {"trait", "person", "source" (npc | user | resident | interim), "orders", **TRAITS[trait]}.
+    A coach of the market or a user-coach (manager_coaches) first, then the
+    owner's resident on the «Главный тренер» seat, then the interim."""
+    from app.models.manager_club import ManagerCoach
     from app.models.town import TownResident
     from app.services import manager_staff as staff
 
+    hired = (await db.execute(select(ManagerCoach).where(ManagerCoach.club_id == club.id))).scalar_one_or_none()
+    if hired is not None:
+        trait = hired.trait if hired.trait in TRAITS else INTERIM
+        return {**TRAITS[trait], "trait": trait, "person": hired.name, "source": hired.kind, "coach_id": hired.id,
+                "user_id": hired.user_id, "orders": dict(hired.orders or {}), "reputation": hired.reputation, "auto": True}
     row = next((s for s in await staff.staff_of(db, club.id) if s.role == "coach"), None)
-    if row is None:
+    if row is not None:
+        resident = await db.get(TownResident, row.resident_id)
+        trait = trait_for(club, row.resident_id)
+        return {**TRAITS[trait], "trait": trait, "resident_id": row.resident_id, "source": "resident", "orders": {},
+                "person": resident.name if resident else TRAITS[trait]["name"], "auto": True, "rarity": row.rarity}
+    return {**TRAITS[INTERIM], "trait": INTERIM, "person": INTERIM_NAME, "source": "interim", "orders": {}, "auto": True}
+
+
+def lineup_of(boss: dict) -> Optional[list[str]]:
+    """A user-coach's chosen starters (entry keys), else None — the XI by rating."""
+    if boss.get("source") != "user":
         return None
-    resident = await db.get(TownResident, row.resident_id)
-    trait = trait_for(club, row.resident_id)
-    return {**TRAITS[trait], "trait": trait, "resident_id": row.resident_id,
-            "person": resident.name if resident else TRAITS[trait]["name"], "auto": auto(club), "rarity": row.rarity}
+    keys = (boss.get("orders") or {}).get("lineup")
+    return [str(k) for k in keys] if isinstance(keys, list) and keys else None
+
+
+def formation_of(boss: dict, roster: list[dict], fallback: str, formations: tuple[str, ...], fit) -> str:
+    """A user-coach's own formation, else his character's."""
+    own = (boss.get("orders") or {}).get("formation")
+    if own in formations:
+        return own
+    return formation_for(boss["trait"], roster, fallback, formations, fit)
+
+
+def fixed_style(boss: dict) -> Optional[str]:
+    """A user-coach's own style (then it is not read off the opponent)."""
+    own = (boss.get("orders") or {}).get("style")
+    return own if own in STYLES else None
 
 
 # --- match day ---------------------------------------------------------------------------
@@ -195,7 +244,10 @@ def out(coach: Optional[dict]) -> Optional[dict]:
     formation = coach.get("formation")
     return {
         "trait": coach["trait"], "name": coach["person"], "nation": coach["name"], "title": coach["title"],
-        "emoji": coach["emoji"], "about": coach["about"], "quote": coach["quote"], "auto": coach["auto"],
+        "emoji": coach["emoji"], "about": coach["about"], "quote": coach["quote"], "auto": True,
+        "source": coach.get("source"), "reputation": coach.get("reputation"),
+        "plan": coach.get("plan"), "wants": coach.get("wants"),
+        "subs": {"shift": int(coach.get("sub_shift", 0) or 0), "extra": int(coach.get("subs", 0) or 0)},
         "formation": formation_label(formation) if formation not in ("fit", None) else "под состав",
         "style": STYLE_LABELS.get(coach.get("style"), "под соперника" if coach.get("style") == "read" else ""),
     }

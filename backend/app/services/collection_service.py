@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from typing import Iterable, List, Optional
 
-from sqlalchemy import delete as sa_delete, func, select
+from sqlalchemy import delete as sa_delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -635,13 +635,17 @@ def stadium_effect_lines(stadium) -> list[str]:
     return lines
 
 
-async def get_album_overview(db: AsyncSession, user_id: int, search: Optional[str] = None) -> AlbumOverviewOut:
+async def get_album_overview(db: AsyncSession, user_id: int, search: Optional[str] = None,
+                             archived: frozenset[int] = frozenset()) -> AlbumOverviewOut:
+    """The album's pages: the active collections, plus `archived` — ended
+    events' collections, kept on show though nothing drops them any more."""
     pattern = f"%{search.lower()}%" if search else None
 
+    shown = CardCollection.is_active.is_(True)
+    if archived:
+        shown = or_(shown, CardCollection.id.in_(archived))
     collections = (
-        await db.execute(
-            select(CardCollection).where(CardCollection.is_active.is_(True)).order_by(CardCollection.sort_order)
-        )
+        await db.execute(select(CardCollection).where(shown).order_by(CardCollection.sort_order))
     ).scalars().all()
 
     summaries: List[AlbumCollectionSummaryOut] = []
@@ -668,6 +672,7 @@ async def get_album_overview(db: AsyncSession, user_id: int, search: Optional[st
                 is_complete=owned >= total, reward_coins=collection.reward_coins,
                 reward_pack_name=await _pack_name(db, collection.reward_pack_id),
                 reward_claimed=await _reward_claimed(db, user_id, collection.id),
+                archived=not collection.is_active and collection.id in archived,
             )
         )
 
@@ -707,7 +712,8 @@ async def get_album_overview(db: AsyncSession, user_id: int, search: Optional[st
 
 
 async def get_album_collection_detail(
-    db: AsyncSession, user_id: int, collection_id: int, search: Optional[str] = None
+    db: AsyncSession, user_id: int, collection_id: int, search: Optional[str] = None,
+    archived: frozenset[int] = frozenset(),
 ) -> AlbumCollectionDetailOut:
     if collection_id == OTHER_COLLECTION_ID:
         name, description, image_path = "Другие игроки", "", None
@@ -715,7 +721,7 @@ async def get_album_collection_detail(
         player_query = select(Player).where(Player.collection_id.is_(None), Player.is_active.is_(True))
     else:
         collection = await db.get(CardCollection, collection_id)
-        if collection is None or not collection.is_active:
+        if collection is None or not (collection.is_active or collection.id in archived):
             raise NotFoundError("Collection not found")
         name, description, image_path = collection.name, collection.description, collection.image_path
         reward_coins = collection.reward_coins

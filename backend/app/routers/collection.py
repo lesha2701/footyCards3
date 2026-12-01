@@ -108,7 +108,7 @@ async def get_album_overview_route(
     search: Optional[str] = None, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
 ):
     upcoming = dict(filter(None, [await anniversary_service.sync_collection(db), await winter_service.sync_collection(db)]))
-    out = await get_album_overview(db, user.id, search)
+    out = await get_album_overview(db, user.id, search, await _archived(db))
     for item in out.collections:
         if item.id in upcoming:
             item.available_from = upcoming[item.id]
@@ -121,10 +121,17 @@ async def get_album_collection_detail_route(
     user: User = Depends(get_current_user),
 ):
     upcoming = dict(filter(None, [await anniversary_service.sync_collection(db), await winter_service.sync_collection(db)]))
-    out = await get_album_collection_detail(db, user.id, collection_id, search)
+    archived = await _archived(db)
+    out = await get_album_collection_detail(db, user.id, collection_id, search, archived)
     if collection_id in upcoming:
         out.available_from = upcoming[collection_id]
+    out.archived = collection_id in archived
     return out
+
+
+async def _archived(db: AsyncSession) -> frozenset[int]:
+    """Ended events' collections, kept in the album as an archive."""
+    return frozenset(filter(None, [await anniversary_service.archived_collection(db), await winter_service.archived_collection(db)]))
 
 
 @router.get("/cards", response_model=Page[UserCardListItem])

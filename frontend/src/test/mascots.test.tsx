@@ -178,9 +178,10 @@ describe("mascot quest", () => {
     expect(await screen.findByText("stratego page")).toBeInTheDocument();
   });
 
-  it("shows a done quest on the mascot page, no «Перейти»", async () => {
+  it("shows a done quest on the mascot page folded into a cloud, opens it, no «Перейти»", async () => {
     api.view = { ...base, can_pick_starter: false, active: mascot, mascots: [mascot], quest: { ...quest, done: true } };
     wrap(<MascotsPage />);
+    fireEvent.click(await screen.findByTestId("mascot-quest-cloud"));
     expect(await screen.findByText("Задание выполнено!")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Перейти" })).not.toBeInTheDocument();
   });

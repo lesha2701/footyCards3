@@ -15,10 +15,12 @@ import {
   fetchManagerSummary,
   foundManagerClub,
   offerManagerContract,
-  releaseManagerNpc,
   respondManagerOffer,
   setManagerMarket,
-  signManagerNpc,
+  fetchManagerTalks,
+  openManagerTalk,
+  seenManagerPresentation,
+  type ManagerTalk,
   updateManagerClub,
   type ManagerCatalogFilter,
   type ManagerCatalogPlayer,
@@ -34,7 +36,6 @@ import {
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import EmptyState from "@/components/common/EmptyState";
 import leagueArt from "@/assets/manager/league.webp";
-import squadArt from "@/assets/manager/squad.webp";
 import transfersArt from "@/assets/manager/transfers.webp";
 import ShareButton from "@/components/common/ShareButton";
 import { CupPanel, NewsPanel } from "@/components/manager/CupNewsPanel";
@@ -42,27 +43,30 @@ import { ListSkeleton } from "@/components/common/Skeleton";
 import { IconCoin, IconProfile, IconSearch, IconTrophy } from "@/components/icons";
 import DressingRoom from "@/components/manager/DressingRoom";
 import EuroPanel from "@/components/manager/EuroPanel";
+import ContractActions from "@/components/manager/ContractActions";
+import FreeAgentsPanel from "@/components/manager/FreeAgentsPanel";
 import LoansPanel from "@/components/manager/LoansPanel";
 import MuseumPanel from "@/components/manager/MuseumPanel";
 import RivalsPanel from "@/components/manager/RivalsPanel";
 import ClubCardSheet from "@/components/manager/ClubCardSheet";
-import { ExtendNpcForm, RenewContractForm } from "@/components/manager/RenewForms";
 import AcademyPicker from "@/components/manager/AcademyPicker";
 import AnalyticsPanel from "@/components/manager/AnalyticsPanel";
-import CoachCard from "@/components/manager/CoachCard";
+import CoachCareerPanel from "@/components/manager/CoachCareerPanel";
+import CoachPanel from "@/components/manager/CoachPanel";
+import NegotiationScene from "@/components/manager/NegotiationScene";
+import SquadDepth from "@/components/manager/SquadDepth";
+import StarPresentation from "@/components/manager/StarPresentation";
 import MatchdayCard from "@/components/manager/MatchdayCard";
 import MatchPlanPanel from "@/components/manager/MatchPlanPanel";
 import SectionTitle from "@/components/manager/SectionTitle";
 import Stadium from "@/components/manager/Stadium";
 import TodayPanel, { Timeline } from "@/components/manager/TodayPanel";
 import Emblem, { KitShirt } from "@/components/manager/Emblem";
-import ManagerPitch from "@/components/manager/ManagerPitch";
 import PresidentTab from "@/components/manager/PresidentTab";
 import { ProspectClubSection, ProspectMeSection } from "@/components/manager/ProspectPanels";
 import DealCheck from "@/components/manager/DealCheck";
 import StaffTab, { StaffGarage } from "@/components/manager/StaffTab";
 import StyleTab from "@/components/manager/StyleTab";
-import TacticsPanel from "@/components/manager/TacticsPanel";
 import TransferLight, { windowOpen } from "@/components/manager/TransferLight";
 import { MIcon } from "@/lib/managerIcons";
 import { artOf } from "@/lib/gameArt";
@@ -124,6 +128,7 @@ export default function ManagerPage() {
   };
   const [error, setError] = useState<string | null>(null);
   const [windowSheet, setWindowSheet] = useState(false);
+  const [showSeen, setShowSeen] = useState(false);
   const onView = (v: ManagerView) => {
     setError(null);
     queryClient.setQueryData(["manager"], v);
@@ -254,6 +259,10 @@ export default function ManagerPage() {
           </>
         )}
       </AnimatePresence>
+      {club.presentation && !showSeen && (
+        <StarPresentation show={club.presentation} look={club.look}
+          onClose={() => { setShowSeen(true); void seenManagerPresentation().then(() => queryClient.invalidateQueries({ queryKey: ["manager"], exact: true })); }} />
+      )}
       {/* «Сейчас главное» lives on the club's own tab, under the tabs. */}
       {tab === "club" && <TodayPanel onTab={setTab} onError={onError} />}
       {tab === "club" && <ClubTab {...props} club={club} onTab={setTab} />}
@@ -263,7 +272,7 @@ export default function ManagerPage() {
         <section className="flex flex-col items-center gap-2 rounded-2xl bg-bg-surface p-6 text-center" data-testid="staff-locked">
           <MIcon code="tab_staff" emoji="👥" className="h-14 w-14" emojiClass="text-4xl" />
           <p className="font-display text-base font-bold text-ink-chalk">Персонал откроется после первого тура</p>
-          <p className="text-caption text-ink-mist">Главный тренер и отделы клуба за круглым столом, помощница и аналитик. Пока собери состав и выбери тактику.</p>
+          <p className="text-caption text-ink-mist">Главный тренер и отделы клуба за круглым столом, помощница и аналитик. Пока собери состав и найми главного тренера.</p>
           <button onClick={() => setTab("transfers")} className="mt-1 rounded-xl bg-floodlight px-4 py-2 text-sm font-bold text-bg-base">К трансферам</button>
         </section>
       ))}
@@ -383,34 +392,30 @@ function MeCorner(props: TabProps) {
 
 // --- club ---------------------------------------------------------------------------
 
-type ClubSub = "squad" | "tactics" | "league" | "style";
+type ClubSub = "squad" | "coach" | "league" | "style";
 
 function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: ManagerClub; onTab: (t: string) => void }) {
   const [sub, setSub] = useState<ClubSub>("squad");
   useFocusTarget((t) => {
     if (t === "incoming") setSub("squad");
-    if (t === "tactics" || t === "events") setSub("tactics");
+    if (t === "tactics" || t === "events" || t === "coach") setSub("coach");
     if (t === "style") setSub("style");
     if (t === "table") setSub("league");
   });
   const [confirm, setConfirm] = useState<{ title: string; text: string; run: () => void } | null>(null);
   const patch = useMutation({ mutationFn: updateManagerClub, onSuccess: onView, onError });
-  const release = useMutation({ mutationFn: (id: number) => endManagerContract(id), onSuccess: onView, onError });
   const cancel = useMutation({ mutationFn: (id: number) => cancelManagerOffer(id), onSuccess: onView, onError });
   const respond = useMutation({
     mutationFn: ({ id, accept }: { id: number; accept: boolean }) => respondManagerOffer(id, accept), onSuccess: onView, onError,
   });
-  const sellNpc = useMutation({ mutationFn: (id: number) => releaseManagerNpc(id), onSuccess: onView, onError });
-  const [renewing, setRenewing] = useState<string | null>(null);
-  const done = (v: ManagerView) => { onView(v); setRenewing(null); };
   const locked = club.trade_locked;
   const rules = view.rules;
   return (
     <div className="flex flex-col gap-4" data-testid="manager-club">
-      {sub !== "style" && <MatchdayCard view={view} club={club} onTactics={() => setSub("tactics")} onLeague={() => setSub("league")} />}
+      {sub !== "style" && <MatchdayCard view={view} club={club} onTactics={() => setSub("coach")} onLeague={() => setSub("league")} />}
 
       <div className="grid grid-cols-4 gap-1 rounded-xl bg-bg-surface p-1" data-testid="club-subtabs">
-        {([["squad", "Состав"], ["tactics", "Тактика"], ["league", "Лига"], ["style", "Стиль"]] as [ClubSub, string][]).map(([id, label]) => (
+        {([["squad", "Состав"], ["coach", "Тренер"], ["league", "Лига"], ["style", "Стиль"]] as [ClubSub, string][]).map(([id, label]) => (
           <button key={id} onClick={() => setSub(id)}
             className={`rounded-lg py-2 text-xs font-semibold ${sub === id ? "bg-floodlight text-bg-base" : "text-ink-mist"}`}>{label}</button>
         ))}
@@ -447,29 +452,6 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
 
 
       {sub === "squad" && <>
-      <div className="-mb-2 flex items-center justify-between gap-2 px-1">
-        <h2><SectionTitle art={squadArt}>Состав · {club.squad.formation}</SectionTitle></h2>
-        <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-micro font-bold text-ink-chalk">рейтинг {club.squad.rating}</span>
-      </div>
-      <ManagerPitch xi={club.squad.xi} formation={club.squad.formation} />
-      {(club.squad.kids > 0 || club.live_count < rules.max_live) && (
-        <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4 ring-1 ring-amber-300/25" data-testid="refill">
-          <h2 className="font-display text-base font-bold text-ink-chalk">➕ Пополнить состав</h2>
-          <p className="-mt-1 text-caption text-ink-mist">
-            {club.squad.kids > 0
-              ? <><b className="text-amber-300">{club.squad.kids} мест пустует.</b> Не успеешь — при старте сезона система сама возьмёт в аренду средних футболистов.</>
-              : `Ещё ${rules.max_live - club.live_count} мест для «Моих игроков» других пользователей.`}
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => { onTab("transfers"); goTo("users"); }} className="rounded-xl bg-floodlight py-2.5 text-xs font-bold text-bg-base">🤝 Игроки ({club.live_count}/{rules.max_live})</button>
-            <button onClick={() => { onTab("transfers"); goTo("market"); }} className="rounded-xl bg-bg-raised py-2.5 text-xs font-bold text-ink-chalk">📋 Футболисты</button>
-          </div>
-          {club.academy_options.length === 0 && <p className="text-micro text-ink-mist">🎓 Игрок академии выпадает в паке «Академия» — он всегда в старте.</p>}
-        </section>
-      )}
-      <Bench squad={club.squad} />
-      <DressingRoom onError={onError} />
-
       {club.incoming.length > 0 && (
         <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4 ring-1 ring-accent-lime/50" data-focus="incoming">
           <h2 className="font-display text-base font-bold text-ink-chalk">💰 Запросы на твоих игроков</h2>
@@ -495,6 +477,25 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
           ))}
         </section>
       )}
+      <SquadDepth rating={club.squad.rating}
+        actions={(p) => <ContractActions p={p} view={view} club={club} onView={onView} onError={onError} ask={setConfirm} />} />
+      {(club.squad.kids > 0 || club.live_count < rules.max_live) && (
+        <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4 ring-1 ring-amber-300/25" data-testid="refill">
+          <h2 className="font-display text-base font-bold text-ink-chalk">➕ Пополнить состав</h2>
+          <p className="-mt-1 text-caption text-ink-mist">
+            {club.squad.kids > 0
+              ? <><b className="text-amber-300">{club.squad.kids} мест пустует.</b> Не успеешь — при старте сезона система сама возьмёт в аренду средних футболистов.</>
+              : `Ещё ${rules.max_live - club.live_count} мест для «Моих игроков» других пользователей.`}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={() => { onTab("transfers"); goTo("users"); }} className="rounded-xl bg-floodlight py-2.5 text-xs font-bold text-bg-base">🤝 Игроки ({club.live_count}/{rules.max_live})</button>
+            <button onClick={() => { onTab("transfers"); goTo("market"); }} className="rounded-xl bg-bg-raised py-2.5 text-xs font-bold text-ink-chalk">📋 Футболисты</button>
+          </div>
+          {club.academy_options.length === 0 && <p className="text-micro text-ink-mist">🎓 Игрок академии выпадает в паке «Академия» — он всегда в старте.</p>}
+        </section>
+      )}
+      <DressingRoom onError={onError} />
+
 
       {club.academy_options.length > 0 && (
         <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4">
@@ -514,42 +515,9 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
 
       <ProspectClubSection view={view} club={club} busy={patch.isPending} onStarts={(on) => patch.mutate({ prospect_starts: on })} />
 
-      {(club.contracts.length > 0 || club.offers_sent.length > 0) && (
-      <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4">
-        <h2 className="font-display text-base font-bold text-ink-chalk">🤝 Игроки пользователей · {club.live_count}/{rules.max_live}</h2>
-        {club.contracts.map((c) => (
-          <div key={c.id} className="flex flex-col gap-2 rounded-xl bg-bg-raised p-2.5">
-            <div className="flex items-start gap-2">
-              <span className="min-w-0 flex-1">
-                <NameLine name={c.player_name} position={c.position} rating={c.rating} tags={<>
-                  {c.kind === "loan" && <span className="shrink-0 rounded bg-white/10 px-1 text-micro font-normal text-ink-mist">аренда</span>}
-                  {c.status === "on_loan" && <span className="shrink-0 rounded bg-white/10 px-1 text-micro font-normal text-ink-mist">в аренде</span>}
-                </>} />
-                <span className="block text-micro text-ink-mist">
-                  <span className="break-words">{c.owner_name}</span> · {eur(c.value ?? 0)} · {c.wage} мон./сезон ·{" "}
-                  <span className={c.seasons_left <= 0 ? "text-amber-300" : undefined}>{c.seasons_left <= 0 ? "последний сезон" : `сезонов ${c.seasons_left}`}</span>
-                  {" "}· ⚽ {c.goals} 🅰️ {c.assists}
-                </span>
-              </span>
-              {!locked && c.status === "active" && (
-                <button onClick={() => setConfirm({ title: `Отпустить ${c.player_name}?`, text: "Контракт будет расторгнут, игрок станет свободным.", run: () => release.mutate(c.id) })}
-                  className="shrink-0 rounded-lg bg-bg-surface px-2.5 py-1.5 text-micro text-ink-mist">Отпустить</button>
-              )}
-            </div>
-            {c.status === "active" && c.kind !== "loan" && (
-              club.offers_sent.some((o) => o.kind === "renew" && o.user_id === c.user_id && (o.subject ?? "player") === (c.subject ?? "player")) ? (
-                <p className="text-micro text-ink-mist">✉️ Новый контракт предложен — ждём ответа игрока</p>
-              ) : (
-                <button onClick={() => setRenewing(renewing === `c${c.id}` ? null : `c${c.id}`)}
-                  className="rounded-lg bg-bg-surface py-1.5 text-xs font-semibold text-ink-chalk">
-                  ✍️ {c.seasons_left <= 0 ? "Продлить контракт" : "Новый контракт"}
-                </button>
-              )
-            )}
-            {renewing === `c${c.id}` && <RenewContractForm contract={c} view={view} club={club} onDone={done} onError={onError} />}
-            {c.status === "active" && <ShareButton kind="manager_transfer" id={c.id} label="Here we go! — поделиться" compact />}
-          </div>
-        ))}
+      {club.offers_sent.length > 0 && (
+      <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-3" data-testid="offers-sent">
+        <h2 className="font-display text-sm font-bold text-ink-chalk">✉️ Отправленные предложения</h2>
         {club.offers_sent.map((c) => (
           <div key={c.id} className="flex items-center gap-2 rounded-xl border border-dashed border-white/10 p-2.5">
             <span className="min-w-0 flex-1 text-micro text-ink-mist">
@@ -566,74 +534,12 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
 
       )}
 
-      {club.npcs.length > 0 && (
-      <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4">
-        <h2 className="font-display text-base font-bold text-ink-chalk">📋 Футболисты</h2>
-        {club.npcs.map((n) => {
-          const ends = n.seasons_left <= 0;
-          const canExtend = !locked && (n.kind === "loan" ? ends : n.seasons_left < 3);
-          return (
-            <div key={n.id} className="flex flex-col gap-2 rounded-xl bg-bg-raised p-2.5">
-              <div className="flex items-center gap-2">
-                <span className="w-9 shrink-0 font-mono text-micro text-ink-mist">{n.position}</span>
-                <span className="min-w-0 flex-1">
-                  <NameLine name={n.name} className="text-sm" tags={
-                    <span className={`shrink-0 rounded px-1 text-micro ${ends ? "bg-amber-400/15 text-amber-300" : "bg-white/10 text-ink-mist"}`}>
-                      {n.kind === "loan" ? (n.auto ? "авто-аренда" : "аренда") : ends ? "последний сезон" : `контракт ${n.seasons_left} сез.`}
-                    </span>
-                  } />
-                  <span className="block text-micro text-ink-mist">{eur(n.value)} · зарплата {eur(n.wage)}/сезон{n.goals > 0 && ` · ⚽ ${n.goals}`}</span>
-                </span>
-                <b className="shrink-0 text-sm text-ink-chalk">{n.rating}</b>
-                {canExtend && (
-                  <button onClick={() => setRenewing(renewing === `n${n.id}` ? null : `n${n.id}`)}
-                    className="shrink-0 rounded-lg bg-bg-surface px-2 py-1.5 text-micro font-semibold text-ink-chalk">Продлить</button>
-                )}
-                {!locked && (
-              <button
-                onClick={() => setConfirm({
-                  title: n.kind === "buy" ? `Продать ${n.name}?` : `Вернуть ${n.name} из аренды?`,
-                  text: n.kind === "buy" ? `В бюджет вернётся ${eur(n.sell_back)}.` : "Деньги за аренду не возвращаются.",
-                  run: () => sellNpc.mutate(n.id),
-                })}
-                className="shrink-0 rounded-lg bg-bg-surface px-2 py-1.5 text-micro text-ink-mist"
-              >
-                {n.kind === "buy" ? "Продать" : "Вернуть"}
-              </button>
-                )}
-              </div>
-              {renewing === `n${n.id}` && <ExtendNpcForm npc={n} club={club} onDone={done} onError={onError} />}
-            </div>
-          );
-        })}
-      </section>
-      )}
       </>}
 
-      {sub === "tactics" && <>
-      {club.coach && (
-        <CoachCard coach={club.coach} busy={patch.isPending} onAuto={(auto) => patch.mutate({ coach_auto: auto })}
-          onAsk={() => { onTab("transfers"); goTo("market"); }} />
-      )}
+      {sub === "coach" && <>
+      <CoachPanel club={club} onError={onError} />
       <AnalyticsPanel pass={view.shop.passes?.find((p) => p.code === "analytics")} onError={onError} />
       <MatchPlanPanel onError={onError} />
-
-      <TacticsPanel
-        style={club.style} formation={club.formation} rules={rules.tactics} busy={patch.isPending} onChange={(p) => patch.mutate(p)}
-        next={club.next_match && {
-          ...club.next_match,
-          detail: [club.next_match.owner_name, club.next_match.rating != null ? `рейтинг ${club.next_match.rating}` : null].filter(Boolean).join(" · "),
-        }}
-        note="Тактику можно менять и во время сезона — она действует со следующего тура."
-        help={<>
-          <p>1. <b className="text-ink-chalk">Состав.</b> 11 игроков по схеме: твой «Мой игрок» и игрок академии всегда в старте, остальные — сильнейшие по позиции. Игрок не на своей позиции играет слабее.</p>
-          <p>2. <b className="text-ink-chalk">Тактика.</b> Стиль даёт % к рейтингу своих линий, схема — небольшой крен в атаку или защиту. Если твой стиль бьёт стиль соперника, все твои игроки получают +{rules.tactics.edge_pct}%.</p>
-          <p>3. <b className="text-ink-chalk">Игра.</b> Движок разыгрывает владение и моменты: полузащита борется за мяч, нападающие — с защитниками в дуэлях, удары — против вратаря. Чем выше рейтинги в нужной зоне, тем больше и опаснее моменты. Навыки и артефакты «Моих игроков» тоже работают.</p>
-          <p>4. <b className="text-ink-chalk">Случай.</b> Футбол есть футбол: слабый иногда побеждает, но на дистанции сезона решает сила и тактика.</p>
-          <p>5. <b className="text-ink-chalk">Итог.</b> 3 очка за победу, 1 за ничью. Клуб получает € за результат и билеты на домашних матчах, «Мои игроки» — опыт и статистику для «Золотого мяча».</p>
-        </>}
-      />
-
       </>}
 
       <ConfirmDialog
@@ -653,38 +559,6 @@ function ClubTab({ view, club, onView, onError, onTab }: TabProps & { club: Mana
  * position and tags always stay visible (phones). */
 /** The matchday bench (they come on for tired starters after the hour)
  * and, under it, the players left out of the squad. */
-function Bench({ squad }: { squad: ManagerClub["squad"] }) {
-  const subs = squad.bench.filter((p) => p.sub);
-  const rest = squad.bench.filter((p) => !p.sub);
-  const size = squad.bench_size ?? subs.length;
-  return (
-    <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-3" data-testid="bench">
-      <div className="flex items-baseline justify-between">
-        <p className="text-micro font-bold uppercase tracking-wide text-ink-mist">🔄 Скамейка · {subs.length}/{size}</p>
-        <p className="text-[10px] text-ink-mist">в заявке {squad.xi.length + subs.length}</p>
-      </div>
-      {subs.length > 0 ? (
-        <div className="grid grid-cols-2 gap-1.5">
-          {subs.map((p) => (
-            <span key={p.key} className="flex items-center gap-1.5 rounded-lg bg-bg-raised px-2 py-1.5 text-micro text-ink-chalk">
-              <span className="w-8 shrink-0 font-mono text-ink-mist">{p.position}</span>
-              <span className="min-w-0 flex-1 truncate">
-                {(p.kind === "prospect" || p.subject === "prospect") && "🧒 "}{(p.kind === "graduate" || p.subject === "graduate") && "🎓 "}{p.kind === "alum" && `${p.flag ?? "🌍"} `}{p.name}
-              </span>
-              <b>{p.rating}</b>
-            </span>
-          ))}
-        </div>
-      ) : (
-        <p className="text-caption text-ink-mist">Запасных нет — после {squad.sub_from ?? 60}-й минуты уставших некем заменить. Возьми ещё игроков в «Трансферах».</p>
-      )}
-      <p className="text-[10px] leading-snug text-ink-mist">После {squad.sub_from ?? 60}-й минуты основа устаёт, и тренер выпускает свежих: замен за матч до {squad.subs_max ?? 3}.</p>
-      {rest.length > 0 && (
-        <p className="text-[10px] text-ink-mist">Вне заявки: {rest.map((p) => `${p.name} ${p.rating}`).join(", ")}</p>
-      )}
-    </section>
-  );
-}
 
 function NameLine({ name, position, rating, tags, className = "text-sm font-semibold" }: {
   name: string; position?: string | null; rating?: number | null; tags?: ReactNode; className?: string;
@@ -736,7 +610,8 @@ function TransfersTab({ view, club, onView, onError }: TabProps & { club: Manage
       {section !== "me" && <BudgetBar club={club} />}
       {club.trade_locked && section !== "me" && <p className="rounded-xl bg-amber-400/10 px-3 py-2 text-caption text-amber-300">Идёт сезон — сделки откроются после последнего тура.</p>}
       {section === "users" && <UsersMarket view={view} club={club} onView={onView} onError={onError} />}
-      {section === "catalog" && <Catalog club={club} analyst={!!view.shop.passes?.find((x) => x.code === "analytics")?.active} onView={onView} onError={onError} />}
+      {section === "catalog" && <FreeAgentsPanel onError={onError} />}
+      {section === "catalog" && <Catalog club={club} analyst={!!view.shop.passes?.find((x) => x.code === "analytics")?.active} onError={onError} />}
       {section === "scout" && <Scout club={club} />}
       {section === "moves" && <><LoansPanel onError={onError} /><Moves /></>}
       {section === "me" && <MeTab view={view} onView={onView} onError={onError} />}
@@ -959,7 +834,7 @@ function Scout({ club }: { club: ManagerClub }) {
 
 const AFFORD: [ManagerCatalogFilter["afford"], string][] = [["loan", "💶 По карману: аренда"], ["buy", "💶 По карману: покупка"], [null, "Все цены"]];
 
-function Catalog({ club, analyst = false, onView, onError }: { club: ManagerClub; analyst?: boolean; onView: (v: ManagerView) => void; onError: (e: unknown) => void }) {
+function Catalog({ club, analyst = false, onError }: { club: ManagerClub; analyst?: boolean; onError: (e: unknown) => void }) {
   const queryClient = useQueryClient();
   const [line, setLine] = useState<ManagerLine | null>(null);
   const [q, setQ] = useState("");
@@ -978,11 +853,18 @@ function Catalog({ club, analyst = false, onView, onError }: { club: ManagerClub
     getNextPageParam: (last, pages) => (last.more ? pages.reduce((n, p) => n + p.players.length, 0) : undefined),
     placeholderData: keepPreviousData,
   });
+  const [talk, setTalk] = useState<ManagerTalk | null>(null);
+  // «Переговоры» with the footballer's agent: wage, length, his fee.
   const sign = useMutation({
-    mutationFn: ({ id, kind }: { id: number; kind: "buy" | "loan" }) => signManagerNpc(id, kind, seasons),
-    onSuccess: (v) => { hapticNotify("success"); onView(v); setOpen(null); void queryClient.invalidateQueries({ queryKey: ["manager", "catalog"] }); },
+    mutationFn: ({ id, kind }: { id: number; kind: "buy" | "loan" }) => openManagerTalk({ subject: "npc", ref_id: id, kind, terms: { seasons } }),
+    onSuccess: (t) => setTalk(t),
     onError,
   });
+  const closeTalk = () => {
+    setTalk(null); setOpen(null);
+    void queryClient.invalidateQueries({ queryKey: ["manager"], exact: true });
+    void queryClient.invalidateQueries({ queryKey: ["manager", "catalog"] });
+  };
   const players = data?.pages.flatMap((p) => p.players) ?? [];
   const maxRating = data?.pages[0]?.max_rating;
   const chip = (on: boolean) => `shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${on ? "bg-accent-cyan text-bg-base" : "bg-bg-surface text-ink-mist"}`;
@@ -1023,6 +905,7 @@ function Catalog({ club, analyst = false, onView, onError }: { club: ManagerClub
           onToggle={() => setOpen(open === p.player_id ? null : p.player_id)} onSeasons={setSeasons}
           onSign={(kind) => sign.mutate({ id: p.player_id, kind })} />
       ))}
+      {talk && <NegotiationScene talkId={talk.id} initial={talk} division={club.division} onClose={closeTalk} />}
       {hasNextPage && (
         <button disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}
           className="rounded-xl bg-bg-surface py-2.5 text-sm font-semibold text-ink-chalk disabled:opacity-50">
@@ -1066,14 +949,18 @@ function CatalogRow({ p, club, open, seasons, busy, analyst, onError, onToggle, 
           <div className="grid grid-cols-2 gap-2">
             <button disabled={busy || p.value + p.wage_now > club.free_budget} onClick={() => onSign("buy")}
               className="rounded-lg bg-floodlight py-2 text-xs font-bold text-bg-base disabled:opacity-40">
-              Купить · {eur(p.value)}
+              🤝 Купить · {eur(p.value)}
             </button>
-            <button disabled={busy || p.loan_fee + p.wage_now > club.free_budget} onClick={() => onSign("loan")}
+            <button disabled={busy || p.loan_fee + (p.loan_wage_now ?? p.wage_now) > club.free_budget} onClick={() => onSign("loan")}
               className="rounded-lg bg-bg-surface py-2 text-xs font-bold text-ink-chalk disabled:opacity-40">
-              Аренда · {eur(p.loan_fee)}
+              🤝 Аренда · {eur(p.loan_fee)}
             </button>
           </div>
-          <p className="text-micro text-ink-mist">+ зарплата {eur(p.wage_now)} за каждый сезон, списывается при старте сезона.</p>
+          <div className="grid grid-cols-2 gap-2 text-[10px] leading-snug text-ink-mist" data-testid="buy-vs-loan">
+            <p><b className="text-emerald-300">Покупка:</b> зарплата {eur(p.wage_now)}/сезон, продлевается бесплатно, после сезона в клубе продашь за {eur(Math.round(p.value * 0.7))}; звезду встречает стадион.</p>
+            <p><b className="text-orange-300">Аренда:</b> на сезон, зарплата {eur(p.loan_wage_now ?? p.wage_now)}/сезон (наценка клуба-владельца), в стоимость клуба почти не идёт.</p>
+          </div>
+          <p className="text-micro text-ink-mist">Условия обсудите с агентом: зарплата, срок, его комиссия.</p>
           <DealCheck enabled={analyst} kind="npc" targetId={p.player_id} onError={onError} />
         </div>
       )}
@@ -1252,6 +1139,9 @@ function MeTab({ view, onView, onError }: TabProps) {
   const market = useMutation({ mutationFn: (open: boolean) => setManagerMarket(open), onSuccess: onView, onError });
   const leave = useMutation({ mutationFn: (id: number) => endManagerContract(id), onSuccess: onView, onError });
   const c = view.contract;
+  const { data: talks } = useQuery({ queryKey: ["manager", "talks"], queryFn: fetchManagerTalks, enabled: view.offers.length > 0 });
+  const [talk, setTalk] = useState<ManagerTalk | null>(null);
+  const talkOf = (offerId: number) => talks?.talks.find((t) => t.subject === "player" && t.status === "open" && t.side === "other" && t.ref_id === offerId);
   return (
     <div className="flex flex-col gap-3" data-testid="manager-me">
       {view.my_value != null && (
@@ -1315,6 +1205,12 @@ function MeTab({ view, onView, onError }: TabProps) {
             {o.fee > 0 && <> · клубу {eur(o.fee)}</>}
             {o.kind !== "sign" && o.kind !== "renew" && <> · {o.club_agreed ? "твой клуб согласен" : "ждём ответ твоего клуба"}</>}
           </p>
+          {!o.player_agreed && talkOf(o.id) && (
+            <button onClick={() => setTalk(talkOf(o.id) ?? null)} data-testid={`offer-talk-${o.id}`}
+              className="rounded-xl bg-amber-400/15 py-2.5 text-sm font-bold text-amber-200 ring-1 ring-amber-300/40">
+              🤝 Переговоры: обсудить условия{talkOf(o.id)?.my_turn ? " — твой ход" : ""}
+            </button>
+          )}
           {o.player_agreed ? (
             <p className="text-micro text-accent-lime">Ты согласился — ждём твой клуб</p>
           ) : (
@@ -1325,6 +1221,8 @@ function MeTab({ view, onView, onError }: TabProps) {
           )}
         </section>
       ))}
+      <CoachCareerPanel onError={onError} />
+      {talk && <NegotiationScene talkId={talk.id} initial={talk} onClose={() => setTalk(null)} onDone={() => setTalk(null)} />}
       <ConfirmDialog
         open={leaving}
         title="Уйти из клуба?"

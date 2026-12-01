@@ -55,14 +55,11 @@ describe("zames engine", () => {
 
   it("blocking in front takes only chip damage", () => {
     const s = createGame("derby", 5);
-    for (let f = 0; f < 60 * 3; f++) step(s, 1 / 60, []); // rivals walk in
+    lone(s, "runt", s.hero.x + 20, 9999, 0.86);
+    s.hero.face = 1;
     const hp0 = s.hero.hp;
     step(s, 1 / 60, [{ k: "hold" }]);
-    for (let f = 0; f < 60 * 6; f++) {
-      const near = s.enemies.find((e) => !e.ko);
-      if (near) s.hero.face = near.x >= s.hero.x ? 1 : -1;
-      step(s, 1 / 60, []);
-    }
+    for (let f = 0; f < 60 * 6; f++) step(s, 1 / 60, []);
     expect(s.hero.act).toBe("block");
     expect(hp0 - s.hero.hp).toBeLessThan(15);
   });
@@ -78,6 +75,34 @@ function lone(s: State, kind: Fighter["kind"], x: number, hp: number, scale: num
   s.enemies.push(e);
   return e;
 }
+
+describe("zames rivals go for a hero standing still", () => {
+  it.each(["runt", "brute", "drummer", "loud"] as const)("a lone %s hurts him", (kind) => {
+    const s = createGame("endless", 4);
+    lone(s, kind, s.hero.x + 25, 60, 1);
+    const hp0 = s.hero.hp;
+    for (let f = 0; f < 60 * 6; f++) step(s, 1 / 60, []);
+    expect(s.hero.hp).toBeLessThan(hp0);
+  });
+
+  it("everyone in a crowd of six takes a swing in turn", () => {
+    const s = createGame("endless", 4);
+    const crowd = [0, 1, 2, 3, 4, 5].map((i) => {
+      const e = lone(s, i === 2 ? "drummer" : "runt", s.hero.x + (i % 2 ? 18 : -18) + i, 9999, 1);
+      e.id = 200 + i;
+      e.z = 4 + i * 2;
+      return e;
+    });
+    const swung = new Set<number>();
+    for (let f = 0; f < 60 * 20; f++) {
+      s.hero.hp = s.hero.maxHp; // he must not go down before everyone had a go
+      step(s, 1 / 60, []);
+      for (const e of crowd) if (e.act === "strike") swung.add(e.id);
+      s.events.length = 0;
+    }
+    expect(swung.size).toBe(crowd.length);
+  });
+});
 
 describe("zames throwers", () => {
   it("a spit hurts a hero standing still", () => {

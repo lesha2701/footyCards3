@@ -117,8 +117,10 @@ async def _coach_ask(db: AsyncSession, club: ManagerClub, config) -> Optional[di
     from app.services import manager_coach as coach, manager_staff as staff
 
     boss = await coach.coach_of(db, club)
-    if boss is None:
-        return None
+    if boss["source"] == "interim":
+        return {"code": "coach_hire", "icon": "🧢",
+                "text": "Найми главного тренера до старта сезона — иначе клуб сам назначит слабого",
+                "tab": "club", "target": "coach", "urgent": True}
     squad = await ms.squad_view(db, club, config)
     ask = coach.request(boss["trait"], squad["xi"], lambda p: ms._category(ms.Position(p["position"])))
     if ask is None:

@@ -83,6 +83,9 @@ from app.services import manager_staff as staff
 from app.services import manager_assistant as assistant, manager_conflicts as conflicts, manager_press as press
 from app.services import manager_budget
 from app.services import manager_coach as coach
+from app.services import manager_bonuses as bonuses
+from app.services import manager_coaches as coaches
+from app.services import manager_show as show
 from app.services import manager_dressing as dressing
 from app.services import manager_scout_net as scout_net
 from app.services import manager_loans as loans
@@ -348,7 +351,32 @@ def npc_terms(rating: int, config, division: Optional[int] = None, discount_pct:
     return {
         "value": value, "wage": wage, "wage_now": pay,
         "loan_fee": _nice(value * config.manager_loan_fee_pct / 100 * (100 - max(0, min(90, loan_cut_pct))) / 100), "sell_back": _nice(value * config.manager_sell_back_pct / 100),
+        # A loan's wage carries the lender's premium (finance loan_wage_premium_pct).
+        "loan_wage_now": pay * (100 + int(finance.cfg(config)["loan_wage_premium_pct"])) // 100,
     }
+
+
+def npc_base_wage(terms: dict, kind: str, config) -> int:
+    """The base wage a catalog footballer asks: a loan's carries the lender's premium."""
+    if kind != "loan":
+        return int(terms["wage"])
+    return int(terms["wage"]) * (100 + int(finance.cfg(config)["loan_wage_premium_pct"])) // 100
+
+
+def squad_worth(squad: dict, config) -> int:
+    """What the squad adds to the club value: loaned players count only
+    `value_loan_pct` % — they are not the club's."""
+    pct = int(finance.cfg(config)["value_loan_pct"])
+    return sum(int(p.get("value", 0) or 0) * (pct if p.get("loan") else 100) // 100 for p in (*squad["xi"], *squad["bench"]))
+
+
+async def sell_back_of(db: AsyncSession, npc: ManagerNpc, rating: int, config) -> int:
+    """A bought footballer kept through a season start sells back for
+    `sell_back_kept_pct`, one bought this window for manager_sell_back_pct."""
+    last = (await db.execute(select(func.max(ManagerSeason.started_at)))).scalar_one_or_none()
+    kept = last is not None and ensure_aware(npc.created_at) < ensure_aware(last)
+    pct = int(finance.cfg(config)["sell_back_kept_pct"]) if kept else int(config.manager_sell_back_pct)
+    return _nice(value_of(rating, config) * pct / 100)
 
 
 def live_value(rating: int, contract: Optional[ManagerContract], config, extra_pct: int = 0) -> int:
@@ -611,7 +639,8 @@ async def build_pool(db: AsyncSession, club: ManagerClub, config) -> tuple[list[
         key = f"live:{c.id}"
         entries.append({"key": key, "kind": "live", "ref": c.id, "user_id": c.user_id, "owner_name": _name(users.get(c.user_id)),
                         "name": card.player.display_name, "position": card.player.position.value, "rating": card.player.rating,
-                        "loan": c.kind == "loan", "subject": _subject(c), **looks(c.user_id, _subject(c))})
+                        "loan": c.kind == "loan", "subject": _subject(c), "role": (c.terms or {}).get("role"),
+                        **looks(c.user_id, _subject(c))})
         cards[key] = card
     npcs = await _npcs(db, club.id)
     players = {p.id: p for p in (await db.execute(select(Player).where(Player.id.in_({n.player_id for n in npcs} or {0})))).scalars().all()}
@@ -628,22 +657,27 @@ async def build_pool(db: AsyncSession, club: ManagerClub, config) -> tuple[list[
     return entries, cards
 
 
-def pick_xi(entries: list[dict], club_name: str, filler_rating: int, formation: str = DEFAULT_FORMATION) -> tuple[list[dict], list[dict]]:
-    """The formation's XI: the owner's own player and his academy card always
-    start (at the best free slot of their line), then the strongest of the
-    rest (ideal position first); the others sit on the bench; empty slots
-    get academy kids."""
+def pick_xi(entries: list[dict], club_name: str, filler_rating: int, formation: str = DEFAULT_FORMATION,
+            lineup: Optional[list[str]] = None) -> tuple[list[dict], list[dict]]:
+    """The formation's XI: a user-coach's chosen starters first (`lineup`,
+    in his order), then the owner's own player and his academy card (at the
+    best free slot of their line), then the strongest of the rest (ideal
+    position first); the others sit on the bench; empty slots get academy
+    kids — a chosen one missing (hurt, sold) is simply replaced."""
     slots = get_formation_slots(tactics.clean_formation(formation))
     taken: dict[str, dict] = {}
     bench = []
     priority = {"own": 0, "academy": 1}
+    chosen = {k: i for i, k in enumerate(lineup or [])}
 
-    def rank(x: dict) -> int:
+    def rank(x: dict) -> tuple:
+        if x.get("key") in chosen:
+            return (-1, chosen[x["key"]])
         # The prospect always starts only when the owner said so.
-        return 1 if x["kind"] == "prospect" and x.get("starts") else priority.get(x["kind"], 2)
+        return (1 if x["kind"] == "prospect" and x.get("starts") else priority.get(x["kind"], 2), 0)
 
     # .get: academy kids frozen into season state before they carried a key.
-    for e in sorted(entries, key=lambda x: (rank(x), -x["rating"], x.get("key", ""))):
+    for e in sorted(entries, key=lambda x: (*rank(x), -x["rating"], x.get("key", ""))):
         position = Position(e["position"])
         free = [s for s in slots if s.category == _category(position) and s.code not in taken]
         ideal = [s for s in free if on_ideal_position(position, s.ideal_position)]
@@ -681,7 +715,12 @@ def _division_rating(division: int, config) -> int:
 
 async def squad_view(db: AsyncSession, club: ManagerClub, config) -> dict:
     entries, _ = await build_pool(db, club, config)
-    xi, bench = pick_xi(entries, club.name, _division_rating(club.division, config) - FILLER_GAP, club.formation)
+    filler = _division_rating(club.division, config) - FILLER_GAP
+    # The head coach picks the formation (the president has no tactics), as on match day.
+    boss = await coach.coach_of(db, club)
+    formation = coach.formation_of(boss, entries, tactics.clean_formation(club.formation), tactics.FORMATIONS,
+                                   lambda f: _avg(pick_xi(entries, club.name, filler, f)[0]))
+    xi, bench = pick_xi(entries, club.name, filler, formation, coach.lineup_of(boss))
     contracts = {c.id: c for c in await _contracts(db, club.id)}
     for p in (*xi, *bench):
         if p["kind"] == "live":
@@ -694,7 +733,7 @@ async def squad_view(db: AsyncSession, club: ManagerClub, config) -> dict:
     # The matchday substitutes first, then the ones left out of the squad.
     bench = [*({**p, "sub": True} for p in subs), *(p for p in bench if p not in subs)]
     return {"xi": xi, "bench": bench, "rating": _avg(xi), "kids": sum(1 for p in xi if p["kind"] == "kid"),
-            "formation": tactics.clean_formation(club.formation), "bench_size": size,
+            "formation": formation, "bench_size": size,
             "subs_max": int(fc["subs_max"]), "sub_from": int((fc["sub_minutes"] or [60])[0])}
 
 
@@ -728,6 +767,8 @@ def _side_from(xi: list[dict], cards: dict, index: int, club_name: str, formatio
         card = _engine_for(p, cards, index, p.get("_n", i), club_name, slots[p["slot"]].category, mods, config)
         if tired and p.get("key") not in fresh:
             card.player.rating = max(1, card.player.rating * (100 - tired) // 100)
+        if p.get("pain"):  # «через боль»
+            card.player.rating = max(1, card.player.rating * (100 - int(p["pain"])) // 100)
         with_slots.append((card, slots[p["slot"]]))
     side = build_side(with_slots, tactics.ENGINE_MENTALITY, tactics.ENGINE_PLAYSTYLE)
     lineup = [
@@ -865,25 +906,15 @@ async def update_club(
     academy_card_id: Optional[int] = None, clear_academy: bool = False, academy_slot: int = 1,
     coach_auto: Optional[bool] = None, prospect_starts: Optional[bool] = None,
 ) -> dict:
-    """Name, tactics (any time — also during a season), the academy cards
-    of the slots and «the prospect always starts» (only between seasons)."""
+    """Name, the academy cards of the slots and «the prospect always starts»
+    (only between seasons). Tactics belong to the head coach (manager_coach)."""
     club = await _owned_club(db, user.id, lock=True)
     if club is None:
         raise NotFoundError("У тебя нет клуба")
     if name is not None:
         club.name = _clean_name(name)
-    if formation is not None:
-        if formation not in tactics.FORMATIONS:
-            raise ConflictError("Неизвестная схема")
-        club.formation = formation
-    if style is not None:
-        if style not in tactics.STYLES:
-            raise ConflictError("Неизвестный стиль")
-        club.style = style
-    if coach_auto is not None and not (academy_card_id is not None or clear_academy):
-        data = staff.office(club)
-        data["coach_auto"] = bool(coach_auto)
-        staff.save(club, data)
+    if formation is not None or style is not None or coach_auto is not None:
+        raise ConflictError("Тактику ставит главный тренер — схему, стиль и установку выбирает он")
     if academy_card_id is not None or clear_academy:
         config = await get_config(db)
         ids = academy_ids(club, config)
@@ -903,8 +934,6 @@ async def update_club(
             ids[academy_slot - 1] = card.id
         club.academy_card_id = ids[0]
         data = staff.office(club)
-        if coach_auto is not None:
-            data["coach_auto"] = bool(coach_auto)
         if len(ids) > 1 and ids[1]:
             data["academy2"] = ids[1]
         else:
@@ -1002,13 +1031,20 @@ async def make_offer(
     reserved = await start_bill(db, club, config)
     if need > club.budget - reserved:
         raise ConflictError(_short_of(need, club.budget, reserved))
+    # «Отступные»: a fee at the release clause of his contract — his club can't say no.
+    release = int((current.terms or {}).get("release") or 0) if current is not None else 0
+    by_clause = kind == "transfer" and release > 0 and fee >= release
     contract = ManagerContract(
         club_id=club.id, user_id=target_id, subject=subject, kind=kind, status="offered", fee=fee, wage=wage,
-        seasons_total=seasons, seasons_left=seasons, club_agreed=current is None,
+        seasons_total=seasons, seasons_left=seasons, club_agreed=current is None or by_clause,
         from_contract_id=current.id if current else None,
     )
     db.add(contract)
     await db.flush()
+    from app.services import manager_talks as talks  # «Переговоры»: the player answers, or bargains
+
+    await talks.open_player(db, club, contract, live_value(mp.rating, current, config, mp.value_pct),
+                            _wage_max(subject, config), config)
     terms = f"{wage} монет за сезон, {seasons} сез."
     await notify(
         db, target_id, NotificationType.manager_event, f"«{club.name}» хочет тебя ✍️",
@@ -1018,7 +1054,8 @@ async def make_offer(
     if seller is not None:
         await notify(
             db, seller.owner_id, NotificationType.manager_event, f"Запрос на {mp.name} 💰",
-            f"«{club.name}» предлагает {money(fee)} за {'переход' if kind == 'transfer' else 'аренду на сезон'}",
+            (f"«{club.name}» заплатил отступные {money(fee)} — клуб не может отказать, решает игрок" if by_clause else
+             f"«{club.name}» предлагает {money(fee)} за {'переход' if kind == 'transfer' else 'аренду на сезон'}"),
             related_object_type=RELATED, related_object_id=seller.id,
         )
     await db.commit()
@@ -1143,7 +1180,18 @@ async def _answer_renew(db: AsyncSession, user: User, found: ManagerContract, ac
     return await get_view(db, user)
 
 
-async def respond_offer(db: AsyncSession, user: User, contract_id: int, accept: bool) -> dict:
+async def _close_talks(db: AsyncSession, contract_id: int, status: str) -> None:
+    """The offer is decided: its «Переговоры» end too."""
+    from app.models.manager_club import ManagerNegotiation
+
+    for n in (await db.execute(select(ManagerNegotiation).where(
+            ManagerNegotiation.subject == "player", ManagerNegotiation.ref_id == contract_id,
+            ManagerNegotiation.status == "open"))).scalars().all():
+        n.status = status
+        n.version += 1
+
+
+async def respond_offer(db: AsyncSession, user: User, contract_id: int, accept: bool, commit: bool = True) -> dict:
     """The player answers, or — for a transfer/loan — the selling club's
     owner. Both yes → the deal is done."""
     config = await get_config(db)
@@ -1172,17 +1220,22 @@ async def respond_offer(db: AsyncSession, user: User, contract_id: int, accept: 
     if not accept:
         contract.status = "declined"
         contract.decided_at = now
+        await _close_talks(db, contract.id, "walked")
         who = player_name if as_player else f"«{seller.name}»"
         await notify(
             db, buyer.owner_id, NotificationType.manager_event, f"{who}: отказ",
             f"Сделка по {player_name} с «{buyer.name}» не состоялась", related_object_type=RELATED, related_object_id=buyer.id,
         )
+        if not commit:
+            await db.flush()
+            return {}
         await db.commit()
         return await get_view(db, user)
     if as_seller:
         contract.club_agreed = True
     if as_player:
         contract.player_agreed = True
+        await _close_talks(db, contract.id, "agreed")
     if not (contract.club_agreed and contract.player_agreed):
         if as_seller:
             await notify(
@@ -1193,9 +1246,15 @@ async def respond_offer(db: AsyncSession, user: User, contract_id: int, accept: 
                 db, contract.user_id, NotificationType.manager_event, f"Твой клуб согласен на переход в «{buyer.name}»",
                 "Решение за тобой", related_object_type=RELATED, related_object_id=buyer.id,
             )
+        if not commit:
+            await db.flush()
+            return {}
         await db.commit()
         return await get_view(db, user)
     await _execute(db, contract, buyer, seller, parent, player_user, player_name, config, now)
+    if not commit:
+        await db.flush()
+        return {}
     await db.commit()
     return await get_view(db, user)
 
@@ -1240,6 +1299,10 @@ async def _execute(db, contract, buyer, seller, parent, player_user, player_name
     if seller is not None:
         await _move(db, seller, "out", "sold" if contract.kind == "transfer" else "loaned_out", who, now,
                     fee=contract.fee, other=buyer.name)
+    if contract.kind != "loan" and who.get("rating"):  # «Презентация звезды»
+        await show.star_signed(db, buyer, who.get("who") or player_name, int(who["rating"]), who.get("position"),
+                               value_of(int(who["rating"]), config), await finance.upcoming_key(db, now), config)
+    await _close_talks(db, contract.id, "agreed")
     what = {"sign": "подписал контракт с", "transfer": "перешёл в", "loan": "ушёл в аренду в"}[contract.kind]
     text = f"{player_name} {what} «{buyer.name}»" + (f" за {money(contract.fee)}" if contract.fee else "")
     for target in {buyer.owner_id, contract.user_id, *([seller.owner_id] if seller else [])}:
@@ -1452,7 +1515,7 @@ async def wage_bill(db: AsyncSession, club: ManagerClub, config, snap: Optional[
     npcs = sum(n.wage * wage_pct // 100 * (100 - snap["discount_pct"]) // 100
                for n in await _npcs(db, club.id) if n.seasons_left > 0)
     alumni = await filial.wage_total(db, club, season_key(datetime.now(timezone.utc)), snap, config)
-    return live + npcs + alumni + await staff.wages(db, club.id)
+    return live + npcs + alumni + await staff.wages(db, club.id) + await coaches.wage_reserved(db, club, config)
 
 
 async def start_bill(db: AsyncSession, club: ManagerClub, config, snap: Optional[dict] = None) -> int:
@@ -1526,7 +1589,12 @@ async def npc_catalog(
     ]}
 
 
-async def sign_npc(db: AsyncSession, user: User, player_id: int, kind: str, seasons: int = 1) -> dict:
+async def sign_npc(db: AsyncSession, user: User, player_id: int, kind: str, seasons: int = 1,
+                   wage_base: Optional[int] = None, signing: int = 0, commit: bool = True,
+                   bonuses: Optional[dict] = None) -> dict:
+    """Buy (1-3 seasons) or loan (one season) a catalog footballer. From
+    «Переговоры» (manager_talks) come the agreed base wage and the agent's
+    fee; without them he signs at his asking wage (a loan's with the premium)."""
     config = await get_config(db)
     _enabled(config)
     if kind not in ("buy", "loan"):
@@ -1551,18 +1619,30 @@ async def sign_npc(db: AsyncSession, user: User, player_id: int, kind: str, seas
     snap = await base_snapshot(db, club.owner_id, config)
     terms = npc_terms(player.rating, config, club.division, snap["discount_pct"], await _farm_loan_cut(db, club))
     fee = terms["value"] if kind == "buy" else terms["loan_fee"]
+    base = int(wage_base) if wage_base else npc_base_wage(terms, kind, config)
+    wage_now = base * _pct(config.manager_division_wage_pct, club.division) // 100 * (100 - max(0, min(90, snap["discount_pct"]))) // 100
+    signing = max(0, int(signing))
     reserved = await start_bill(db, club, config, snap)
-    if fee + terms["wage_now"] > club.budget - reserved:
-        raise ConflictError(_short_of(fee + terms["wage_now"], club.budget, reserved))
-    await finance.book(db, club, "npc_buy" if kind == "buy" else "npc_loan", -fee,
-                       await finance.upcoming_key(db, datetime.now(timezone.utc)), note=player.display_name)
+    if fee + signing + wage_now > club.budget - reserved:
+        raise ConflictError(_short_of(fee + signing + wage_now, club.budget, reserved))
+    key = await finance.upcoming_key(db, datetime.now(timezone.utc))
+    await finance.book(db, club, "npc_buy" if kind == "buy" else "npc_loan", -fee, key, note=player.display_name)
+    if signing:
+        await finance.book(db, club, "agent_fee", -signing, key, note=player.display_name)
     try:
         async with db.begin_nested():
-            db.add(ManagerNpc(club_id=club.id, player_id=player.id, kind=kind, fee=fee, wage=terms["wage"], seasons_left=seasons))
+            db.add(ManagerNpc(club_id=club.id, player_id=player.id, kind=kind, fee=fee, wage=base, seasons_left=seasons,
+                              terms={k: int(v) for k, v in (bonuses or {}).items() if int(v or 0) > 0} or None))
     except IntegrityError:
         raise ConflictError("Его только что забрал другой клуб")
     await _move(db, club, "in", kind, _npc_who(player), datetime.now(timezone.utc), fee=fee)
-    manager_budget.act(club, await finance.upcoming_key(db, datetime.now(timezone.utc)))
+    manager_budget.act(club, key)
+    if kind == "buy":  # a star bought for good gets his presentation at the stadium
+        await show.star_signed(db, club, player.display_name, player.rating, player.position.value, terms["value"], key, config,
+                               photo=player.image_path)
+    if not commit:
+        await db.flush()
+        return {}
     await db.commit()
     return await get_view(db, user)
 
@@ -1620,7 +1700,7 @@ async def release_npc(db: AsyncSession, user: User, npc_id: int) -> dict:
         raise NotFoundError("Футболист не найден")
     await _ensure_window(db, club)
     player = await db.get(Player, npc.player_id)
-    refund = npc_terms(player.rating, config)["sell_back"] if npc.kind == "buy" and player else 0
+    refund = await sell_back_of(db, npc, player.rating, config) if npc.kind == "buy" and player else 0
     if refund:
         await finance.book(db, club, "npc_sale", refund, await finance.upcoming_key(db, datetime.now(timezone.utc)),
                            note=player.display_name)
@@ -1786,7 +1866,7 @@ async def _prepare_club(db: AsyncSession, club: ManagerClub, key: str, now: date
         if pay > club.budget:
             # A bought one is sold back, not lost with the fee paid for him.
             player = await db.get(Player, n.player_id)
-            refund = npc_terms(player.rating, config)["sell_back"] if n.kind == "buy" and player else 0
+            refund = await sell_back_of(db, n, player.rating, config) if n.kind == "buy" and player else 0
             if refund:
                 await finance.book(db, club, "npc_sale", refund, key, note=player.display_name)
             n.status = "ended"
@@ -1798,6 +1878,7 @@ async def _prepare_club(db: AsyncSession, club: ManagerClub, key: str, now: date
         await finance.book(db, club, "wages", -pay, key)
         n.seasons_left -= 1
     notes += await filial.pay_wages(db, club, key, snap, config, now)  # «Филиал академии»
+    notes += await coaches.season_start(db, club, key, config)  # the head coach: contract, wage, promises
     notes += await staff.pay(db, club, key, config)  # «Штаб президента»
     target = _division_rating(club.division, config)
     # A farm club's kids are stronger (up to the division's own rating).
@@ -2030,21 +2111,24 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
             # states frozen before rosters existed fall back to the XI.
             roster = [dict(e) for e in (t["roster"] if "roster" in t else t["xi"])]
             # The injured sit out (`state["injuries"]`: club → key → the round they are back).
+            # The coach's call («через боль») keeps one in, weaker.
             hurt = (state.get("injuries") or {}).get(str(t["club_id"])) or {}
-            roster = [e for e in roster if int((hurt.get(e.get("key") or "") or {}).get("back", 0)) <= round_index]
+            roster = [e for e in roster if _injury_fit(hurt.get(e.get("key") or ""), round_index)]
             live = await _live_cards(db, roster, config)
             for e in roster:
                 if e.get("key") in live:
                     e["rating"] = live[e["key"]].player.rating
+                if int((hurt.get(e.get("key") or "") or {}).get("back", 0)) > round_index:
+                    # He starts (the coach's call), weaker on the pitch (_side_from).
+                    e["pain"] = int(finance._num(finance.cfg(config)["injury_play_drop_pct"]))
             filler = t.get("filler", 50) + int((t.get("base") or {}).get("academy_pts", 0))
-            # «Главный тренер» with a character runs the match day (unless the president took the tactics back).
+            # «Главный тренер» runs the match day: a user-coach's own orders, else his character.
             boss = await coach.coach_of(db, club)
-            trait = boss["trait"] if boss else None
-            formation = tactics.clean_formation(club.formation)
-            if boss and boss["auto"]:
-                formation = coach.formation_for(trait, roster, formation, tactics.FORMATIONS,
-                                                lambda f, r=roster, n=club.name, fl=filler: _avg(pick_xi(r, n, fl, f)[0]))
-            xi, bench = pick_xi(roster, club.name, filler, formation)
+            trait = boss["trait"]
+            formation = coach.formation_of(boss, roster, tactics.clean_formation(club.formation), tactics.FORMATIONS,
+                                           lambda f, r=roster, n=club.name, fl=filler: _avg(pick_xi(r, n, fl, f)[0]))
+            own_style = coach.fixed_style(boss)
+            xi, bench = pick_xi(roster, club.name, filler, formation, coach.lineup_of(boss))
             t["xi"] = xi
             fc = finance.cfg(config)
             minutes, subs_max = coach.sub_rules(trait, [int(m) for m in fc["sub_minutes"]], int(fc["subs_max"]))
@@ -2052,8 +2136,9 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
             # «Раздевалка»: the captain on the pitch, the unrest of the ones left out.
             dress_pct = await dressing.before_round(db, club, state, roster, xi, subs_bench, config)
             plan[t["index"]] = {"xi": xi, "bench": subs_bench, "cards": live, "dress_pct": dress_pct,
-                                "formation": formation, "style": tactics.clean_style(club.style), "name": club.name,
-                                "trait": trait if boss and boss["auto"] else None, "minutes": minutes, "subs_max": subs_max}
+                                "formation": formation, "style": own_style or tactics.clean_style(club.style), "name": club.name,
+                                "trait": None if own_style else trait, "minutes": minutes, "subs_max": subs_max}
+            await coaches.after_round(db, club)
         else:
             plan[t["index"]] = {"xi": [{**p, "kind": "bot"} for p in t["players"]], "cards": {},
                                 "formation": t.get("formation") or DEFAULT_FORMATION,
@@ -2097,6 +2182,7 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
             await _settle_match(db, clubs[t["club_id"]], t, played[side], match, side, idx == home, league.division,
                                 at, rng, config, state, _match_rating, cups, league.season_key,
                                 derby_pct=rivals.ticket_pct(derby, config))
+            await _pain_after(db, clubs[t["club_id"]], plan[idx]["xi"], league, round_index, state, config)
             await _injury(db, clubs[t["club_id"]], t, plan[idx]["xi"], league, round_index, state, config,
                           events.injury_factor(clubs[t["club_id"]], league.id, round_index, config))
         if hc and ac:  # the two presidents' head-to-head
@@ -2146,17 +2232,107 @@ async def _injury(db, club: ManagerClub, team: dict, xi: list[dict], league: Man
     rounds = rng.randint(low, max(low, int(finance._num(f["injury_rounds_max"], 1))))
     cost = value_of(int(p.get("rating", 50)), config) * int(finance._num(f["injury_treatment_pct"])) // 100
     cost = cost * (100 - int((team.get("base") or {}).get("villa_treat_pct", 0))) // 100  # «Моя вилла»
-    hurt[p["key"]] = {"name": p.get("name") or "игрок", "back": round_index + 1 + rounds, "rounds": rounds, "cost": cost}
+    record = {"name": p.get("name") or "игрок", "back": round_index + 1 + rounds, "rounds": rounds, "cost": cost,
+              "value": value_of(int(p.get("rating", 50)), config), "decision": "rest"}
+    hurt[p["key"]] = record
     key = league.season_key
     if cost:
         await finance.book(db, club, "injury", -cost, key, note=p.get("name"))
         cover = cost * int(finance._num((team.get("finance") or {}).get("insured_pct"))) // 100
         if cover:
             await finance.book(db, club, "insurance_in", cover, key, note=p.get("name"))
+    # «Травмы» are the head coach's: a user-coach decides himself (rested till then),
+    # any other coach at once by his character.
+    boss = await coach.coach_of(db, club)
+    record["by"] = boss.get("person")
+    star = p["key"] in {x.get("key") for x in sorted(xi, key=lambda x: -int(x.get("rating", 0)))[:3]}
+    if boss.get("source") == "user" and boss.get("user_id"):
+        record["pending"] = True
+        await notify(db, boss["user_id"], NotificationType.manager_event, f"«{club.name}»: травма — решать тебе 🩺",
+                     f"{record['name']} выбыл на {rounds} тур(а): отдых, ускоренное лечение или через боль",
+                     related_object_type=RELATED, related_object_id=club.id)
+    else:
+        await _apply_injury_call(db, club, record, coach.injury_call(boss["trait"], star, rounds), round_index + 1, key, config)
     await notify(db, club.owner_id, NotificationType.manager_event, f"«{club.name}»: травма 🚑",
-                 f"{p.get('name') or 'Игрок'} пропустит {rounds} тур(а). Лечение {money(cost)}"
-                 + (" — оплатила страховка" if (team.get("finance") or {}).get("insured_pct") else ""),
+                 f"{p.get('name') or 'Игрок'} — {rounds} тур(а). Лечение {money(cost)}"
+                 + (" — оплатила страховка" if (team.get("finance") or {}).get("insured_pct") else "")
+                 + (f". Решает тренер {record['by']}" if record.get("pending")
+                    else f". Тренер: {CALL_NAMES[record['decision']]}"),
                  related_object_type=RELATED, related_object_id=club.id)
+
+
+INJURY_CALLS = ("rest", "rush", "play")
+CALL_NAMES = {"rest": "отдыхает", "rush": "ускоренное лечение", "play": "играет через боль"}
+
+
+def _injury_fit(record: Optional[dict], round_index: int) -> bool:
+    """Plays this round: not hurt, back already, or the coach plays him through the pain."""
+    return not record or int(record.get("back", 0)) <= round_index or record.get("decision") == "play"
+
+
+def rush_cost(record: dict, config) -> int:
+    return int(record.get("value", 0)) * int(finance._num(finance.cfg(config)["injury_rush_pct"])) // 100
+
+
+def can_rush(record: dict, next_round: int, config) -> bool:
+    """Earlier back only while he would still miss more than the rush saves."""
+    return (record.get("decision") != "rush"
+            and int(record.get("back", 0)) - int(finance._num(finance.cfg(config)["injury_rush_rounds"], 1)) > next_round)
+
+
+async def _apply_injury_call(db, club: ManagerClub, record: dict, call: str, next_round: int, key: str, config) -> None:
+    """The coach's call on one injury: rest (wait), rush (pay more, back
+    earlier — once, final) or play (in the XI, weaker, may get worse)."""
+    if record.get("decision") == "rush" and call != "rush":
+        raise ConflictError("Он уже на ускоренном лечении")
+    if call == "rush" and record.get("decision") != "rush":
+        if not can_rush(record, next_round, config):
+            raise ConflictError("Ускорять уже нечего — он скоро вернётся")
+        cost = rush_cost(record, config)
+        if cost:
+            await finance.book(db, club, "injury", -cost, key, note=f"{record.get('name')}: ускоренное лечение")
+        record["back"] = int(record["back"]) - int(finance._num(finance.cfg(config)["injury_rush_rounds"], 1))
+        record["cost"] = int(record.get("cost", 0)) + cost
+    record["decision"] = call
+    record.pop("pending", None)
+
+
+async def _pain_after(db, club: ManagerClub, xi: list[dict], league: ManagerLeague, round_index: int, state: dict, config) -> None:
+    """Played through the pain: maybe it got worse — out for the longest spell."""
+    hurt = (state.get("injuries") or {}).get(str(club.id)) or {}
+    f = finance.cfg(config)
+    for p in xi:
+        record = hurt.get(p.get("key") or "")
+        if not p.get("pain") or not record or record.get("decision") != "play":
+            continue
+        rng = random.Random(f"pain:{league.id}:{round_index}:{club.id}:{p['key']}")
+        if rng.random() * 100 >= finance._num(f["injury_play_worse_pct"]):
+            continue
+        rounds = int(finance._num(f["injury_rounds_max"], 1))
+        record.update({"back": round_index + 1 + rounds, "rounds": rounds, "decision": "rest", "worse": True})
+        await notify(db, club.owner_id, NotificationType.manager_event, f"«{club.name}»: травма усугубилась 🚑",
+                     f"{record.get('name')} играл через боль — теперь выбыл на {rounds} тур(а)",
+                     related_object_type=RELATED, related_object_id=club.id)
+
+
+async def set_injury_call(db: AsyncSession, club: ManagerClub, player_key: str, call: str, by: str, config) -> None:
+    """A user-coach's call on an injury of the club he coaches (the president has none)."""
+    if call not in INJURY_CALLS:
+        raise ConflictError("Неизвестное решение")
+    league = (await db.execute(
+        select(ManagerLeague).where(ManagerLeague.id == club.league_id).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none() if club.league_id else None
+    if league is None or league.status != "active":
+        raise ConflictError("Сейчас сезон не идёт")
+    state = copy.deepcopy(league.state)
+    record = ((state.get("injuries") or {}).get(str(club.id)) or {}).get(player_key)
+    played = int(league.rounds_played or 0)
+    if record is None or int(record.get("back", 0)) <= played:
+        raise NotFoundError("Такой травмы нет")
+    await _apply_injury_call(db, club, record, call, played, league.season_key, config)
+    record["by"] = by
+    league.state = state
+    flag_modified(league, "state")
 
 
 async def injuries_of(db: AsyncSession, club: ManagerClub) -> list[dict]:
@@ -2168,8 +2344,11 @@ async def injuries_of(db: AsyncSession, club: ManagerClub) -> list[dict]:
         return []
     hurt = ((league.state or {}).get("injuries") or {}).get(str(club.id)) or {}
     played = int(league.rounds_played or 0)
-    return [{"name": v.get("name"), "rounds_left": int(v.get("back", 0)) - played, "cost": int(v.get("cost", 0))}
-            for v in hurt.values() if int(v.get("back", 0)) > played]
+    config = await get_config(db)
+    return [{"key": k, "name": v.get("name"), "rounds_left": int(v.get("back", 0)) - played, "cost": int(v.get("cost", 0)),
+             "decision": v.get("decision", "rest"), "pending": bool(v.get("pending")), "by": v.get("by"),
+             "worse": bool(v.get("worse")), "rush_cost": rush_cost(v, config), "can_rush": can_rush(v, played, config)}
+            for k, v in hurt.items() if int(v.get("back", 0)) > played]
 
 
 async def _settle_match(db, club, team, lineup, match, side, home, division, at, rng, config, state, match_rating, cups,
@@ -2195,6 +2374,8 @@ async def _settle_match(db, club, team, lineup, match, side, home, division, at,
             npc = await db.get(ManagerNpc, p["ref"])
             if npc is not None:
                 npc.goals += goals
+        if p["kind"] in ("npc", "live") and goals + assists:
+            await bonuses.goal(db, club, p["kind"], p["ref"], goals + assists, key, config)
         if p["kind"] == "alum" and goals:
             alum = await db.get(ManagerAlumnus, p["ref"])
             if alum is not None:
@@ -2266,39 +2447,55 @@ async def _daily_digest(db: AsyncSession, league: ManagerLeague, per_day: int) -
         )
 
 
+async def _club_season_end(db: AsyncSession, club: ManagerClub, place: int, expected: int, division: int, key: str,
+                           depth: int, config, now: datetime) -> bool:
+    """One (locked) club's season is over at `place`: the coach's verdict, the
+    promotion bonuses, the prize, the expiries. True for the champion."""
+    zone = zone_of(place, division, depth, config)
+    await coaches.season_end(db, club, place, expected, zone, key, division, config)
+    if zone == "up":  # «Бонус за повышение» from the contracts
+        await bonuses.promotion(db, club, key, config)
+    pct = _pct(config.manager_division_income_pct, division)
+    places = list(config.manager_place_rewards or [])
+    budgets = list(config.manager_place_budget or [])
+    coins = int(places[place - 1]) * pct // 100 if place - 1 < len(places) else 0
+    budget = int(budgets[place - 1]) * pct // 100 if place - 1 < len(budgets) else 0
+    if coins > 0:
+        locked = await wallet_service.lock_user_for_update(db, club.owner_id)
+        await wallet_service.credit_coins(
+            db, locked, coins, TransactionType.manager_reward, f"«Менеджер»: {place} место с «{club.name}»",
+            related_object_type=RELATED, related_object_id=club.id,
+        )
+    await finance.book(db, club, "prize", budget, key, note=f"{place} место")
+    club.seasons_played += 1
+    if place == 1:
+        club.titles += 1
+    await _expire(db, club, now, key)
+    prize = ", ".join(x for x in (f"+{coins} монет тебе" if coins else "", f"+{money(budget)} в бюджет" if budget else "") if x)
+    await notify(
+        db, club.owner_id, NotificationType.manager_event, f"Сезон окончен: {place} место",
+        f"«{club.name}» — {place} место в {division_name(division)}" + (f" · {prize}" if prize else ""),
+        related_object_type=RELATED, related_object_id=club.id,
+    )
+    return place == 1
+
+
 async def _finish(db: AsyncSession, league: ManagerLeague, config) -> None:
     state = league.state
     teams = state["teams"]
-    pct = _pct(config.manager_division_income_pct, league.division)
-    places = list(config.manager_place_rewards or [])
-    budgets = list(config.manager_place_budget or [])
     now = datetime.now(timezone.utc)
     champion = None
+    season_row = await db.get(ManagerSeason, league.season_key)
+    depth = season_row.depth if season_row else 1
     for place, row in enumerate(standings(state), start=1):
         team = teams[row["team_index"]]
         if not team["club_id"]:
             continue
         club = (await _lock_clubs(db, [team["club_id"]]))[team["club_id"]]
-        coins = int(places[place - 1]) * pct // 100 if place - 1 < len(places) else 0
-        budget = int(budgets[place - 1]) * pct // 100 if place - 1 < len(budgets) else 0
-        if coins > 0:
-            locked = await wallet_service.lock_user_for_update(db, club.owner_id)
-            await wallet_service.credit_coins(
-                db, locked, coins, TransactionType.manager_reward, f"«Менеджер»: {place} место с «{club.name}»",
-                related_object_type=RELATED, related_object_id=club.id,
-            )
-        await finance.book(db, club, "prize", budget, league.season_key, note=f"{place} место")
-        club.seasons_played += 1
-        if place == 1:
-            club.titles += 1
+        # «Тренерский рынок»: the coach's reputation by the place the squads' rating promised.
+        expected = 1 + sum(1 for t in teams if int(t.get("rating") or 0) > int(team.get("rating") or 0))
+        if await _club_season_end(db, club, place, expected, league.division, league.season_key, depth, config, now):
             champion = club.name
-        await _expire(db, club, now, league.season_key)
-        prize = ", ".join(x for x in (f"+{coins} монет тебе" if coins else "", f"+{money(budget)} в бюджет" if budget else "") if x)
-        await notify(
-            db, club.owner_id, NotificationType.manager_event, f"Сезон окончен: {place} место",
-            f"«{club.name}» — {place} место в {division_name(league.division)}" + (f" · {prize}" if prize else ""),
-            related_object_type=RELATED, related_object_id=club.id,
-        )
     league.state = {**state, "champion": champion}
     flag_modified(league, "state")
     league.status = "finished"
@@ -2413,6 +2610,9 @@ async def resolve_all_due(db: AsyncSession, now: Optional[datetime] = None) -> i
     ids = (await db.execute(select(ManagerLeague.id).where(ManagerLeague.status == "active"))).scalars().all()
     played = sum([await resolve_league(db, league_id, now) for league_id in ids])
     await perks.remind(db, now)
+    from app.services import manager_talks as talks
+
+    await talks.sweep(db, now)  # «Переговоры»: a turn's time runs out
     await assistant.window_sweep(db, now)  # «Помощник»: the window's chores before it closes
     return played + await cup.resolve(db, now) + await euro.resolve(db, now)
 
@@ -2463,17 +2663,19 @@ async def next_match(db: AsyncSession, league: ManagerLeague, club: ManagerClub,
         style, formation = tactics.clean_style(rival.style), tactics.clean_formation(rival.formation)
     else:
         style, formation = tactics.clean_style(other.get("style")), other.get("formation") or DEFAULT_FORMATION
-    my_style = tactics.clean_style(club.style)
     boss = await coach.coach_of(db, club)
-    if boss and boss["auto"]:
-        my_style = coach.style_for(boss["trait"], my_style, style)
+    my_style = coach.fixed_style(boss) or coach.style_for(boss["trait"], tactics.clean_style(club.style), style)
+    roster = [dict(e) for e in (mine.get("roster") or mine.get("xi") or [])]
+    filler = mine.get("filler", 50)
+    my_formation = coach.formation_of(boss, roster, tactics.clean_formation(club.formation), tactics.FORMATIONS,
+                                      lambda f: _avg(pick_xi(roster, club.name, filler, f)[0])) if roster else tactics.clean_formation(club.formation)
     schedule = state.get("schedule") or []
     return {
         "opponent": other["name"], "owner_name": other.get("owner_name"), "rating": other.get("rating"),
         "home": pair[0] == mine["index"], "at": schedule[league.rounds_played] if league.rounds_played < len(schedule) else None,
         "style": style, "formation": formation, "edge": tactics.edge(my_style, style),
-        "mods": tactics.modifiers(my_style, club.formation, style, config),
-        "my_style": my_style, "by_coach": bool(boss and boss["auto"]),
+        "mods": tactics.modifiers(my_style, my_formation, style, config),
+        "my_style": my_style, "my_formation": my_formation, "by_coach": True, "coach_name": boss["person"],
         "derby": bool(other["club_id"]) and rivals.is_derby(club, rival, config),
     }
 
@@ -2481,8 +2683,6 @@ async def next_match(db: AsyncSession, league: ManagerLeague, club: ManagerClub,
 async def _coach_view(db: AsyncSession, club: ManagerClub, squad: dict) -> Optional[dict]:
     """The head coach for the club page: his character and what he asks for."""
     boss = await coach.coach_of(db, club)
-    if boss is None:
-        return None
     ask = coach.request(boss["trait"], squad["xi"], lambda p: _category(Position(p["position"])))
     return {**coach.out(boss), "ask": ask}
 
@@ -2496,7 +2696,7 @@ async def _coach_after_round(db: AsyncSession, club: ManagerClub, league: Manage
     boss = await coach.coach_of(db, club)
     state = league.state or {}
     nxt = league.rounds_played
-    if not boss or not boss["auto"] or nxt >= len(state.get("fixtures") or []):
+    if nxt >= len(state.get("fixtures") or []):
         return
     current = club.match_plan or {}
     if current.get("league_id") == league.id and current.get("round") == nxt:
@@ -2705,13 +2905,14 @@ async def get_view(db: AsyncSession, user: User, now: Optional[datetime] = None)
             # What the next season start pays for the squad already signed:
             # the window's deals spend only the budget above it.
             "wages_per_season": reserved, "loan_due": due, "free_budget": max(0, club.budget - reserved - due),
-            "squad_value": sum(p.get("value", 0) for p in (*squad["xi"], *squad["bench"])), "next_match": None,
+            "squad_value": squad_worth(squad, config), "next_match": None,
             "live_count": sum(1 for c in club_contracts if c.status in ("active", "offered") and c.user_id != club.owner_id and c.kind != RENEW),
             "academy_card_id": club.academy_card_id,
             "prospect_starts": bool(club.prospect_starts),
             # Every slot, chosen card or None (the first one is academy_card_id).
             "academy_card_ids": academy_ids(club, config),
             "coach": await _coach_view(db, club, squad),
+            "presentation": show.pending(club),
             "kit_sponsor": await _kit_sponsor(db, club, now),
             "academy_options": [
                 {"card_id": c.id, "name": c.player.display_name, "position": c.player.position.value, "rating": _card_rating(c, config)}
