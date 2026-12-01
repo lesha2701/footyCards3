@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { createUnbindInvoice, fetchCardStars, fetchPlayerCopies, fetchUnbindPrices, setCardsLocked, setMainCopy } from "@/api/collection";
+import { createUnbindInvoice, fetchCardStars, fetchPlayerCopies, fetchUnbindPrice, setCardsLocked, setMainCopy } from "@/api/collection";
 import { fetchActiveLineup, setActiveLineup } from "@/api/lineups";
 import { fetchPathState } from "@/api/path";
 import DiamondFeedModal from "@/components/cards/DiamondFeedModal";
@@ -67,8 +67,10 @@ export default function CardDetailModal({
     !!card.from_free_source && (player.rarity === "legendary" || player.rarity === "diamond" || !!player.path_talent_code),
   );
   const [unbinding, setUnbinding] = useState(false);
-  const unbindPrices = useQuery({ queryKey: ["unbind-prices"], queryFn: fetchUnbindPrices, enabled: bound, staleTime: 300_000 });
-  const unbindStars = unbindPrices.data?.[player.path_talent_code ? "academy" : player.rarity] ?? 0;
+  // Keepsakes and newcomer's gifts (bound_until) are never unbound.
+  const canUnbind = bound && !card.bound_until;
+  const unbindPrice = useQuery({ queryKey: ["unbind-price"], queryFn: fetchUnbindPrice, enabled: canUnbind, staleTime: 300_000 });
+  const unbindStars = canUnbind ? unbindPrice.data?.stars ?? 0 : 0;
   const onUnbind = async () => {
     setUnbinding(true);
     try {

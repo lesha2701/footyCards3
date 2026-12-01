@@ -35,8 +35,8 @@ DEFAULT_VALUES = {
     "limited_legendary": 30000, "limited_legendary_scarce": 60000, "limited_epic": 10000,
     "limited_rare": 5000, "limited_max_copies": 50, "limited_scarce_copies": 15,
     "diamond": 60000, "academy": [40000, 40000, 60000, 60000, 100000], "sell_multiplier": 2,
-    # «Отвязать за ⭐» (card_unbind_service): Stars per bound copy, 0 = not sold.
-    "unbind_stars": {"legendary": 75, "diamond": 200, "academy": 150},
+    # «Отвязать за ⭐» (card_unbind_service): Stars for any bound copy, 0 = not sold.
+    "unbind_stars": 300,
 }
 
 # Free sources: a valuable copy from these never leaves the account. A pack
@@ -87,22 +87,12 @@ def is_bound(card) -> bool:
     )
 
 
-def unbind_prices(config: Optional[GameConfig]) -> dict[str, int]:
-    raw = _values(config).get("unbind_stars") or {}
-    base = DEFAULT_VALUES["unbind_stars"]
-    out = {}
-    for key in base:
-        try:
-            out[key] = max(0, int(raw.get(key, base[key])))
-        except (TypeError, ValueError):
-            out[key] = base[key]
-    return out
-
-
-def unbind_price(card, config: Optional[GameConfig]) -> int:
-    player = card.player
-    key = "academy" if getattr(player, "path_talent_code", None) is not None else player.rarity.value
-    return unbind_prices(config).get(key, 0)
+def unbind_price(config: Optional[GameConfig]) -> int:
+    """One price for any bound copy (card_values["unbind_stars"])."""
+    try:
+        return max(0, int(_values(config).get("unbind_stars", DEFAULT_VALUES["unbind_stars"])))
+    except (TypeError, ValueError):
+        return int(DEFAULT_VALUES["unbind_stars"])
 
 
 def card_value(card, config: Optional[GameConfig]) -> int:

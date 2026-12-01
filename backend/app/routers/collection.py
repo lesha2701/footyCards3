@@ -57,10 +57,10 @@ from app.services.diamond_upgrade_service import feed_cards, get_effective_ratin
 router = APIRouter(prefix="/collection", tags=["collection"])
 
 
-@router.get("/unbind-prices", response_model=dict[str, int])
-async def unbind_prices(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    """«Отвязать за ⭐»: Stars per bound copy by kind (legendary / diamond / academy)."""
-    return await card_unbind_service.prices(db)
+@router.get("/unbind-price", response_model=dict[str, int])
+async def unbind_price(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """«Отвязать за ⭐»: {"stars": price of unbinding any bound copy}."""
+    return {"stars": await card_unbind_service.price(db)}
 
 
 @router.post("/cards/{card_id}/unbind/stars", response_model=StarsInvoiceCreateOut)

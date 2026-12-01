@@ -1521,7 +1521,7 @@ export default function AdminGamesPage() {
               {field("trade_min_value_ratio_pct", "Равноценность: мин. %")}
               {field("trade_value_check_min", "Равноценность: проверять от ценности")}
               {field("trade_progress_pair_daily", "Обменов с одним игроком в день для заданий")}
-              {jsonField("card_values", "Таблица ценности (монеты): legendary, legendary_top (+ legendary_top_rating), limited_*, diamond, academy [по стадиям 0–4], sell_multiplier, unbind_stars {legendary, diamond, academy} — цена «Отвязать за ⭐» привязанной карточки (0 = не продаём)")}
+              {jsonField("card_values", "Таблица ценности (монеты): legendary, legendary_top (+ legendary_top_rating), limited_*, diamond, academy [по стадиям 0–4], sell_multiplier, unbind_stars — цена «Отвязать за ⭐» любой привязанной карточки (0 = не продаём)")}
             </div>
           </AdminSection>
         </AdminGroup>

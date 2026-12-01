@@ -261,9 +261,9 @@ export async function fetchCardPassport(cardId: number): Promise<CardPassport> {
   return data;
 }
 
-/** «Отвязать за ⭐»: Stars per bound copy (legendary / diamond / academy; 0 = not sold). */
-export async function fetchUnbindPrices(): Promise<Record<string, number>> {
-  const { data } = await api.get<Record<string, number>>("/collection/unbind-prices");
+/** «Отвязать за ⭐»: the price of unbinding any bound copy (0 = not sold). */
+export async function fetchUnbindPrice(): Promise<{ stars: number }> {
+  const { data } = await api.get<{ stars: number }>("/collection/unbind-price");
   return data;
 }
 

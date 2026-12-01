@@ -243,13 +243,17 @@ async def test_unbind_for_stars_frees_a_bound_legendary(client, db_session, bot_
     their_legend = await _card(db_session, buyer, Rarity.legendary, rating=91)
     plain = await _card(db_session, seller, Rarity.epic, CardSource.free_pack, rating=87)
 
-    assert (await client.get("/api/v1/collection/unbind-prices", headers=headers)).json()["legendary"] == 75
+    assert (await client.get("/api/v1/collection/unbind-price", headers=headers)).json() == {"stars": 300}
+    gift = await _card(db_session, seller, Rarity.legendary, CardSource.free_pack, rating=91)
+    gift.bound_until = datetime.now(timezone.utc) + timedelta(days=3)
+    await db_session.commit()
+    assert (await client.post(f"/api/v1/collection/cards/{gift.id}/unbind/stars", headers=headers)).status_code == 409
     assert (await client.post(f"/api/v1/collection/cards/{plain.id}/unbind/stars", headers=headers)).status_code == 409
     assert (await client.post(f"/api/v1/collection/cards/{their_legend.id}/unbind/stars", headers=headers)).status_code == 404
 
     product, stars, _, _ = await card_unbind_service.stars_order(db_session, seller, free_legend.id)
-    assert (product, stars) == (f"card_unbind:{free_legend.id}", 75)
-    invoice = StarsInvoice(user_id=seller.id, payload_token=uuid.uuid4().hex, stars_amount=75, shop_product=product)
+    assert (product, stars) == (f"card_unbind:{free_legend.id}", 300)
+    invoice = StarsInvoice(user_id=seller.id, payload_token=uuid.uuid4().hex, stars_amount=300, shop_product=product)
     db_session.add(invoice)
     await db_session.commit()
     assert await shop_product_service.validate(db_session, invoice) == (True, "")
