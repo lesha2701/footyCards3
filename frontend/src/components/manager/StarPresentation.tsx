@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import type { ManagerLook, ManagerShow } from "@/api/manager";
 import { KitShirt } from "@/components/manager/Emblem";
 import { staticUrl } from "@/lib/api";
+import { MIcon } from "@/lib/managerIcons";
 import { eur } from "@/lib/managerMoney";
 import { talksArt } from "@/lib/talksArt";
 
@@ -33,7 +34,9 @@ export default function StarPresentation({ show, look, onClose }: { show: Manage
       ))}
       <div className="relative z-10 flex w-full max-w-md flex-col items-center gap-3 px-6 pb-10">
         <motion.p initial={{ y: -20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }}
-          className="text-micro font-black uppercase tracking-[0.3em] text-amber-300">Презентация · {show.stadium ?? "стадион клуба"}</motion.p>
+          className="flex items-center gap-1.5 text-micro font-black uppercase tracking-[0.25em] text-amber-300">
+          <MIcon code="star_signing" emoji="⭐" className="h-8 w-8" emojiClass="text-xl" />
+          Презентация · {show.stadium ?? "стадион клуба"}</motion.p>
         <motion.div initial={{ scale: 0.4, opacity: 0, rotate: -8 }} animate={{ scale: 1, opacity: 1, rotate: 0 }}
           transition={{ type: "spring", stiffness: 160, damping: 12, delay: 0.5 }} className="relative">
           {show.photo

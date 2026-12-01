@@ -7,8 +7,10 @@ import {
   type ManagerTalk, type ManagerTalkClause, type ManagerTalkTerms,
 } from "@/api/manager";
 import { staticUrl } from "@/lib/api";
+import { MIcon } from "@/lib/managerIcons";
 import { eur } from "@/lib/managerMoney";
 import { staffArt } from "@/lib/staffArt";
+import { signature } from "@/lib/signature";
 import { agentFor, roomFor, talksArt } from "@/lib/talksArt";
 import { hapticNotify, hapticSelection } from "@/lib/telegram";
 
@@ -31,9 +33,9 @@ function Portrait({ talk }: { talk: ManagerTalk }) {
   const w = talk.who;
   const art = w.kind === "coach" ? staffArt(`coach_${w.trait}`) : w.kind === "agent" ? agentFor(talk.id) : undefined;
   return (
-    <span className="relative block h-24 w-24 shrink-0 overflow-hidden rounded-3xl bg-black/30 ring-2 ring-white/20 shadow-xl">
+    <span className="relative block h-28 w-24 shrink-0 overflow-hidden rounded-3xl bg-gradient-to-b from-white/15 to-black/40 ring-2 ring-white/20 shadow-xl">
       {art
-        ? <img src={art} alt="" className="h-full w-full object-cover" />
+        ? <img src={art} alt="" className="h-full w-full object-cover object-top" />
         : w.photo && w.kind === "agent"
           ? <img src={staticUrl(w.photo)} alt="" className="h-full w-full object-cover object-top opacity-90" />
           : <span className="flex h-full w-full items-center justify-center text-5xl">{w.emoji ?? "👤"}</span>}
@@ -47,24 +49,49 @@ function Cups({ left }: { left: number }) {
   return (
     <span className="flex items-center gap-0.5" data-testid="talk-patience" title="Терпение собеседника">
       {cups.map((on, i) => {
-        const src = on ? full : left <= 1 ? empty : half;
+        const src = !on ? empty : i === left - 1 && left <= 2 ? half : full;
         return src
-          ? <img key={i} src={src} alt="" className={`h-6 w-6 object-contain ${on ? "" : "opacity-50"}`} />
+          ? <img key={i} src={src} alt="" className={`h-7 w-7 object-contain drop-shadow ${on ? "" : "opacity-60"}`} />
           : <span key={i} className={`text-base ${on ? "" : "opacity-30 grayscale"}`}>☕</span>;
       })}
     </span>
   );
 }
 
-/** The signature stroke drawn over the contract. */
-function Signature() {
+/** A signer's autograph written stroke by stroke, the pen gliding along. */
+function Signature({ name, delay = 0, label }: { name: string; delay?: number; label: string }) {
+  const pen = talksArt("talks_pen");
+  const sig = useMemo(() => signature(name), [name]);
+  const per = 0.45;
+  const total = sig.strokes.length * per;
   return (
-    <svg viewBox="0 0 220 60" className="h-14 w-48" aria-hidden>
-      <motion.path d="M5 40 C 25 5, 40 55, 60 30 S 95 10, 105 35 S 140 50, 150 25 S 185 15, 215 30"
-        fill="none" stroke="#1e3a8a" strokeWidth="3" strokeLinecap="round"
-        initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.4, ease: "easeInOut" }} />
-    </svg>
+    <span className="relative flex min-w-0 flex-1 flex-col items-center">
+      <svg viewBox={`0 0 ${sig.width} ${sig.height}`} className="h-12 w-full max-w-[9.5rem]" aria-label={`Подпись: ${name}`}>
+        {sig.strokes.map((d, i) => (
+          <motion.path key={i} d={d} fill="none" stroke="#1e3a8a" strokeWidth={i === sig.strokes.length - 1 ? 1.6 : 2.2}
+            strokeLinecap="round" strokeLinejoin="round"
+            initial={{ pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }}
+            transition={{ delay: delay + i * per, duration: per, ease: "easeInOut" }} />
+        ))}
+      </svg>
+      {pen && (
+        <motion.img src={pen} alt="" className="pointer-events-none absolute -top-7 h-10 w-10 object-contain drop-shadow-lg"
+          initial={{ left: "0%", opacity: 0 }} animate={{ left: ["0%", "25%", "50%", "75%", "88%"], y: [4, -4, 3, -3, 0], opacity: [1, 1, 1, 1, 0] }}
+          transition={{ delay, duration: total, ease: "easeInOut" }} />
+      )}
+      <span className="w-full border-t border-stone-400 pt-0.5 text-center text-[9px] text-stone-500">{label}</span>
+    </span>
   );
+}
+
+/** The president on the club's side of the table. */
+function President() {
+  const art = talksArt("president");
+  return art ? (
+    <span className="relative block h-20 w-16 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-b from-white/10 to-black/40 ring-1 ring-white/15" title="Президент клуба">
+      <img src={art} alt="" className="h-full w-full object-cover object-top" />
+    </span>
+  ) : null;
 }
 
 /** «Переговоры»: a meeting in the president's office — the person across the
@@ -104,7 +131,11 @@ export default function NegotiationScene({ talkId, initial, division, onClose, o
   const accept = useMutation({ mutationFn: () => acceptManagerTalk(talkId, talk!.version), onSuccess: onData, onError });
   const walk = useMutation({ mutationFn: () => walkManagerTalk(talkId), onSuccess: onData, onError });
   const busy = offer.isPending || accept.isPending || walk.isPending;
-  const said = useMemo(() => [...(talk?.history ?? [])].reverse().find((h) => h.who === "other"), [talk?.history]);
+  const said = useMemo(() => {
+    const last = [...(talk?.history ?? [])].reverse().find((h) => h.who === "other");
+    // A deal: the person across the table is happy, whatever he said before.
+    return talk?.status === "agreed" && last ? { ...last, text: "Договорились! Here we go — до встречи на тренировке." } : last;
+  }, [talk?.history, talk?.status]);
   const mine = useMemo(() => [...(talk?.history ?? [])].reverse().find((h) => h.who === "club"), [talk?.history]);
   if (!talk) return null;
   const room = roomFor(division);
@@ -118,14 +149,15 @@ export default function NegotiationScene({ talkId, initial, division, onClose, o
       data-testid="negotiation-scene" role="dialog" aria-label="Переговоры">
       <div className="pointer-events-none absolute inset-0">
         {room
-          ? <img src={room} alt="" className="h-full w-full object-cover opacity-60" />
+          ? <img src={room} alt="" className="h-full w-full object-cover" />
           : <div className="h-full w-full bg-gradient-to-b from-amber-900/40 via-stone-900 to-bg-base" />}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/10 to-bg-base" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/5 via-40% to-bg-base/95" />
       </div>
       <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col gap-3 px-4 pb-6 pt-4">
         <div className="flex items-center justify-between">
-          <span className="rounded-full bg-black/40 px-2.5 py-1 text-micro font-bold text-ink-chalk">
-            🤝 {talk.subject === "coach" ? "Тренер" : talk.subject === "npc" ? (talk.terms.kind === "loan" ? "Аренда" : "Трансфер") : "Контракт"} · раунд {Math.min(talk.round, talk.rounds)}/{talk.rounds}
+          <span className="flex items-center gap-1 rounded-full bg-black/50 py-0.5 pl-1 pr-2.5 text-micro font-bold text-ink-chalk">
+            <MIcon code="negotiation" emoji="🤝" className="h-6 w-6" emojiClass="text-sm" />
+            {talk.subject === "coach" ? "Тренер" : talk.subject === "npc" ? (talk.terms.kind === "loan" ? "Аренда" : "Трансфер") : "Контракт"} · раунд {Math.min(talk.round, talk.rounds)}/{talk.rounds}
           </span>
           <button onClick={onClose} className="rounded-full bg-black/40 px-3 py-1 text-sm text-ink-chalk" aria-label="Закрыть">✕</button>
         </div>
@@ -139,11 +171,12 @@ export default function NegotiationScene({ talkId, initial, division, onClose, o
               {who.kind === "coach" ? `${who.nation} · «${who.title}» · ${"★".repeat(who.stars ?? 1)}` : who.kind === "agent" ? `${who.player} · ${who.position} · ${who.rating}` : `${who.position ?? ""} · ${who.rating ?? ""} · ${who.owner ?? ""}`}
             </p>
             <div className="mt-1 flex items-center gap-2">
-              <span className="text-2xl" data-testid="talk-mood">{moodFace(talk.mood)}</span>
+              <span className="text-2xl" data-testid="talk-mood">{talk.status === "agreed" ? "😄" : moodFace(talk.mood)}</span>
               {talk.patience != null && open && <Cups left={talk.patience} />}
               {who.user && <span className="rounded bg-white/10 px-1.5 text-micro text-ink-mist">живой игрок</span>}
             </div>
           </div>
+          {talk.side === "club" && <President />}
         </div>
 
         <AnimatePresence mode="wait">
@@ -161,7 +194,10 @@ export default function NegotiationScene({ talkId, initial, division, onClose, o
         {/* The contract on the desk */}
         <motion.div layout className="relative rounded-2xl bg-[#f6efe0] p-3.5 text-stone-900 shadow-2xl ring-1 ring-black/10" data-testid="talk-contract">
           <div className="mb-2 flex items-center justify-between border-b border-stone-300 pb-1.5">
-            <span className="font-display text-sm font-bold uppercase tracking-wider">Контракт</span>
+            <span className="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wider">
+              {talksArt("talks_contract") && <img src={talksArt("talks_contract")} alt="" className="-my-2 h-9 w-9 object-contain" />}
+              Контракт
+            </span>
             <span className="text-micro text-stone-500">«{talk.club?.name}» × {who.kind === "agent" ? who.player : who.name}</span>
           </div>
           <div className="flex flex-col gap-2.5">
@@ -191,7 +227,11 @@ export default function NegotiationScene({ talkId, initial, division, onClose, o
           <AnimatePresence>
             {talk.status === "agreed" && (
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-3 flex flex-col items-center gap-1 border-t border-stone-300 pt-2" data-testid="talk-signed">
-                <Signature />
+                <div className="flex w-full items-end gap-4">
+                  <Signature name={talk.club?.name ?? "Клуб"} label={`за «${talk.club?.name ?? "клуб"}»`} />
+                  <Signature name={who.kind === "agent" ? who.name.replace(/^Агент\s+/, "").split(" · ")[0] : who.name} delay={1.6}
+                    label={who.kind === "agent" ? "агент игрока" : who.kind === "coach" ? "главный тренер" : "игрок"} />
+                </div>
                 <span className="text-micro font-bold uppercase tracking-widest text-emerald-700">Подписано</span>
               </motion.div>
             )}
@@ -200,7 +240,7 @@ export default function NegotiationScene({ talkId, initial, division, onClose, o
                 transition={{ type: "spring", stiffness: 260, damping: 14 }}
                 className="pointer-events-none absolute inset-0 flex items-center justify-center" data-testid="talk-refused">
                 {talksArt("talks_refused")
-                  ? <img src={talksArt("talks_refused")} alt="" className="h-28 w-28 object-contain" />
+                  ? <img src={talksArt("talks_refused")} alt="" className="h-32 w-32 object-contain opacity-90 drop-shadow-xl" />
                   : <span className="rounded-lg border-4 border-red-600 px-4 py-1 font-display text-2xl font-black uppercase text-red-600">{talk.status === "expired" ? "Время вышло" : "Отказ"}</span>}
               </motion.div>
             )}
@@ -210,9 +250,9 @@ export default function NegotiationScene({ talkId, initial, division, onClose, o
         {err && <p className="rounded-xl bg-red-500/15 px-3 py-2 text-xs text-red-200">{err}</p>}
 
         {talk.status === "agreed" && (
-          <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 1.2 }}
+          <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 3.2 }}
             className="flex flex-col items-center gap-2 rounded-2xl bg-emerald-500/15 p-4 text-center ring-1 ring-emerald-300/40">
-            {talksArt("talks_handshake") ? <img src={talksArt("talks_handshake")} alt="" className="h-20 w-20 object-contain" /> : <span className="text-5xl">🤝</span>}
+            {talksArt("talks_handshake") ? <motion.img src={talksArt("talks_handshake")} alt="" className="h-24 w-24 object-contain" initial={{ scale: 0.5, rotate: -10 }} animate={{ scale: [0.5, 1.15, 1], rotate: 0 }} transition={{ delay: 3.4, duration: 0.6 }} /> : <span className="text-5xl">🤝</span>}
             <p className="font-display text-lg font-bold text-ink-chalk">Here we go!</p>
             <button onClick={onClose} className="rounded-xl bg-floodlight px-6 py-2 text-sm font-bold text-bg-base">Отлично</button>
           </motion.div>

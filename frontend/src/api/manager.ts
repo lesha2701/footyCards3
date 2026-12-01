@@ -1865,7 +1865,7 @@ export interface ManagerMarketCoach extends ManagerCoach {
   wage_eur: number;
   seasons_left: number;
   release_fee: number | null;
-  terms: { title_bonus?: number; release?: number; budget?: number };
+  terms: { title_bonus?: number; release?: number; budget?: number; auto?: boolean };
   history: { key: string; club: string; division: number; place: number; expected: number; rep: number; rounds: number; set: number }[];
   subs: { shift: number; extra: number };
   plan: string | null;
@@ -1972,7 +1972,7 @@ export interface ManagerDepthPlayer {
 export interface ManagerDepth {
   formation: string;
   coach: string;
-  lines: { line: ManagerLine; name: string; need: number; count: number; avg: number; thin: boolean }[];
+  lines: { line: ManagerLine; name: string; need: number; count: number; kids?: number; avg: number; thin: boolean }[];
   players: ManagerDepthPlayer[];
   totals: { wages: number; coins: number; owned_value: number; loaned_value: number; count: number; squad_max: number; loans: number };
 }

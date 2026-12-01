@@ -137,15 +137,11 @@ async def test_squad_depth_and_the_star_presentation(client, db_session, bot_tok
     assert (await client.get(f"{API}/manager", headers=headers)).json()["club"]["presentation"] is None
 
 
-async def test_user_coach_career_needs_a_played_season(client, db_session, bot_token):
+async def test_user_coach_career_starts_at_once(client, db_session, bot_token):
+    """No season as a president needed: a user may only coach."""
     uid, headers, club_id = await _setup(client, db_session, bot_token, 897401)
     view = (await client.get(f"{API}/manager/coach/career", headers=headers)).json()
-    assert view["enabled"] and view["career"] is None and not view["can_start"]
-    r = await client.post(f"{API}/manager/coach/career", headers=headers, json={"trait": view["traits"][0]["code"]})
-    assert r.status_code == 409
-    club = await _club_row(db_session, club_id)
-    club.seasons_played = 1
-    await db_session.commit()
+    assert view["enabled"] and view["career"] is None and view["can_start"]
     r = await client.post(f"{API}/manager/coach/career", headers=headers, json={"trait": view["traits"][0]["code"]})
     assert r.status_code == 200, r.text
     career = r.json()["career"]
@@ -156,3 +152,27 @@ async def test_user_coach_career_needs_a_played_season(client, db_session, bot_t
     row = await coaches.career_of(db_session, uid)
     club = await _club_row(db_session, club_id)
     assert await coaches.can_coach(db_session, row, club, config=await get_config(db_session))
+
+
+async def test_no_coach_by_the_season_start_the_board_appoints_a_weak_one(client, db_session, bot_token):
+    from app.services import manager_staff
+
+    config = await get_config(db_session)
+    await _squad(db_session, config.manager_division_rating[-1])
+    uid, headers, club_id = await _setup(client, db_session, bot_token, 897501)
+    tip = (await client.get(f"{API}/manager/summary", headers=headers)).json()["today"]
+    assert any(i["code"] == "coach_hire" and i["urgent"] for i in tip)
+    start = _next_season_start(config)
+    assert await manager_service.ensure_season(db_session, start)
+    row = await coaches.coach_row(db_session, club_id)
+    assert row is not None and coaches.is_auto(row) and row.reputation == 0
+    assert coaches.pct_of(row, config) == manager_finance.cfg(config)["coach_auto_pct"] < 0
+    assert coaches.fire_cost(row, config) == 0
+    # The malus reaches the match: every line loses the appointee's %.
+    effects = await manager_staff.effects(db_session, uid, config)
+    assert effects["coach"] < 0
+    mods = manager_staff.coach_mods({"GK": 0, "DEF": 0, "MID": 0, "FWD": 0}, {"coach_pct": effects["coach"]})
+    assert set(mods.values()) == {effects["coach"]}
+    # The view shows who it is.
+    view = (await client.get(f"{API}/manager/coaches", headers=headers)).json()
+    assert view["coach"]["terms"]["auto"] is True

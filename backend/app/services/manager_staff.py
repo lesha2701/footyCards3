@@ -124,11 +124,16 @@ async def effects(db: AsyncSession, owner_id: int, config) -> dict[str, int]:
     club = (await db.execute(select(ManagerClub).where(ManagerClub.owner_id == owner_id))).scalar_one_or_none()
     if club is None:
         return {}
+    from app.services import manager_coaches as coaches
+
     rows = await staff_of(db, club.id)
-    if not rows:
+    hired = await coaches.coach_row(db, club.id)
+    if not rows and hired is None:
         return {}
     owned = await _owned_residents(db, owner_id)
     out = {s.role: effect_of(s.role, s.rarity, config) for s in rows if s.resident_id in owned}
+    if hired is not None:  # a market coach / a user-coach / the board's appointee
+        out["coach"] = coaches.pct_of(hired, config)
     if "transport" in out:  # the fleet works with a head of transport
         for v in fleet_items(club, config).values():
             out["fleet_away"] = out.get("fleet_away", 0) + int(finance._num(v.get("away_pct")))
@@ -164,7 +169,7 @@ def coach_mods(mods: dict, base: dict, home: Optional[bool] = None) -> dict:
         pct += finance._num(base.get("stadium_pct"))
     elif home is False:
         pct += finance._num(base.get("away_pct"))
-    if pct <= 0:
+    if pct == 0:  # the board's appointee plays with a malus
         return mods
     return {line: mods.get(line, 0) + pct for line in ("GK", "DEF", "MID", "FWD")}
 
@@ -257,6 +262,11 @@ async def hire(db: AsyncSession, user: User, resident_id: int, role: str) -> dic
         raise ConflictError("Эта должность только что занята")
     if role == "coach":  # «Главный тренер»: his character is rolled at the hiring
         from app.services import manager_coach as coach
+        from app.services import manager_coaches as coaches
+
+        appointee = await coaches.coach_row(db, club.id, lock=True)
+        if coaches.is_auto(appointee):  # the board's appointee steps aside
+            await coaches._leave(db, appointee, "")
 
         data = office(club)
         data["coach"] = {"resident_id": resident_id, "trait": coach.roll()}

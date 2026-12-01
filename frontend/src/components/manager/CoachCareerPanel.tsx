@@ -63,7 +63,6 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
             className="rounded-xl bg-sky-400 py-2.5 text-sm font-bold text-bg-base disabled:opacity-40" data-testid="coach-start">
             Начать карьеру · лицензия C
           </button>
-          {!data.can_start && <p className="text-micro text-amber-300">Сначала проведи хотя бы один сезон президентом своего клуба.</p>}
         </>
       )}
 
@@ -71,7 +70,10 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
         <>
           <CoachProfile coach={career} />
           <div className="flex items-center justify-between gap-2 rounded-xl bg-bg-raised px-3 py-2 text-micro" data-testid="coach-licence">
-            <span className="text-ink-mist">Лицензия <b className="text-ink-chalk">{career.licence}</b> · до дивизиона {career.top_division}</span>
+            <span className="flex items-center gap-1.5 text-ink-mist">
+              <MIcon code="coach_licence" emoji="🎫" className="h-7 w-7" emojiClass="text-base" />
+              Лицензия <b className="text-ink-chalk">{career.licence}</b> · до дивизиона {career.top_division}
+            </span>
             <span className="flex gap-1">
               {data.licences.map((l) => (
                 <span key={l} className={`rounded px-1.5 font-bold ${data.licences.indexOf(l) <= data.licences.indexOf(career.licence) ? "bg-amber-300 text-bg-base" : "bg-white/10 text-ink-mist"}`}>{l}</span>
@@ -126,7 +128,7 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
                   ))}
                 </div>
               )}
-              <p className="text-[10px] text-ink-mist">Сыграно {career.stats.rounds ?? 0} туров, тактику ставил в {career.stats.set ?? 0}. Меньше половины — зарплата пополам.</p>
+              <p className="text-[10px] text-ink-mist">Сыграно {career.stats.rounds ?? 0} туров, тактику ставил в {career.stats.set ?? 0}. Меньше половины — без зарплаты.</p>
               <button onClick={() => setResign(true)} className="text-micro text-red-300 underline">Уйти в отставку</button>
             </div>
           )}

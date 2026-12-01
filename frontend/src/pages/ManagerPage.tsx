@@ -274,7 +274,7 @@ export default function ManagerPage() {
         <section className="flex flex-col items-center gap-2 rounded-2xl bg-bg-surface p-6 text-center" data-testid="staff-locked">
           <MIcon code="tab_staff" emoji="👥" className="h-14 w-14" emojiClass="text-4xl" />
           <p className="font-display text-base font-bold text-ink-chalk">Персонал откроется после первого тура</p>
-          <p className="text-caption text-ink-mist">Главный тренер и отделы клуба за круглым столом, помощница и аналитик. Пока собери состав и выбери тактику.</p>
+          <p className="text-caption text-ink-mist">Главный тренер и отделы клуба за круглым столом, помощница и аналитик. Пока собери состав и найми главного тренера.</p>
           <button onClick={() => setTab("transfers")} className="mt-1 rounded-xl bg-floodlight px-4 py-2 text-sm font-bold text-bg-base">К трансферам</button>
         </section>
       ))}

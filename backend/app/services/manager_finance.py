@@ -124,6 +124,10 @@ DEFAULTS: dict = {
     "coach_rep_down": 6, "coach_fire_pct": 50, "coach_release_x": 2, "coach_licence_seasons": [0, 2, 4, 7],
     "coach_licence_rep": [0, 25, 45, 65], "coach_licence_div": [4, 3, 2, 1], "coach_active_pct": 50,
     "coach_user_wage": [300, 600, 1000, 1500],
+    # No coach hired by the season start: the board appoints a weak one for the season —
+    # a malus on every line, a wage of coach_auto_wage_pct % of a 1-star ask.
+    "coach_auto_pct": -3,
+    "coach_auto_wage_pct": 60,
     # «Переговоры» (manager_talks): rounds, hours a turn, an npc's patience range,
     # how far he gives in a round (% of the gap), an agent's fee (% of value) range.
     "talks_rounds": 5, "talks_turn_hours": 24, "talks_patience": [3, 5], "talks_concede_pct": 25,

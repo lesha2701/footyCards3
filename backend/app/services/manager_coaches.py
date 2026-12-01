@@ -21,7 +21,7 @@ him), the promised transfer budget. Firing costs `coach_fire_pct` % of the
 wage still owed. An npc's wage is euros at every season start (reserved in
 the wage bill). A user-coach is paid coins at the end of the season inside
 the common per-season wage cap (his own player contract's coins count) —
-half of it when he set the tactics in fewer than `coach_active_pct` % of
+nothing when he set the tactics in fewer than `coach_active_pct` % of
 the rounds. A user may coach one club, never his own nor one of his own
 club's division, and only up to the division his licence (C/B/A/Pro by
 seasons coached and reputation) allows.
@@ -92,8 +92,16 @@ def stars(reputation: int) -> int:
     return 1 + min(4, max(0, int(reputation)) // 20)
 
 
+def is_auto(row: Optional[ManagerCoach]) -> bool:
+    """Appointed by the board because the president hired nobody."""
+    return row is not None and bool((row.terms or {}).get("auto"))
+
+
 def pct_of(row: ManagerCoach, config) -> int:
-    """His % to every line (within staff_caps.coach_pct)."""
+    """His % to every line (within staff_caps.coach_pct); the board's
+    appointee plays with a malus."""
+    if is_auto(row):
+        return int(finance._num(_cfg(config)["coach_auto_pct"]))
     cap = finance._num((_cfg(config).get("staff_caps") or {}).get("coach_pct"), 5)
     return int(min(cap, finance._num(_at(_list(config, "coach_star_pct"), stars(row.reputation) - 1, 0))))
 
@@ -141,6 +149,8 @@ def release_fee(row: ManagerCoach, config) -> int:
 
 
 def fire_cost(row: ManagerCoach, config) -> int:
+    if is_auto(row):
+        return 0
     return wage_eur(row, config) * max(1, row.seasons_left) * int(_cfg(config)["coach_fire_pct"]) // 100
 
 
@@ -291,6 +301,9 @@ async def sign(db: AsyncSession, club: ManagerClub, row: ManagerCoach, terms: di
     if why:
         raise ConflictError(why)
     current = await coach_row(db, club.id, lock=True)
+    if is_auto(current):  # the board's appointee steps aside for the president's choice
+        await _leave(db, current, "")
+        current = None
     if current is not None and current.id != row.id:
         raise ConflictError(f"У клуба уже есть тренер — {current.name}. Сначала уволь его")
     key = await finance.upcoming_key(db, now)
@@ -384,10 +397,48 @@ async def window_spent(db: AsyncSession, club: ManagerClub, key: str) -> int:
 
 
 async def season_start(db: AsyncSession, club: ManagerClub, key: str, config) -> list[str]:
-    """The (locked) club's season start: a coach whose contract ran out or
-    who can't be paid leaves; a broken transfer promise lets an npc go; a
-    user-coach of the club's division leaves (conflict of interest); the
-    rest are paid (npc euros now, a user's coins owed till the season end)."""
+    """The (locked) club's season start: the coach's contract (see
+    _season_row); then a club left with no head coach at all (no market
+    coach, no resident on the seat) gets one appointed by the board — a
+    weak journeyman with a malus, for this season only."""
+    notes = await _season_row(db, club, key, config)
+    if not enabled(config) or await coach_row(db, club.id) is not None:
+        return notes
+    from app.services import manager_staff as staff
+
+    if any(s.role == "coach" for s in await staff.staff_of(db, club.id)):
+        return notes
+    rng = random.Random(f"auto-coach:{club.id}:{key}")
+    row = _generate(rng, key)
+    row.reputation, row.seasons, row.titles, row.seeking, row.market_key = 0, 0, 0, False, None
+    wage = ms_nice(ask_wage(row, club.division, config) * finance._num(_cfg(config)["coach_auto_wage_pct"]) / 100)
+    wage = min(wage, max(0, int(club.budget)))
+    row.club_id, row.wage, row.seasons_left = club.id, wage, 0
+    row.terms = {"auto": True}
+    row.hired_at = datetime.now(timezone.utc)
+    row.stats = {"key": key, "rounds": 0, "set": 0, "owed": 0}
+    db.add(row)
+    if wage:
+        await finance.book(db, club, "coach_wages", -wage, key, note=row.name)
+    await db.flush()
+    await notify(db, club.owner_id, NotificationType.manager_event, "🧢 Клуб назначил тренера",
+                 f"Ты не нанял главного тренера — совет директоров поставил {row.name}. "
+                 f"Он слабый ({int(finance._num(_cfg(config)['coach_auto_pct']))}% ко всем линиям); в следующее окно найми своего.",
+                 related_object_type=RELATED, related_object_id=club.id)
+    return notes + [f"тренера не наняли — клуб назначил {row.name} (слабый, на сезон)"]
+
+
+def ms_nice(v: float) -> int:
+    from app.services import manager_service as ms
+
+    return ms._nice(v)
+
+
+async def _season_row(db: AsyncSession, club: ManagerClub, key: str, config) -> list[str]:
+    """A coach whose contract ran out or who can't be paid leaves; a broken
+    transfer promise lets an npc go; a user-coach of the club's division
+    leaves (conflict of interest); the rest are paid (npc euros now, a
+    user's coins owed till the season end)."""
     row = await coach_row(db, club.id, lock=True)
     if row is None:
         return []
@@ -473,7 +524,7 @@ async def season_end(db: AsyncSession, club: ManagerClub, place: int, expected: 
     owed = int(stats.get("owed", 0)) + bonus
     rounds, done = int(stats.get("rounds", 0)), int(stats.get("set", 0))
     if rounds and done * 100 < rounds * int(c["coach_active_pct"]):
-        owed //= 2  # he hardly coached: half the pay
+        owed = 0  # he hardly coached: no pay (idle accounts can't farm coins)
     room = max(0, int(config.manager_live_wage_max) - await _player_wage(db, row.user_id))
     pay = min(owed, room)
     stats["owed"] = 0
@@ -485,24 +536,22 @@ async def season_end(db: AsyncSession, club: ManagerClub, place: int, expected: 
                                           related_object_type=RELATED, related_object_id=club.id)
     await notify(db, row.user_id, NotificationType.manager_event, f"🧢 Сезон с «{club.name}»: {place} место",
                  f"Репутация {'+' if delta >= 0 else ''}{delta} · зарплата {pay} мон."
-                 + (f" (тактику ставил в {done} из {rounds} туров — половина)" if rounds and done * 100 < rounds * int(c['coach_active_pct']) else ""),
+                 + (f" (тактику ставил в {done} из {rounds} туров — без зарплаты)" if rounds and done * 100 < rounds * int(c['coach_active_pct']) else ""),
                  related_object_type=RELATED, related_object_id=club.id)
 
 
 # --- a user's coach career -----------------------------------------------------------------
 
 async def career(db: AsyncSession, user: User) -> dict:
-    from app.services import manager_service as ms
     from app.services import manager_talks as talks
 
     config = await get_config(db)
     row = await career_of(db, user.id)
-    own = await ms._owned_club(db, user.id)
     out: dict = {"enabled": enabled(config), "licences": list(LICENCES),
                  "traits": [{"code": k, **{f: v[f] for f in ("name", "title", "emoji", "about", "quote")},
                              **(coach.out({**v, "trait": k, "person": "", "auto": True}) or {})}
                             for k, v in coach.TRAITS.items()],
-                 "can_start": own is not None and own.seasons_played >= 1, "career": None, "club": None, "talks": []}
+                 "can_start": True, "career": None, "club": None, "talks": []}
     if row is None:
         return out
     club = await db.get(ManagerClub, row.club_id) if row.club_id else None
@@ -546,9 +595,8 @@ async def start(db: AsyncSession, user: User, trait: str) -> dict:
         raise ConflictError("Тренерская карьера выключена")
     if trait not in coach.TRAITS:
         raise NotFoundError("Такой философии нет")
-    own = await ms._owned_club(db, user.id)
-    if own is None or own.seasons_played < 1:
-        raise ConflictError("Сначала проведи хотя бы один сезон президентом своего клуба")
+    # No own club needed: a user may only coach. Farming coins with idle
+    # accounts is stopped by the pay rule (no tactics set → no wage).
     if await career_of(db, user.id) is not None:
         raise ConflictError("Карьера тренера уже начата")
     db.add(ManagerCoach(kind="user", user_id=user.id, name=ms._name(user)[:64], trait=trait, reputation=10,

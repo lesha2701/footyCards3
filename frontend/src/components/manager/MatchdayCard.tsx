@@ -75,7 +75,7 @@ export default function MatchdayCard({ view, club, onTactics, onLeague }: {
           <span className="text-2xl">🗓</span>
           <span className="min-w-0 flex-1 text-xs text-ink-mist">
             <b className="block text-sm text-ink-chalk">{club.playing ? "Тур сыгран" : `Первый тур — ${when(view.season.first_round_at)}`}</b>
-            {club.playing ? "Следующий соперник появится после жеребьёвки тура" : "Собери состав и выбери тактику до старта"}
+            {club.playing ? "Следующий соперник появится после жеребьёвки тура" : "Собери состав и найми тренера до старта"}
           </span>
           <span className="shrink-0 text-ink-mist">›</span>
         </button>

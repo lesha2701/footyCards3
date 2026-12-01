@@ -42,7 +42,7 @@ export function CoachProfile({ coach, compact = false }: { coach: ManagerCoach &
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-micro font-bold uppercase tracking-[0.16em] text-emerald-200">
-            🧢 {coach.source === "interim" ? "И. о. главного тренера" : "Главный тренер"} · {coach.nation}
+            🧢 {coach.source === "interim" ? "И. о. главного тренера" : coach.terms?.auto ? "Назначен клубом" : "Главный тренер"} · {coach.nation}
           </span>
           <span className="block truncate font-display text-base font-bold text-ink-chalk">{coach.name}</span>
           <span className="flex items-center gap-2 text-micro text-ink-mist">
@@ -117,6 +117,16 @@ export default function CoachPanel({ club, onError }: { club: ManagerClub; onErr
   const coach = data?.coach ?? club.coach;
   return (
     <div className="flex flex-col gap-3" data-testid="coach-panel" data-focus="coach">
+      {(data?.coach?.source === "interim" || data?.coach?.terms?.auto) && (
+        <section className="flex items-start gap-2 rounded-2xl bg-amber-400/15 p-3 ring-1 ring-amber-300/50" data-testid="coach-required">
+          <span className="text-2xl">⚠️</span>
+          <span className="text-micro leading-snug text-amber-100">
+            {data.coach.terms?.auto
+              ? <><b className="block text-xs text-amber-200">Тренера назначил совет директоров</b>Он слабый: штраф ко всем линиям весь сезон. В трансферное окно найми своего — назначенный уйдёт без неустойки.</>
+              : <><b className="block text-xs text-amber-200">Без главного тренера сезон не начнётся</b>Найми тренера с рынка до старта сезона. Не успеешь — клуб сам назначит случайного слабого тренера со штрафом ко всем линиям.</>}
+          </span>
+        </section>
+      )}
       {coach && <CoachProfile coach={coach} />}
       {next && (
         <section className="flex items-center gap-2 rounded-2xl bg-bg-surface p-3" data-testid="coach-next">
@@ -127,7 +137,7 @@ export default function CoachPanel({ club, onError }: { club: ManagerClub; onErr
           </span>
         </section>
       )}
-      {data?.coach?.source && ["npc", "user"].includes(data.coach.source) && (
+      {data?.coach?.source && ["npc", "user"].includes(data.coach.source) && !data.coach.terms?.auto && (
         <button disabled={sack.isPending} onClick={() => setFire(true)} data-testid="coach-fire"
           className="rounded-xl bg-bg-surface py-2 text-xs font-semibold text-red-300 ring-1 ring-red-400/30">
           Уволить тренера · неустойка {eur(data.coach.fire_cost)}

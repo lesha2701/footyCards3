@@ -106,9 +106,12 @@ async def depth(db: AsyncSession, user: User) -> dict:
     needs = _needs(formation)
     lines = []
     for line in LINES:
-        ps = [r for r in rows if r["line"] == line and r["kind"] != "kid"]
+        everyone = [r for r in rows if r["line"] == line]
+        ps = [r for r in everyone if r["kind"] != "kid"]
+        # The average of who actually plays the line, the reserve kids included.
         lines.append({"line": line, "name": LINE_NAMES[line], "need": needs.get(line, 0), "count": len(ps),
-                      "avg": round(sum(p["rating"] for p in ps) / len(ps)) if ps else 0,
+                      "kids": len(everyone) - len(ps),
+                      "avg": round(sum(p["rating"] for p in everyone) / len(everyone)) if everyone else 0,
                       "thin": len(ps) < needs.get(line, 0) + (1 if line == "GK" else 2)})
     owned = sum(r["value"] for r in rows if not r["loan"])
     loaned = sum(r["value"] for r in rows if r["loan"])
