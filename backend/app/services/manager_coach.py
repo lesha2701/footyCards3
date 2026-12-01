@@ -140,6 +140,14 @@ async def coach_of(db: AsyncSession, club: ManagerClub) -> dict:
     return {**TRAITS[INTERIM], "trait": INTERIM, "person": INTERIM_NAME, "source": "interim", "orders": {}, "auto": True}
 
 
+def lineup_of(boss: dict) -> Optional[list[str]]:
+    """A user-coach's chosen starters (entry keys), else None — the XI by rating."""
+    if boss.get("source") != "user":
+        return None
+    keys = (boss.get("orders") or {}).get("lineup")
+    return [str(k) for k in keys] if isinstance(keys, list) and keys else None
+
+
 def formation_of(boss: dict, roster: list[dict], fallback: str, formations: tuple[str, ...], fit) -> str:
     """A user-coach's own formation, else his character's."""
     own = (boss.get("orders") or {}).get("formation")

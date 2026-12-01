@@ -331,15 +331,67 @@ def _say(n: ManagerNegotiation, who: str, text: str, terms: Optional[dict]) -> N
 
 # --- reading -----------------------------------------------------------------------------------
 
-async def _expire(db: AsyncSession, rows: list[ManagerNegotiation]) -> None:
-    now = datetime.now(timezone.utc)
+async def _expire(db: AsyncSession, rows: list[ManagerNegotiation], now: Optional[datetime] = None) -> None:
+    """The turn's time is up: the talks end; both sides are told who kept
+    silent (an offer to a user's player is withdrawn with them)."""
+    now = now or datetime.now(timezone.utc)
     changed = False
     for n in rows:
         if n.status == "open" and n.deadline is not None and _aware(n.deadline) < now:
             n.status = "expired"
+            _say(n, n.turn, "⏱ Время на ответ вышло.", None)
+            n.version += 1
+            n.updated_at = now
             changed = True
+            await _expired_told(db, n, now)
     if changed:
         await db.flush()
+
+
+async def _expired_told(db: AsyncSession, n: ManagerNegotiation, now: datetime) -> None:
+    club = await db.get(ManagerClub, n.club_id)
+    if n.subject == "player":
+        contract = await db.get(ManagerContract, n.ref_id)
+        if contract is not None and contract.status == "offered":
+            contract.status = "cancelled"
+            contract.decided_at = now
+    name = club.name if club else "Клуб"
+    silent = "клуб" if n.turn == "club" else "собеседник"
+    for uid in {club.owner_id if club else None, n.user_id} - {None}:
+        await notify(db, uid, NotificationType.manager_event, "⏱ Переговоры истекли",
+                     f"«{name}»: {silent} не ответил вовремя — переговоры закрыты", related_object_type=RELATED,
+                     related_object_id=n.club_id)
+
+
+async def sweep(db: AsyncSession, now: Optional[datetime] = None) -> int:
+    """The bot's manager sweep: expire the talks whose turn ran out and remind
+    the side to move shortly before (once a turn). Returns expired talks."""
+    now = now or datetime.now(timezone.utc)
+    config = await get_config(db)
+    rows = (await db.execute(
+        select(ManagerNegotiation).where(ManagerNegotiation.status == "open", ManagerNegotiation.deadline.is_not(None))
+        .with_for_update(skip_locked=True)
+    )).scalars().all()
+    due = [n for n in rows if _aware(n.deadline) < now]
+    await _expire(db, due, now)
+    soon = now + timedelta(minutes=float(_cfg(config)["talks_remind_minutes"]))
+    for n in rows:
+        if n.status != "open" or _aware(n.deadline) > soon:
+            continue
+        hidden = dict(n.hidden or {})
+        mark = f"{n.round}:{n.turn}"
+        if hidden.get("reminded") == mark:
+            continue
+        club = await db.get(ManagerClub, n.club_id)
+        uid = (club.owner_id if club else None) if n.turn == "club" else n.user_id
+        if uid:
+            left = max(1, int((_aware(n.deadline) - now).total_seconds() // 60))
+            await notify(db, uid, NotificationType.manager_event, "⏱ Переговоры: твой ход",
+                         f"«{club.name if club else 'Клуб'}»: осталось {left} мин — ответь, иначе переговоры закроются",
+                         related_object_type=RELATED, related_object_id=n.club_id)
+        n.hidden = {**hidden, "reminded": mark}
+    await db.commit()
+    return len(due)
 
 
 def _aware(at: datetime) -> datetime:
@@ -441,6 +493,11 @@ async def _open_one(db: AsyncSession, club: ManagerClub, subject: str, ref_id: i
     return next((n for n in rows if n.status == "open"), None)
 
 
+def _turn_hours(config) -> str:
+    h = float(_cfg(config)["talks_turn_hours"])
+    return f"{int(h * 60)} мин" if h < 1 else f"{h:g} ч"
+
+
 def _deadline(config) -> datetime:
     return datetime.now(timezone.utc) + timedelta(hours=float(_cfg(config)["talks_turn_hours"]))
 
@@ -454,8 +511,7 @@ async def open_coach(db: AsyncSession, user: User, coach_id: int, raw: dict) -> 
     club = await ms._owned_club(db, user.id, lock=True)
     if club is None:
         raise NotFoundError("Сначала основай клуб")
-    await ms._ensure_window(db, club)
-    row = await db.get(ManagerCoach, coach_id)
+    row = await db.get(ManagerCoach, coach_id)  # a coach is hired any time, mid-season too
     if row is None or (row.kind == "user" and row.user_id == user.id):
         raise NotFoundError("Тренер не найден")
     if row.club_id == club.id:
@@ -546,7 +602,7 @@ async def _after_club_offer(db: AsyncSession, n: ManagerNegotiation, club: Manag
         n.deadline = _deadline(config)
         if n.user_id:
             await notify(db, n.user_id, NotificationType.manager_event, f"🤝 Переговоры: «{club.name}»",
-                         "Клуб сделал предложение — открой переговоры и ответь", related_object_type=RELATED,
+                         f"Клуб сделал предложение — ответь за {_turn_hours(config)}", related_object_type=RELATED,
                          related_object_id=club.id)
     n.updated_at = datetime.now(timezone.utc)
     n.version += 1
@@ -589,7 +645,7 @@ async def offer(db: AsyncSession, user: User, nid: int, raw: dict, version: Opti
         n.version += 1
         n.updated_at = datetime.now(timezone.utc)
         await notify(db, club.owner_id, NotificationType.manager_event, "🤝 Встречное предложение",
-                     "Открой переговоры и ответь", related_object_type=RELATED, related_object_id=club.id)
+                     f"Открой переговоры и ответь за {_turn_hours(config)}", related_object_type=RELATED, related_object_id=club.id)
     await db.commit()
     return await out(db, n, user, config)
 

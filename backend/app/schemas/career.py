@@ -287,8 +287,6 @@ class CareerSeasonOut(BaseModel):
     my_team_index: int
     final_place: Optional[int] = None
     coins_earned: int
-    # «Менеджер»: the president's club the user coaches plays this season.
-    manager_club: Optional[dict] = None
     participants: list[CareerParticipantOut]
     teams: list[CareerTeamOut]
     table: list[CareerTableRowOut]
@@ -350,8 +348,6 @@ class CareerInviteOut(BaseModel):
 
 class CareerViewOut(BaseModel):
     enabled: bool
-    # «Менеджер»: the president's club the user coaches — a new season plays its squad.
-    coached_club: Optional[dict] = None
     difficulties: list[CareerDifficultyOut]
     place_rewards: list[int]
     slots: list[str]

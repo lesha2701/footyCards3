@@ -63,7 +63,7 @@ async def play_one(db: AsyncSession, a: ManagerClub, b: ManagerClub, config) -> 
         other_boss = plans[1 - idx][3]
         other_style = coach.fixed_style(other_boss) or coach.style_for(other_boss["trait"], tactics.clean_style(other.style), None)
         style = coach.fixed_style(boss) or coach.style_for(boss["trait"], tactics.clean_style(club.style), other_style)
-        xi, _ = ms.pick_xi(entries, club.name, filler, formation)
+        xi, _ = ms.pick_xi(entries, club.name, filler, formation, coach.lineup_of(boss))
         mods = tactics.modifiers(style, formation, other_style, config)
         sides[idx] = ms._side_from(xi, cards, idx, club.name, formation, mods, config)
         names[idx], styles[idx] = club.name, style

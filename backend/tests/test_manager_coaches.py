@@ -303,3 +303,53 @@ def test_depth_decks_queue_drops_and_the_injury_check():
     # A slot played by an academy kid has no injury check; a line with no reserve has an empty queue.
     kid = next(s for s in slots if s["line"] == "DEF")
     assert kid["injury"] is None and kid["backups"] == []
+
+
+async def test_a_live_sides_turn_has_a_timer_a_reminder_and_expires(client, db_session, bot_token):
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.notification import Notification
+    from app.models.user import User
+
+    config = await get_config(db_session)
+    president, headers, club_id = await _setup(client, db_session, bot_token, 899401, name="Часы")
+    coach_uid, coach_headers, _own = await _setup(client, db_session, bot_token, 899402, name="Тренерский")
+    club = await _club_row(db_session, club_id)
+    club.division = max(1, club.division - 1)  # not the coach's own division
+    await db_session.commit()
+    await coaches.start(db_session, await db_session.get(User, coach_uid), "mentor")
+    row = await coaches.career_of(db_session, coach_uid)
+    r = await client.post(f"{API}/manager/talks", headers=headers, json={"subject": "coach", "ref_id": row.id})
+    assert r.status_code == 200, r.text
+    t = r.json()
+    hours = float(manager_finance.cfg(config)["talks_turn_hours"])
+    deadline = datetime.fromisoformat(t["deadline"])
+    assert not t["my_turn"] and timedelta(hours=hours - 0.1) < deadline - datetime.now(timezone.utc) <= timedelta(hours=hours)
+
+    # Shortly before the end the side to move is reminded — once.
+    soon = deadline - timedelta(minutes=10)
+    assert await talks.sweep(db_session, soon) == 0
+    await talks.sweep(db_session, soon)
+    reminders = (await db_session.execute(select(Notification).where(
+        Notification.user_id == coach_uid, Notification.title == "⏱ Переговоры: твой ход"))).scalars().all()
+    assert len(reminders) == 1
+
+    # Time is up: closed for both, both told who kept silent.
+    assert await talks.sweep(db_session, deadline + timedelta(minutes=1)) == 1
+    n = await db_session.get(ManagerNegotiation, t["id"], populate_existing=True)
+    assert n.status == "expired"
+    for uid in (president, coach_uid):
+        told = (await db_session.execute(select(Notification).where(
+            Notification.user_id == uid, Notification.title == "⏱ Переговоры истекли"))).scalars().all()
+        assert len(told) == 1
+    r = await client.post(f"{API}/manager/talks/{t['id']}/accept", headers=coach_headers, json={})
+    assert r.status_code == 409
+
+
+def test_coach_points_reward_the_hired_coachs_success():
+    from types import SimpleNamespace
+
+    config = SimpleNamespace(manager_finance={}, manager_league_size=10)
+    low = coaches.coach_points(8, 5, None, False, config)
+    high = coaches.coach_points(1, 5, "up", True, config)
+    assert high > low > 0

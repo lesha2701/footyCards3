@@ -168,20 +168,20 @@ Main features:
   `manager_alumni` rows with source "free" that retire after
   `free_agent_seasons`; never sold (market or presidents), only let go, and
   one unpaid at the season start leaves for nothing. The season grant is `grant_pct` % of the division budget.
-  «Карьера тренера» × «Менеджер» (`manager_career.py`, `career_participants.manager_club_id`,
-  migration 0352): a user-coach's /play/career season plays with the squad of the president's club
-  he coaches (`club_cards`: duck-typed cards, catalog / alum / kid ids in their own ranges); the career
-  itself is unchanged. `ensure_season` links such a club (`office["career_link"]`, frozen team) and
-  keeps it out of the presidents' leagues; every career round books its money and stats through
-  `_settle_match` (`after_round`), the club's place in the pyramid is its career place scaled to a
-  league (`_career_season_end`), the president sees only results and analytics (`view`, club
-  `career`). A hired user-coach's season gives the president «🧢 Тренер» points in «Лучший
+  «Карьера тренера» (/play/career) and «Менеджер» are separate: the career plays the user's own
+  cards only; a user-coach coaches the president's club inside the manager league (its squad,
+  `orders`, the manager engine) — there is no career-season link.
+  A hired user-coach's season gives the president «🧢 Тренер» points in «Лучший
   президент» (`coaches.coach_points`, `office["coach_points"]`, `rating_coach_*` in DEFAULTS).
   Injuries are the head coach's call (`manager_service.INJURY_CALLS`, league `state["injuries"]`
   record `decision`): rest, «ускоренное лечение» (`injury_rush_pct` more, back `injury_rush_rounds`
   earlier, final) or «через боль» (starts, `injury_play_drop_pct` weaker on the pitch, may get worse
   `injury_play_worse_pct`); a market / staff coach decides at once by `coach.INJURY_CALL`, a
   user-coach via `POST /manager/coach/injury` (pending till then); the president only sees them.
+  A coach is fired and hired any time (no window for coaches): the squad is the club's and stays,
+  the new coach runs it from the next round (the assistant meanwhile). A live side's turn in
+  «Переговоры» lasts `talks_turn_hours` (a countdown in the scene), `talks_remind_minutes` before
+  the end it is reminded, then `manager_talks.sweep` (bot's manager sweep) expires it and tells both.
   «Личный турнир» plays the same layer (`personal_squads.style`, GameConfig
   `ptour_style_edge_pct` / `ptour_formation_effect_pct`, `GET
   /player-tournaments/tactics` shows the next opponent's style); its old

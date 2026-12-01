@@ -138,7 +138,9 @@ DEFAULTS: dict = {
     "coach_auto_wage_pct": 60,
     # «Переговоры» (manager_talks): rounds, hours a turn, an npc's patience range,
     # how far he gives in a round (% of the gap), an agent's fee (% of value) range.
-    "talks_rounds": 5, "talks_turn_hours": 24, "talks_patience": [3, 5], "talks_concede_pct": 25,
+    # A turn of a live side (a president, a user) lasts talks_turn_hours; talks_remind_minutes
+    # before its end the side is reminded; then the talks expire (the bot's sweep, or a read).
+    "talks_rounds": 5, "talks_turn_hours": 3, "talks_remind_minutes": 30, "talks_patience": [3, 5], "talks_concede_pct": 25,
     "talks_agent_fee_pct": [0, 8],
     # Buy vs loan: a loaned footballer's wage +loan_wage_premium_pct; a bought one
     # kept through a season start sells back for sell_back_kept_pct of his value;

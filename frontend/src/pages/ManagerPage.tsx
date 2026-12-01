@@ -56,7 +56,6 @@ import CoachPanel from "@/components/manager/CoachPanel";
 import NegotiationScene from "@/components/manager/NegotiationScene";
 import SquadDepth from "@/components/manager/SquadDepth";
 import StarPresentation from "@/components/manager/StarPresentation";
-import CareerLinkPanel from "@/components/manager/CareerLinkPanel";
 import MatchdayCard from "@/components/manager/MatchdayCard";
 import MatchPlanPanel from "@/components/manager/MatchPlanPanel";
 import SectionTitle from "@/components/manager/SectionTitle";
@@ -981,8 +980,7 @@ function LeagueTab({ view, onError }: { view: ManagerView; onError: (e: unknown)
       <CupPanel />
       <EuroPanel />
       <RivalsPanel />
-      {view.club?.career ? <div data-focus="table" className="rounded-2xl"><CareerLinkPanel career={view.club.career} /></div>
-        : league ? <div data-focus="table" className="rounded-2xl"><LeagueTable league={league} onClub={setClubId} /></div> : (
+      {league ? <div data-focus="table" className="rounded-2xl"><LeagueTable league={league} onClub={setClubId} /></div> : (
         <EmptyState icon={IconTrophy} title="Лиги пока нет" description="Лиги собираются, когда закрывается трансферное окно." />
       )}
       <section className="flex flex-col gap-1.5 rounded-2xl bg-bg-surface p-4" data-testid="pyramid">

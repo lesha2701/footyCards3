@@ -409,8 +409,6 @@ export interface CareerSeason {
   my_team_index: number;
   final_place: number | null;
   coins_earned: number;
-  /** «Менеджер»: the president's club the user coaches plays this season. */
-  manager_club?: { id: number; name: string; division: number } | null;
   participants: { user_id: number; name: string; status: string; team_index: number }[];
   teams: CareerTeam[];
   table: CareerTableRow[];
@@ -549,8 +547,6 @@ export interface CareerLeaderboard {
 
 export interface CareerView {
   enabled: boolean;
-  /** «Менеджер»: the president's club the user coaches — a new season plays its squad. */
-  coached_club?: { id: number; name: string; division: number } | null;
   difficulties: { code: string; label: string; reward_pct: number }[];
   place_rewards: number[];
   slots: string[];

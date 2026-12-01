@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router-dom";
 
 import {
   fetchCoachCareer, resignCoach, setCoachInjury, setCoachOrders, setCoachSeeking, startCoachCareer,
   type ManagerCoachCareer, type ManagerTalk,
 } from "@/api/manager";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import CoachLineup from "@/components/manager/CoachLineup";
 import { CoachProfile } from "@/components/manager/CoachPanel";
 import NegotiationScene from "@/components/manager/NegotiationScene";
 import { MIcon } from "@/lib/managerIcons";
@@ -105,15 +105,7 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
               {data.club.next ? (
                 <p className="text-micro text-ink-mist">Следующий матч: «{data.club.next.opponent}» {data.club.next.home ? "дома" : "в гостях"} · у соперника {STYLE_LABEL[data.club.next.style] ?? ""}, {data.club.next.formation}</p>
               ) : <p className="text-micro text-ink-mist">Сезон ещё не начался — тактика сохранится к первому туру.</p>}
-              {data.club.in_career ? (
-                <Link to="/play/career" data-testid="coach-in-career"
-                  className="rounded-lg bg-sky-400/20 px-3 py-2 text-xs font-bold text-ink-chalk ring-1 ring-sky-300/40">
-                  ⚽ Клуб играет в твоей «Карьере тренера» — состав, тактика и матчи там ›
-                </Link>
-              ) : (
-                <p className="text-micro text-ink-mist">Начни сезон в «Карьере тренера» — и будешь тренировать «{data.club.name}» там, с его составом.</p>
-              )}
-              {!data.club.in_career && (data.club.injuries ?? []).length > 0 && (
+              {(data.club.injuries ?? []).length > 0 && (
                 <div className="flex flex-col gap-1.5" data-testid="coach-injuries">
                   <p className="text-micro font-bold text-ink-chalk">🩺 Травмы — решаешь ты</p>
                   {(data.club.injuries ?? []).map((i) => (
@@ -136,7 +128,6 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
                   ))}
                 </div>
               )}
-              {!data.club.in_career && <>
               <label className="flex flex-col gap-1 text-micro text-ink-mist">Схема
                 <select value={data.club.orders.formation ?? ""} disabled={orders.isPending} data-testid="coach-formation"
                   onChange={(e) => e.target.value && orders.mutate({ formation: e.target.value })}
@@ -145,6 +136,9 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
                   {data.club.formations.map((f) => <option key={f} value={f}>{f}</option>)}
                 </select>
               </label>
+              <CoachLineup xi={data.club.xi} bench={data.club.bench} formation={data.club.formation}
+                chosen={(data.club.orders.lineup ?? []).length > 0} busy={orders.isPending}
+                onSave={(lineup) => orders.mutate({ lineup })} />
               <div className="grid grid-cols-4 gap-1" data-testid="coach-style">
                 {data.club.styles.map((s) => (
                   <button key={s} disabled={orders.isPending} onClick={() => orders.mutate({ style: s })}
@@ -163,7 +157,6 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
                   ))}
                 </div>
               )}
-              </>}
               <p className="text-[10px] text-ink-mist">Сыграно {career.stats.rounds ?? 0} туров, тактику ставил в {career.stats.set ?? 0}. Меньше половины — без зарплаты.</p>
               <button onClick={() => setResign(true)} className="text-micro text-red-300 underline">Уйти в отставку</button>
             </div>

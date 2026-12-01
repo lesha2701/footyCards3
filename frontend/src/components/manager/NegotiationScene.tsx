@@ -86,12 +86,36 @@ function Signature({ name, delay = 0, label }: { name: string; delay?: number; l
   );
 }
 
+/** «⏱» the turn's time left, ticking; at zero the talks are read again (they expire). */
+export function TurnTimer({ deadline, mine, who, onEnd }: { deadline: string; mine: boolean; who: string; onEnd: () => void }) {
+  const end = useMemo(() => new Date(deadline).getTime(), [deadline]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const left = Math.max(0, end - now);
+  useEffect(() => {
+    if (left === 0) onEnd();
+  }, [left === 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const s = Math.floor(left / 1000);
+  const text = `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  const hot = left < 30 * 60_000;
+  return (
+    <div className={`flex items-center justify-between rounded-xl px-3 py-1.5 text-micro ${hot ? "bg-red-500/20 ring-1 ring-red-400/50" : "bg-black/40"}`} data-testid="talk-timer">
+      <span className="text-ink-mist">{mine ? "⏱ Твой ход — ответь, иначе переговоры закроются" : `⏱ Ход: ${who}`}</span>
+      <b className={`font-mono text-sm tabular-nums ${hot ? "text-red-200" : "text-ink-chalk"}`}>{text}</b>
+    </div>
+  );
+}
+
 /** The president on the club's side of the table. */
 function President() {
   const art = talksArt("president");
   return art ? (
     <span className="relative block h-20 w-16 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-b from-white/10 to-black/40 ring-1 ring-white/15" title="Президент клуба">
-      <img src={art} alt="" className="h-full w-full object-cover object-top" />
+      {/* The art looks right — mirrored, he faces the person across the table. */}
+      <img src={art} alt="" className="h-full w-full -scale-x-100 object-cover object-top" />
     </span>
   ) : null;
 }
@@ -138,7 +162,6 @@ export default function NegotiationScene({ talkId, initial, division, onClose, o
     // A deal: the person across the table is happy, whatever he said before.
     return talk?.status === "agreed" && last ? { ...last, text: "Договорились! Here we go — до встречи на тренировке." } : last;
   }, [talk?.history, talk?.status]);
-  const mine = useMemo(() => [...(talk?.history ?? [])].reverse().find((h) => h.who === "club"), [talk?.history]);
   if (!talk) return null;
   const room = roomFor(division);
   const open = talk.status === "open";
@@ -181,6 +204,10 @@ export default function NegotiationScene({ talkId, initial, division, onClose, o
           {talk.side === "club" && <President />}
         </div>
 
+        {open && talk.deadline && (
+          <TurnTimer deadline={talk.deadline} mine={talk.my_turn} who={talk.my_turn ? "ты" : who.name}
+            onEnd={() => void queryClient.invalidateQueries({ queryKey: key })} />
+        )}
         <AnimatePresence mode="wait">
           {said && (
             <motion.div key={said.at + said.text} initial={{ y: 10, opacity: 0, scale: 0.96 }} animate={{ y: 0, opacity: 1, scale: 1 }}
@@ -189,8 +216,16 @@ export default function NegotiationScene({ talkId, initial, division, onClose, o
             </motion.div>
           )}
         </AnimatePresence>
-        {mine && talk.side === "club" && open && !talk.my_turn && (
-          <p className="text-center text-micro text-ink-mist">Ждём ответа{talk.deadline ? ` до ${new Date(talk.deadline).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}…</p>
+        {talk.side === "club" && open && !talk.my_turn && (
+          <div className="flex items-center gap-2 rounded-2xl bg-sky-400/15 p-3 ring-1 ring-sky-300/40" data-testid="talk-waiting">
+            <span className="text-2xl">⏳</span>
+            <span className="min-w-0 flex-1 text-micro text-ink-mist">
+              <b className="block text-xs text-ink-chalk">Ход {who.name} — {who.user ? "живой игрок, ответит сам" : "думает"}</b>
+              Предложение отправлено, контракт можно менять, когда придёт ответ. Не ответит вовремя — переговоры закроются.
+            </span>
+            <button disabled={busy} onClick={() => { setErr(null); walk.mutate(); }} data-testid="talk-withdraw"
+              className="shrink-0 rounded-xl bg-black/40 px-2.5 py-1.5 text-[11px] font-bold text-ink-chalk disabled:opacity-50">Отозвать</button>
+          </div>
         )}
 
         {/* The contract on the desk */}

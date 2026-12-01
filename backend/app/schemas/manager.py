@@ -295,3 +295,5 @@ class ManagerCoachOrdersIn(BaseModel):
     formation: Optional[str] = Field(default=None, max_length=8)
     style: Optional[str] = Field(default=None, max_length=16)
     plan: Optional[str] = Field(default=None, max_length=16)
+    # The starting XI (entry keys of the club's squad); [] = the XI by rating.
+    lineup: Optional[list[str]] = Field(default=None, max_length=11)

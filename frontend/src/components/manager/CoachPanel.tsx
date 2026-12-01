@@ -161,7 +161,7 @@ export default function CoachPanel({ club, onError }: { club: ManagerClub; onErr
               <h3 className="font-display text-body font-bold text-ink-chalk">Тренерский рынок</h3>
               <p className="text-[10px] leading-tight text-ink-mist">
                 {data.market.length} тренеров{users > 0 ? ` · ${users} — игроки` : ""}
-                {" · "}{data.window_open ? "пригласи на переговоры" : "нанять можно в трансферное окно"}
+                {" · "}{data.window_open ? "пригласи на переговоры" : "новый тренер примет команду со следующего тура"}
               </p>
             </span>
             <span className="shrink-0 text-ink-mist">{open ? "▴" : "▾"}</span>
@@ -189,7 +189,7 @@ export default function CoachPanel({ club, onError }: { club: ManagerClub; onErr
                 </span>
                 {c.blocked && <span className="block text-[10px] text-amber-300">{c.blocked}</span>}
               </span>
-              <button disabled={!data.window_open || !!c.blocked || invite.isPending} onClick={() => invite.mutate(c)}
+              <button disabled={!!c.blocked || invite.isPending} onClick={() => invite.mutate(c)}
                 className="shrink-0 rounded-lg bg-emerald-400 px-2.5 py-1.5 text-[10px] font-bold text-bg-base disabled:opacity-40">
                 {c.club_name ? "Переманить" : "Пригласить"}
               </button>

@@ -42,7 +42,6 @@ from app.services import career_training_service as training_plan
 from app.services import career_morale_service as morale
 from app.services import chemistry_service, duel_service
 from app.services import club_base_service, my_player_service, path_match_service, tournament_match_engine, wallet_service
-from app.services import manager_career
 from app.services.auto_squad_service import SlotSpec, owned_cards, pick_cards
 from app.services.club_formation_service import CLUB_FORMATIONS, get_formation_slots
 from app.services.club_tactical_matchup_service import MENTALITIES, PLAYSTYLES, build_side
@@ -350,18 +349,8 @@ def _usable(card: UserCard) -> bool:
     return not card.is_locked_by_admin and not card.is_locked_in_trade
 
 
-_CURRENT = object()
-
-
-async def _career_cards(db: AsyncSession, user_id: int, config=None, manager_club=_CURRENT) -> list:
-    """Own cards plus «Мой игрок» (a duck-typed stand-in card, if created) —
-    or, for a season played with the president's club the user coaches in
-    «Менеджер» (`manager_club`; by default the one of his current season),
-    that club's squad instead (manager_career.club_cards)."""
-    if manager_club is _CURRENT:
-        manager_club = await manager_career.participation_club(db, user_id)
-    if manager_club is not None:
-        return (await manager_career.club_cards(db, manager_club, config or await get_config(db)))[0]
+async def _career_cards(db: AsyncSession, user_id: int, config=None) -> list:
+    """Own cards plus «Мой игрок» (a duck-typed stand-in card, if created)."""
     # Every squad the user has in a career keeps its exact copies.
     squads = (await db.execute(
         select(CareerParticipant.squad_card_ids).where(CareerParticipant.user_id == user_id)
@@ -749,8 +738,7 @@ async def create_season(
     await wallet_service.lock_user_for_update(db, user.id)  # serializes "one season at a time"
     if await _current_participation(db, user.id):
         raise ConflictError("У тебя уже идёт сезон карьеры")
-    club = await manager_career.coached_club(db, user.id)  # «Менеджер»: he coaches a president's club → its squad
-    squad = pick_squad(await _career_cards(db, user.id, config, manager_club=club), size=config.career_squad_size)
+    squad = pick_squad(await _career_cards(db, user.id, config), size=config.career_squad_size)
 
     friend: Optional[User] = None
     if friend_id is not None:
@@ -769,7 +757,7 @@ async def create_season(
     )
     season.participants.append(CareerParticipant(
         user_id=user.id, team_index=0, status="accepted", squad_card_ids=squad, division=division,
-        ambition=DEFAULT_AMBITION, manager_club_id=club.id if club is not None else None,
+        ambition=DEFAULT_AMBITION,
     ))
     if friend is not None:
         season.participants.append(CareerParticipant(user_id=friend.id, team_index=1, status="invited", squad_card_ids=[]))
@@ -807,9 +795,7 @@ async def respond_invite(db: AsyncSession, user: User, season_id: int, accept: b
     if accept:
         if (other := await _current_participation(db, user.id)) and other.season_id != season.id:
             raise ConflictError("У тебя уже идёт другой сезон карьеры")
-        club = await manager_career.coached_club(db, user.id)
-        part.squad_card_ids = pick_squad(await _career_cards(db, user.id, config, manager_club=club), size=config.career_squad_size)
-        part.manager_club_id = club.id if club is not None else None
+        part.squad_card_ids = pick_squad(await _career_cards(db, user.id, config), size=config.career_squad_size)
         part.status = "accepted"
         if season.division is not None:
             # Plays in the creator's league, moves up/down from their own.
@@ -963,23 +949,21 @@ async def _create_next_season(
             continue
         if await _current_participation(db, part.user_id):
             continue
-        club = await manager_career.coached_club(db, part.user_id)
-        cards = await _career_cards(db, part.user_id, config, manager_club=club)
+        cards = await _career_cards(db, part.user_id, config)
         try:
             squad = _next_squad(list(part.squad_card_ids or []), cards, part.formation, int(config.career_squad_size))
         except ConflictError:
             continue  # not enough cards for a team any more
-        ready.append((part, profile, squad, club))
+        ready.append((part, profile, squad))
     together = len(ready) == 2 and ready[0][1].division == ready[1][1].division
     for group in ([ready] if together else [[r] for r in ready]):
         division = group[0][1].division
-        clubs_of = {r[0].user_id: r[3] for r in group}
         season = CareerSeason(
             difficulty=division_bot_level(division, config), division=division, creator_id=group[0][0].user_id,
             status="pending", state={},
         )
         new_parts = []
-        for team_index, (part, next_profile, squad, _club) in enumerate(group):
+        for team_index, (part, next_profile, squad) in enumerate(group):
             lineup = {code: cid for code, cid in (part.lineup or {}).items() if cid in squad} or None
             new_part = CareerParticipant(
                 user_id=part.user_id, team_index=team_index, status="accepted", squad_card_ids=squad, division=division,
@@ -987,7 +971,6 @@ async def _create_next_season(
                 tactic=part.tactic, set_pieces=part.set_pieces, match_plan=part.match_plan, lineup=lineup,
                 training=part.training, training_extra=part.training_extra, training_intensity=part.training_intensity,
                 roles=part.roles,
-                manager_club_id=clubs_of[part.user_id].id if clubs_of.get(part.user_id) is not None else None,
             )
             season.participants.append(new_part)
             new_parts.append((part, new_part))
@@ -2334,7 +2317,6 @@ async def _play_round(db: AsyncSession, season: CareerSeason, round_index: int, 
     season.state = state
     flag_modified(season, "state")
     season.rounds_played = round_index + 1
-    await manager_career.after_round(db, season, round_index, config)  # «Менеджер»: the coached club's match
     if season.rounds_played >= ROUNDS:
         await _finish(db, season, config)
 
@@ -3004,10 +2986,7 @@ async def get_view(db: AsyncSession, user: User) -> dict:
     profile = await get_profile(db, user.id, config)
     profile.last_active_at = datetime.now(timezone.utc)
     await db.commit()
-    coached = await manager_career.coached_club(db, user.id)  # «Менеджер»: the next season plays its squad
-    base = {"enabled": config.career_enabled, "profile": _profile_out(profile, config),
-            "coached_club": {"id": coached.id, "name": coached.name, "division": coached.division} if coached else None,
-            "difficulties": [
+    base = {"enabled": config.career_enabled, "profile": _profile_out(profile, config), "difficulties": [
         {"code": d, "label": DIFFICULTY_LABELS[d], "reward_pct": (config.career_difficulty_reward_pct or [100, 150, 200])[i]}
         for i, d in enumerate(DIFFICULTIES)
     ], "place_rewards": config.career_place_rewards, "slots": [f"{h:02d}:{m:02d}" for h, m in CAREER_SLOTS],
@@ -3060,8 +3039,6 @@ async def _season_out(db: AsyncSession, season: CareerSeason, me: CareerParticip
         "my_status": me.status,
         "my_team_index": me.team_index,
         "final_place": me.final_place, "coins_earned": me.coins_earned,
-        # «Менеджер»: the president's club he coaches plays this season (its squad, its results go there).
-        "manager_club": await manager_career.club_brief(db, me.manager_club_id),
         "participants": [
             {"user_id": p.user_id, "name": (users[p.user_id].first_name or users[p.user_id].username or "Игрок") if users.get(p.user_id) else "Игрок",
              "status": p.status, "team_index": p.team_index}

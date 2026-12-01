@@ -732,7 +732,7 @@ async def coach_seeking(payload: ManagerCoachSeekingIn, db: AsyncSession = Depen
 @router.post("/coach/orders")
 async def coach_orders(payload: ManagerCoachOrdersIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"manager_coach_orders:{user.id}", max_calls=30, window_seconds=60)
-    return await manager_coaches.set_orders(db, user, payload.formation, payload.style, payload.plan)
+    return await manager_coaches.set_orders(db, user, payload.formation, payload.style, payload.plan, payload.lineup)
 
 
 @router.post("/coach/injury")

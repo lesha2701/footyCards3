@@ -14,7 +14,7 @@ const career = {
   career: { id: 10, name: "Тренер", trait: "mentor", licence: "C", top_division: 9, seeking: false, stats: { rounds: 1, set: 1 }, orders: {} },
   club: {
     id: 2, name: "Северный Ветер", division: 9, rating: 74, xi: [], bench: [], formation: "4-3-3", next: null,
-    plans: [], plan: null, formations: ["4-3-3"], styles: ["attacking"], orders: {}, in_career: false, injuries: [hurt],
+    plans: [], plan: null, formations: ["4-3-3"], styles: ["attacking"], orders: {}, injuries: [hurt],
   },
 };
 const setInjury = vi.fn(async (_k: string, _d: string) => career);

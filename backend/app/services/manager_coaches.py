@@ -312,7 +312,7 @@ async def sign(db: AsyncSession, club: ManagerClub, row: ManagerCoach, terms: di
     from app.services import manager_service as ms
 
     now = now or datetime.now(timezone.utc)
-    await ms._ensure_window(db, club)
+    # A coach is hired any time — mid-season he takes over from the round it is at.
     why = await can_coach(db, row, club, config)
     if why:
         raise ConflictError(why)
@@ -647,8 +647,6 @@ async def coached_club(db: AsyncSession, club: ManagerClub, row: ManagerCoach, c
         and plan.get("round") == (league.rounds_played if league else None) else None,
         "formations": list(tactics.FORMATIONS), "styles": list(tactics.STYLES),
         "orders": {k: v for k, v in (row.orders or {}).items() if k != "fresh"},
-        # «Карьера тренера»: he plays this club there — its matches are his career's.
-        "in_career": await _in_career(db, club, row),
         # «Травмы»: his calls (the president only sees them).
         "injuries": await ms.injuries_of(db, club),
     }
@@ -667,13 +665,6 @@ async def set_injury(db: AsyncSession, user: User, player_key: str, call: str) -
     await ms.set_injury_call(db, club, player_key, call, row.name, config)
     await db.commit()
     return await career(db, user)
-
-
-async def _in_career(db: AsyncSession, club: ManagerClub, row: ManagerCoach) -> bool:
-    from app.services import manager_career
-
-    playing = await manager_career.participation_club(db, row.user_id) if row.user_id else None
-    return playing is not None and playing.id == club.id
 
 
 async def start(db: AsyncSession, user: User, trait: str) -> dict:
@@ -704,9 +695,10 @@ async def set_seeking(db: AsyncSession, user: User, on: bool) -> dict:
 
 
 async def set_orders(db: AsyncSession, user: User, formation: Optional[str], style: Optional[str],
-                     plan: Optional[str]) -> dict:
-    """A user-coach's tactics for his club: the formation and the style stay
-    till he changes them, the plan is for the next round."""
+                     plan: Optional[str], lineup: Optional[list[str]] = None) -> dict:
+    """A user-coach's tactics for his club: the formation, the style and the
+    starting XI (`lineup`: entry keys of the club's squad, [] = by rating)
+    stay till he changes them, the plan is for the next round."""
     from app.models.manager_club import ManagerLeague
     from app.services import manager_events as events
     from app.services import manager_tactics as tactics
@@ -724,6 +716,21 @@ async def set_orders(db: AsyncSession, user: User, formation: Optional[str], sty
         if style not in tactics.STYLES:
             raise ConflictError("Неизвестный стиль")
         orders["style"] = style
+    if lineup is not None:
+        keys = list(dict.fromkeys(str(k) for k in lineup))
+        if len(keys) > 11:
+            raise ConflictError("В старте — 11 игроков")
+        if keys:
+            from app.services import manager_service as ms
+
+            club = await db.get(ManagerClub, row.club_id)
+            entries, _ = await ms.build_pool(db, club, config)
+            known = {e.get("key") for e in entries}
+            if any(k not in known for k in keys):
+                raise ConflictError("Этого игрока нет в составе клуба")
+            orders["lineup"] = keys
+        else:
+            orders.pop("lineup", None)
     if plan is not None:
         club = (await db.execute(
             select(ManagerClub).where(ManagerClub.id == row.club_id).with_for_update().execution_options(populate_existing=True)
@@ -744,8 +751,6 @@ async def set_orders(db: AsyncSession, user: User, formation: Optional[str], sty
 
 
 async def resign(db: AsyncSession, user: User) -> dict:
-    from app.services import manager_service as ms
-
     row = await career_of(db, user.id, lock=True)
     if row is None or row.club_id is None:
         raise ConflictError("Ты сейчас не тренируешь клуб")

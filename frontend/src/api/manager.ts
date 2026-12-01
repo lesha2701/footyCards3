@@ -186,8 +186,6 @@ export interface ManagerClub {
   coach?: ManagerCoach | null;
   /** «Презентация звезды» waiting to be watched. */
   presentation?: ManagerShow | null;
-  /** «Карьера тренера»: this season the user-coach plays the club there — results and analytics only. */
-  career?: ManagerCareerLink | null;
   /** The brand on the shirt («Кабинет президента», this or the coming season). */
   kit_sponsor: string | null;
   academy_options: { card_id: number; name: string; position: string; rating: number }[];
@@ -929,18 +927,6 @@ export interface ManagerOffice {
   };
   /** Players out injured now — and the head coach's call on each. */
   injuries: ManagerInjury[];
-}
-
-export interface ManagerCareerLink {
-  key: string;
-  season_id: number;
-  status: string;
-  rounds: number;
-  played: number;
-  table: { place: number; name: string; mine: boolean; played: number; won: number; drawn: number; lost: number; gf: number; ga: number; points: number }[];
-  results: { round: number; opponent: string; home: boolean; own: number; opp: number; outcome: "W" | "D" | "L" }[];
-  players: { name: string; kind: string | null; line: string | null; matches: number; goals: number; assists: number; rating: number | null }[];
-  form: ("W" | "D" | "L")[];
 }
 
 export interface ManagerInjury {
@@ -1968,9 +1954,8 @@ export interface ManagerCoachedClub {
   plan: string | null;
   formations: string[];
   styles: ManagerStyle[];
-  orders: { formation?: string; style?: ManagerStyle };
-  /** He plays this club in «Карьера тренера» this season. */
-  in_career?: boolean;
+  /** lineup: his chosen starters (entry keys); none = the XI by rating. */
+  orders: { formation?: string; style?: ManagerStyle; lineup?: string[] };
   /** The club's injuries — his calls. */
   injuries?: ManagerInjury[];
 }
@@ -2084,7 +2069,7 @@ export async function setCoachInjury(key: string, decision: "rest" | "rush" | "p
   return data;
 }
 
-export async function setCoachOrders(orders: { formation?: string; style?: string; plan?: string }): Promise<ManagerCoachCareer> {
+export async function setCoachOrders(orders: { formation?: string; style?: string; plan?: string; lineup?: string[] }): Promise<ManagerCoachCareer> {
   const { data } = await api.post<ManagerCoachCareer>("/manager/coach/orders", orders);
   return data;
 }
