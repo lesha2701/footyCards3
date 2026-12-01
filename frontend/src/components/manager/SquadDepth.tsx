@@ -98,6 +98,10 @@ function Detail({ p }: { p: ManagerDepthPlayer }) {
 }
 
 const ROW_Y: Record<string, number> = { FWD: 13, MID: 39, DEF: 65, GK: 88 };
+/** The shape inside a row: a holding midfielder deeper, a playmaker higher,
+ * wingers a little behind the striker, full-backs pushed up. */
+const POS_DY: Record<string, number> = { CDM: 7, CAM: -9, LW: 4, RW: 4, LM: 2, RM: 2, LB: -3, RB: -3, LWB: -6, RWB: -6 };
+const slotY = (s: { line: string; ideal: string }) => ROW_Y[s.line] + (POS_DY[s.ideal] ?? 0);
 const SHORT_POS: Record<string, string> = {
   GK: "ВРТ", LB: "ЛЗ", CB: "ЦЗ", RB: "ПЗ", LWB: "ЛВБ", RWB: "ПВБ", CDM: "ОП", CM: "ЦП", CAM: "АП",
   LM: "ЛП", RM: "ПП", LW: "ЛН", RW: "ПН", ST: "ФРВ",
@@ -148,7 +152,7 @@ function Deck({ slot, by, on, check, onTap }: {
   return (
     <button onClick={onTap} data-testid={`deck-${slot.code}`} aria-label={`${pos}: ${starter?.name ?? "пусто"}, замен ${behind.length}`}
       className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center transition active:scale-95 ${on ? "z-40 scale-110" : "z-10"}`}
-      style={{ left: `${slot.x}%`, top: `${ROW_Y[slot.line]}%` }}>
+      style={{ left: `${slot.x}%`, top: `${slotY(slot)}%` }}>
       <span className="relative" style={{ width: 36 + behind.length * 5, height: 48 + behind.length * 2 }}>
         {behind.map((b, i) => (
           <span key={b.key} className="absolute" style={{ left: (behind.length - i) * 5, top: 0, zIndex: i }}>
@@ -320,7 +324,7 @@ function Pitch({ data }: { data: ManagerDepth }) {
         <AnimatePresence mode="wait">
           {slot && (
             <div key={`${check ? "i" : "f"}${slot.code}`}
-              className={`absolute inset-x-2 z-40 max-h-[62%] overflow-y-auto rounded-xl bg-[#07140d]/95 shadow-2xl ring-1 ring-white/15 ${ROW_Y[slot.line] >= 50 ? "top-2" : "bottom-2"}`}>
+              className={`absolute inset-x-2 z-40 max-h-[62%] overflow-y-auto rounded-xl bg-[#07140d]/95 shadow-2xl ring-1 ring-white/15 ${slotY(slot) >= 50 ? "top-2" : "bottom-2"}`}>
               {check ? <Injury slot={slot} by={by} /> : <Fan slot={slot} by={by} />}
             </div>
           )}
@@ -334,7 +338,7 @@ function Pitch({ data }: { data: ManagerDepth }) {
               ? `Больнее всего потерять: ${by.get(worst.starter ?? "")?.name ?? ""} (${named(worst)}) — рейтинг XI ${worst.injury!.xi_before} → ${worst.injury!.xi_after}. Нажми на игрока.`
               : "В старте пока только дубль."
             : empty.length
-              ? `Нет замены: ${empty.map((s) => `${named(s)} (${surname(by.get(s.starter ?? "")?.name ?? "")})`).join(", ")}. Нажми на колоду — увидишь очередь.`
+              ? `Нет замены у ${empty.length} из ${slots.length}: ${empty.slice(0, 3).map((s) => `${named(s)} (${surname(by.get(s.starter ?? "")?.name ?? "")})`).join(", ")}${empty.length > 3 ? ` и ещё ${empty.length - 3}` : ""} — они с «!». Нажми на колоду — увидишь очередь.`
               : cliff
                 ? `Самый большой обрыв: ${named(cliff)} −${cliff.backups[0].drop}. Нажми на колоду — увидишь очередь.`
                 : "Нажми на колоду — увидишь очередь на позицию."}
