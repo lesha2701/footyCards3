@@ -160,6 +160,20 @@ async def sync_collection(db: AsyncSession) -> Optional[tuple[int, datetime]]:
     return (int(collection_id), start) if want and now < start else None
 
 
+async def archived_collection(db: AsyncSession) -> Optional[int]:
+    """After the event the collection stays in the album as an archive: its
+    owners keep their cards on show and everyone sees what it was, while the
+    collection itself stays off (`sync_collection`), so nothing drops it."""
+    config = await _config(db)
+    collection_id = settings_of(config).get("collection_id") if config is not None else None
+    if not collection_id:
+        return None
+    start, end = window(config)
+    now = _now()
+    # It ran (the start has passed) and runs no more: over, or switched off.
+    return int(collection_id) if now >= start and not (bool(config.anniversary_enabled) and now < end) else None
+
+
 def claim_until(config: GameConfig) -> datetime:
     return window(config)[1] + timedelta(days=max(0, _int(settings_of(config)["claim_days"], 7)))
 

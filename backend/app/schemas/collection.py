@@ -248,6 +248,8 @@ class AlbumCollectionSummaryOut(BaseModel):
     reward_claimed: bool
     # Set while the collection is only announced (an event's, before its start).
     available_from: Optional[datetime] = None
+    # An ended event's collection kept in the album: shown, its cards drop no more.
+    archived: bool = False
 
 
 class AlbumOverviewOut(BaseModel):
@@ -276,6 +278,7 @@ class AlbumCollectionDetailOut(BaseModel):
     reward_claimed: bool
     players: List[AlbumPlayerOut]
     available_from: Optional[datetime] = None
+    archived: bool = False
     # Footballers of the page held in a «редкая версия»; all of them = «Золотая страница».
     finished_count: int = 0
     # Coaches and stadiums of the collection (they count toward it too).
