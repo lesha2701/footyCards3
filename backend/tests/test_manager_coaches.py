@@ -149,6 +149,11 @@ async def test_user_coach_career_starts_at_once(client, db_session, bot_token):
     assert career["licence"] == "C"
     r = await client.post(f"{API}/manager/coach/seeking", headers=headers, json={"on": True})
     assert r.status_code == 200 and r.json()["career"]["seeking"] is True
+    # His own club's talks with market coaches are not offers to him.
+    market = (await client.get(f"{API}/manager/coaches", headers=headers)).json()["market"]
+    opened = await client.post(f"{API}/manager/talks", headers=headers, json={"subject": "coach", "ref_id": market[0]["id"]})
+    assert opened.status_code == 200, opened.text
+    assert (await client.get(f"{API}/manager/coach/career", headers=headers)).json()["talks"] == []
     # He can't coach his own club.
     row = await coaches.career_of(db_session, uid)
     club = await _club_row(db_session, club_id)

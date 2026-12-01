@@ -385,12 +385,14 @@ async def out(db: AsyncSession, n: ManagerNegotiation, viewer: User, config) -> 
     }
 
 
-async def list_for(db: AsyncSession, user: User, subject: Optional[str] = None) -> list[dict]:
-    """Open and recent talks of the user's club and the ones he is the other side of."""
+async def list_for(db: AsyncSession, user: User, subject: Optional[str] = None, side_only: bool = False) -> list[dict]:
+    """Open and recent talks of the user's club and the ones he is the other
+    side of (`side_only`: just those — a user-coach's offers, not his own
+    club's talks with other coaches)."""
     from app.services import manager_service as ms
 
     config = await get_config(db)
-    club = await ms._owned_club(db, user.id)
+    club = None if side_only else await ms._owned_club(db, user.id)
     cond = [ManagerNegotiation.user_id == user.id]
     if club is not None:
         cond.append(ManagerNegotiation.club_id == club.id)

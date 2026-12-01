@@ -599,7 +599,7 @@ async def career(db: AsyncSession, user: User) -> dict:
     out["career"]["orders"] = {k: v for k, v in (row.orders or {}).items() if k != "fresh"}
     if club is not None:
         out["club"] = await coached_club(db, club, row, config)
-    out["talks"] = await talks.list_for(db, user, subject="coach")
+    out["talks"] = await talks.list_for(db, user, subject="coach", side_only=True)
     return out
 
 
