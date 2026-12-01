@@ -170,7 +170,8 @@ Main features:
   one unpaid at the season start leaves for nothing. The season grant is `grant_pct` % of the division budget.
   «Карьера тренера» (/play/career) and «Менеджер» are separate: the career plays the user's own
   cards only; a user-coach coaches the president's club inside the manager league (its squad,
-  `orders`, the manager engine) — there is no career-season link.
+  `orders`, the manager engine; `orders["lineup"]` = his starting XI, `pick_xi` puts the
+  chosen first, gaps by rating) — there is no career-season link.
   A hired user-coach's season gives the president «🧢 Тренер» points in «Лучший
   президент» (`coaches.coach_points`, `office["coach_points"]`, `rating_coach_*` in DEFAULTS).
   Injuries are the head coach's call (`manager_service.INJURY_CALLS`, league `state["injuries"]`
