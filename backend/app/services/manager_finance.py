@@ -124,7 +124,7 @@ DEFAULTS: dict = {
     "coach_rep_down": 6, "coach_fire_pct": 50, "coach_release_x": 2, "coach_licence_seasons": [0, 2, 4, 7],
     "coach_licence_rep": [0, 25, 45, 65], "coach_licence_div": [4, 3, 2, 1],
     # A user-coach may buy his next licence for Stars (index = the licence; 0 = not sold).
-    "coach_licence_stars": [0, 149, 299, 499], "coach_active_pct": 50,
+    "coach_licence_stars": [0, 49, 99, 199], "coach_active_pct": 50,
     "coach_user_wage": [300, 600, 1000, 1500],
     # No coach hired by the season start: the board appoints a weak one for the season —
     # a malus on every line, a wage of coach_auto_wage_pct % of a 1-star ask.
