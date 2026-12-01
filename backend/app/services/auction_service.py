@@ -116,10 +116,10 @@ async def listing_block_reason(db: AsyncSession, seller: User, card: UserCard, c
         return "Алмазные карточки нельзя продавать на рынке"
     if not cv.is_valuable(card, config):
         return None
-    if card.from_free_source:
+    if cv.is_bound(card):
         return (
             f"«{card.player.display_name}» получена бесплатно (награда, бесплатный пак, колесо…) "
-            "и привязана к аккаунту — её нельзя продать на рынке."
+            "и привязана к аккаунту — её нельзя продать на рынке. Отвязать её можно за ⭐ в карточке."
         )
     reason = await cv.verified_block_reason(db, seller, config)
     if reason:

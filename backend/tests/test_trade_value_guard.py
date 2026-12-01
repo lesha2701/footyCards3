@@ -219,3 +219,49 @@ def test_pity_can_be_switched_off_per_pack():
     on = SimpleNamespace(stars_price=None, rarity_probabilities=probabilities, pity_enabled=True)
     off = SimpleNamespace(stars_price=None, rarity_probabilities=probabilities, pity_enabled=False)
     assert pity_eligible(on) and not pity_eligible(off)
+
+
+async def test_free_source_limited_epic_trades_freely(client, db_session, bot_token):
+    """Only legendaries / diamonds / «Академия» stay bound: a free limited epic
+    (an event card out of the packs) is traded like any other card."""
+    seller, headers = await _player(client, db_session, 890021, bot_token)
+    buyer, _ = await _player(client, db_session, 890022, bot_token)
+    free_epic = await _card(db_session, seller, Rarity.epic, CardSource.game_reward, rating=88, is_pack_droppable=False)
+    their_epic = await _card(db_session, buyer, Rarity.epic, CardSource.game_reward, rating=88, is_pack_droppable=False)
+    assert free_epic.from_free_source and their_epic.from_free_source
+
+    resp = await _offer(client, headers, buyer, [free_epic], [their_epic])
+    assert resp.status_code in (200, 201), resp.text
+
+
+async def test_unbind_for_stars_frees_a_bound_legendary(client, db_session, bot_token):
+    from app.services import card_unbind_service, shop_product_service
+
+    seller, headers = await _player(client, db_session, 890031, bot_token)
+    buyer, _ = await _player(client, db_session, 890032, bot_token)
+    free_legend = await _card(db_session, seller, Rarity.legendary, CardSource.free_pack, rating=91)
+    their_legend = await _card(db_session, buyer, Rarity.legendary, rating=91)
+    plain = await _card(db_session, seller, Rarity.epic, CardSource.free_pack, rating=87)
+
+    assert (await client.get("/api/v1/collection/unbind-prices", headers=headers)).json()["legendary"] == 75
+    assert (await client.post(f"/api/v1/collection/cards/{plain.id}/unbind/stars", headers=headers)).status_code == 409
+    assert (await client.post(f"/api/v1/collection/cards/{their_legend.id}/unbind/stars", headers=headers)).status_code == 404
+
+    product, stars, _, _ = await card_unbind_service.stars_order(db_session, seller, free_legend.id)
+    assert (product, stars) == (f"card_unbind:{free_legend.id}", 75)
+    invoice = StarsInvoice(user_id=seller.id, payload_token=uuid.uuid4().hex, stars_amount=75, shop_product=product)
+    db_session.add(invoice)
+    await db_session.commit()
+    assert await shop_product_service.validate(db_session, invoice) == (True, "")
+    cheap = StarsInvoice(user_id=seller.id, payload_token=uuid.uuid4().hex, stars_amount=10, shop_product=product)
+    assert (await shop_product_service.validate(db_session, cheap))[0] is False
+
+    out = await shop_product_service.deliver(db_session, seller, invoice, "charge-unbind")
+    await db_session.commit()
+    assert out["unbound"] is True
+    await db_session.refresh(free_legend)
+    assert free_legend.from_free_source is False
+    assert (await shop_product_service.validate(db_session, invoice))[0] is False  # already unbound
+
+    resp = await _offer(client, headers, buyer, [free_legend], [their_legend])
+    assert resp.status_code in (200, 201), resp.text

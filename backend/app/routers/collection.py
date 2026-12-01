@@ -38,7 +38,10 @@ from app.schemas.diamond_upgrade import (
     FeedCardsRequest,
     FeedCardsResult,
 )
-from app.services import anniversary_service, card_passport_service, card_star_service, winter_service
+from app.schemas.stars import StarsInvoiceCreateOut
+from app.services import (
+    anniversary_service, card_passport_service, card_star_service, card_unbind_service, shop_product_service, winter_service,
+)
 from app.services.card_upgrade_service import UPGRADE_CARDS_MAX_PAGE, list_rules, list_upgradeable_cards, upgrade_card
 from app.services.collection_service import (
     collection_stats,
@@ -52,6 +55,17 @@ from app.services.collection_service import (
 from app.services.diamond_upgrade_service import feed_cards, get_effective_rating_cap, get_material_cards, list_tiers
 
 router = APIRouter(prefix="/collection", tags=["collection"])
+
+
+@router.get("/unbind-prices", response_model=dict[str, int])
+async def unbind_prices(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """«Отвязать за ⭐»: Stars per bound copy by kind (legendary / diamond / academy)."""
+    return await card_unbind_service.prices(db)
+
+
+@router.post("/cards/{card_id}/unbind/stars", response_model=StarsInvoiceCreateOut)
+async def unbind_card_stars(card_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await shop_product_service.create_invoice(db, user, *await card_unbind_service.stars_order(db, user, card_id))
 
 
 @router.get("/cards/{card_id}/passport", response_model=CardPassportOut)

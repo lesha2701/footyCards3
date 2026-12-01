@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { fetchCardStars, fetchPlayerCopies, setCardsLocked, setMainCopy } from "@/api/collection";
+import { createUnbindInvoice, fetchCardStars, fetchPlayerCopies, fetchUnbindPrices, setCardsLocked, setMainCopy } from "@/api/collection";
 import { fetchActiveLineup, setActiveLineup } from "@/api/lineups";
 import { fetchPathState } from "@/api/path";
 import DiamondFeedModal from "@/components/cards/DiamondFeedModal";
@@ -19,6 +19,7 @@ import PathPanel from "@/components/path/PathPanel";
 import { staticUrl } from "@/lib/api";
 import { isBoundForever, squadLabel } from "@/lib/cardLocks";
 import { formatGameError } from "@/lib/errors";
+import { payShopWithStars } from "@/lib/shopStars";
 import { planArenaPlacement } from "@/lib/lineupPlacement";
 import { useSwipeDownToClose } from "@/lib/useSwipe";
 import { haptic } from "@/lib/telegram";
@@ -60,6 +61,29 @@ export default function CardDetailModal({
   const [userLocked, setUserLocked] = useState(!!card.is_user_locked);
   const [inArena, setInArena] = useState(card.is_in_lineup);
   const [notice, setNotice] = useState<string | null>(null);
+  // A legendary / diamond / «Академия» copy from a free source stays on the
+  // account (card_value_service.is_bound) until it is unbound for Stars.
+  const [bound, setBound] = useState(
+    !!card.from_free_source && (player.rarity === "legendary" || player.rarity === "diamond" || !!player.path_talent_code),
+  );
+  const [unbinding, setUnbinding] = useState(false);
+  const unbindPrices = useQuery({ queryKey: ["unbind-prices"], queryFn: fetchUnbindPrices, enabled: bound, staleTime: 300_000 });
+  const unbindStars = unbindPrices.data?.[player.path_talent_code ? "academy" : player.rarity] ?? 0;
+  const onUnbind = async () => {
+    setUnbinding(true);
+    try {
+      if ((await payShopWithStars(() => createUnbindInvoice(card.id))) === "paid") {
+        setBound(false);
+        setNotice("🔓 Карточка отвязана: теперь её можно обменять и выставить на рынок");
+        haptic("medium");
+        refreshLists();
+      }
+    } catch (err) {
+      setNotice(formatGameError(err, "Не удалось отвязать карточку"));
+    } finally {
+      setUnbinding(false);
+    }
+  };
   const [feeding, setFeeding] = useState(false);
   // Tap the picture: the card turns over to its back (number in the ring).
   const [flipped, setFlipped] = useState(false);
@@ -325,11 +349,23 @@ export default function CardDetailModal({
                       className="h-5 w-5 shrink-0 accent-accent-lime"
                     />
                   </label>
-                  {card.from_free_source && (player.rarity === "legendary" || player.rarity === "diamond" || !!player.path_talent_code) && (
-                    <p className="rounded-xl bg-black/20 px-3 py-2 text-xs text-ink-mist">
-                      🔒 Привязана к аккаунту: получена бесплатно (награда, бесплатный пак, колесо), поэтому её нельзя обменять.
-                      Играть ею, улучшать и продавать системе можно.
-                    </p>
+                  {bound && (
+                    <div className="flex flex-col gap-2 rounded-xl bg-black/20 px-3 py-2">
+                      <p className="text-xs text-ink-mist">
+                        🔒 Привязана к аккаунту: получена бесплатно (награда, бесплатный пак, колесо), поэтому её нельзя обменять.
+                        Играть ею, улучшать и продавать системе можно.
+                      </p>
+                      {unbindStars > 0 && (
+                        <button
+                          type="button"
+                          onClick={onUnbind}
+                          disabled={unbinding}
+                          className="min-h-[44px] rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-3 text-sm font-bold text-black disabled:opacity-60"
+                        >
+                          {unbinding ? "Оплата…" : `🔓 Отвязать за ${unbindStars} ⭐`}
+                        </button>
+                      )}
+                    </div>
                   )}
                   {(player.rarity === "legendary" || player.rarity === "diamond") && (
                     <ShareButton kind="card" id={card.id} label="Похвастаться в Telegram" />

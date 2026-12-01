@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
 import type {
+  StarsInvoiceCreate,
   CardStarOperation,
   CardStarState,
   CardUpgradeResult,
@@ -257,5 +258,16 @@ export interface CardPassport {
 
 export async function fetchCardPassport(cardId: number): Promise<CardPassport> {
   const { data } = await api.get<CardPassport>(`/collection/cards/${cardId}/passport`);
+  return data;
+}
+
+/** «Отвязать за ⭐»: Stars per bound copy (legendary / diamond / academy; 0 = not sold). */
+export async function fetchUnbindPrices(): Promise<Record<string, number>> {
+  const { data } = await api.get<Record<string, number>>("/collection/unbind-prices");
+  return data;
+}
+
+export async function createUnbindInvoice(cardId: number): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>(`/collection/cards/${cardId}/unbind/stars`);
   return data;
 }

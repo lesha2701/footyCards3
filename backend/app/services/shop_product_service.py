@@ -12,7 +12,7 @@ Keys: "calendar_catchup:<YYYY-MM-DD>", "cosmetic:<id>", "club_pass",
 "free_kick_refill:<YYYY-MM-DD>", "agent_license", "streak_save:<saved days>",
 "magic_run:<mode>:<YYYY-MM-DD>", "magic_retry:<run_id>", "magic_pack:1", "magic_heal:1",
 "lucky_board:1", "mascot_species:<id>", "mascot_food:<id>", "mascot_outfit:<id>",
-"mascot_background:<id>"."""
+"mascot_background:<id>", "card_unbind:<user_card_id>"."""
 import secrets
 from datetime import date
 from typing import Optional
@@ -50,6 +50,7 @@ LABELS = {
     "free_kick_refill": "Штрафной: ещё серия",
     "streak_save": "Страховка серии",
     "agent_license": "Агентская лицензия",
+    "card_unbind": "Отвязка карточки",
     "magic_run": "Мяч и Магия: ещё поход",
     "magic_retry": "Мяч и Магия: второй шанс",
     "magic_pack": "Мяч и Магия: магический пак",
@@ -174,6 +175,10 @@ async def validate(db: AsyncSession, invoice: StarsInvoice) -> tuple[bool, str]:
         from app.services import loyalty_service
 
         return await loyalty_service.validate_stars(db, invoice.user_id, arg, invoice.stars_amount)
+    if kind == "card_unbind":
+        from app.services import card_unbind_service
+
+        return await card_unbind_service.validate_stars(db, invoice, arg)
     if kind == "agent_license":
         from app.services import agent_license_service
 
@@ -285,6 +290,10 @@ async def deliver(
         from app.services import loyalty_service
 
         return await loyalty_service.deliver_stars(db, user)
+    if kind == "card_unbind":
+        from app.services import card_unbind_service
+
+        return await card_unbind_service.deliver_stars(db, user, arg)
     if kind == "agent_license":
         from app.services import agent_license_service
 

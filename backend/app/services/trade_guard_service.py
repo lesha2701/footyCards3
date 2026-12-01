@@ -176,10 +176,10 @@ async def ensure_value_rules(
         if not valuable:
             continue
         for card in valuable:
-            if card.from_free_source:
+            if cv.is_bound(card):
                 raise ConflictError(
                     f"«{card.player.display_name}» получена бесплатно (награда, бесплатный пак, колесо…) "
-                    "и привязана к аккаунту — её нельзя обменять.",
+                    "и привязана к аккаунту — её нельзя обменять. Отвязать её можно за ⭐ в карточке.",
                     details={"rule": "trade_bound_card", "card_id": card.id},
                 )
         reason = await cv.verified_block_reason(db, giver, config)
