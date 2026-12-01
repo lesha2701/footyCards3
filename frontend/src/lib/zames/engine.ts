@@ -741,12 +741,14 @@ function knockedOut(s: State, f: Fighter, out: boolean): void {
 
 function assignTokens(s: State): void {
   const h = s.hero;
-  const max = s.wave >= 4 ? 3 : 2;
+  const max = s.wave >= 4 ? 4 : 3;
   const live = s.enemies.filter((e) => alive(e) && !e.entering && e.kind !== "loud" && e.kind !== "drummer" && !THROWS[e.kind] && grounded(e));
   for (const e of s.enemies) if (!live.includes(e)) e.token = false;
   let held = live.filter((e) => e.token).length;
   if (held >= max) return;
-  live.sort((a, b) => Math.abs(a.x - h.x) + Math.abs(a.z - h.z) - (Math.abs(b.x - h.x) + Math.abs(b.z - h.z)));
+  // the ones ready to hit go first (a holder gives its turn up after each blow), then the nearest
+  const ready = (e: Fighter) => (e.cool <= 0 ? 0 : 1);
+  live.sort((a, b) => ready(a) - ready(b) || Math.abs(a.x - h.x) + Math.abs(a.z - h.z) - (Math.abs(b.x - h.x) + Math.abs(b.z - h.z)));
   for (const e of live) {
     if (held >= max) break;
     if (!e.token) {
@@ -837,6 +839,7 @@ function updateEnemy(s: State, e: Fighter, dt: number): void {
       setAct(e, "idle");
       e.cool = between(s, spec.cool[0], spec.cool[1]) / pace;
       if (e.kind === "sinyak") e.next = undefined;
+      if (!isBoss(e.kind)) e.token = false; // hands the turn to the next one in the crowd
     }
     return;
   }
@@ -893,13 +896,20 @@ function updateEnemy(s: State, e: Fighter, dt: number): void {
       return;
     }
   } else if (e.kind === "drummer") {
-    tx = h.x + side * 26;
-    tz = clamp(h.z + (e.id % 2 ? 7 : -7), 2, ARENA_D - 2);
+    // between the drum rolls it comes in swinging the sticks, then backs off to drum again
+    if (e.special > 1.5) {
+      tx = h.x + side * spec.range * 0.8;
+      tz = h.z;
+    } else {
+      tx = h.x + side * 26;
+      tz = clamp(h.z + (e.id % 2 ? 7 : -7), 2, ARENA_D - 2);
+    }
     if (e.special <= 0 && !e.entering) {
       setAct(e, "drum");
       return;
     }
-    if (Math.abs(dx) < spec.range && Math.abs(dz) < 3 && e.cool <= 0) {
+    if (Math.abs(dx) <= spec.range + 0.5 && Math.abs(dz) <= 2.6 && e.cool <= 0) {
+      e.face = dx >= 0 ? 1 : -1;
       setAct(e, "windup");
       return;
     }
@@ -929,9 +939,14 @@ function updateEnemy(s: State, e: Fighter, dt: number): void {
       return;
     }
   } else {
-    // waits its turn around the edge of the brawl, shuffling
-    tx = h.x + side * (18 + (e.id % 3) * 3);
+    // waits its turn close around the brawl, shuffling — and hits whenever the hero is in reach
+    tx = h.x + side * (12 + (e.id % 3) * 2);
     tz = clamp(h.z + ((e.id * 7) % 11) - 5, 2, ARENA_D - 2);
+    if (!e.entering && Math.abs(dx) <= spec.range * e.scale + 0.5 && Math.abs(dz) <= 2.6 && e.cool <= 0) {
+      e.face = dx >= 0 ? 1 : -1;
+      setAct(e, "windup");
+      return;
+    }
   }
   tx = clamp(tx, e.entering ? -10 : 3, e.entering ? ARENA_W + 10 : ARENA_W - 3);
   // keep a little apart from each other
