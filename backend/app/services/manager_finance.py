@@ -237,6 +237,11 @@ DEFAULTS: dict = {
     # («Медцентр» of «Клубная база» cuts it), misses injury_rounds_min..max
     # rounds; the treatment costs injury_treatment_pct of his value.
     "injury_chance_pct": 8, "injury_rounds_min": 1, "injury_rounds_max": 3, "injury_treatment_pct": 5,
+    # The head coach's call on an injury (manager_service.INJURY_CALLS): «ускоренное
+    # лечение» costs injury_rush_pct more of his value and brings him back
+    # injury_rush_rounds earlier; «через боль» he plays injury_play_drop_pct
+    # weaker and each match gets worse with injury_play_worse_pct chance.
+    "injury_rush_pct": 5, "injury_rush_rounds": 1, "injury_play_drop_pct": 15, "injury_play_worse_pct": 30,
     # Insurance for a season: the premium in % of G (−insurance_medical_cut_pct
     # per «Медцентр» level, at most −50 %), it pays insurance_cover_pct of treatments.
     "insurance_premium_pct": 3, "insurance_medical_cut_pct": 4, "insurance_cover_pct": 100,

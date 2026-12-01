@@ -100,6 +100,18 @@ def auto(club: Optional[ManagerClub]) -> bool:
     return True
 
 
+# «Травмы»: what a coach of this character does with an injured key player
+# (one of the XI's three best) — the rest are always rested.
+INJURY_CALL = {"gambler": "play", "pragmatist": "play", "motivator": "play", "englishman": "play",
+               "german": "rush", "strategist": "rush", "portuguese": "rush", "spaniard": "rush"}
+
+
+def injury_call(trait: str, star: bool, rounds: int) -> str:
+    """rest | rush | play — a hired / resident / interim coach decides himself."""
+    call = INJURY_CALL.get(trait, "rest") if star else "rest"
+    return "rest" if call == "rush" and rounds < 2 else call
+
+
 # Nobody hired: the assistant coach stands in and plays the squad's best formation.
 INTERIM = "strategist"
 INTERIM_NAME = "Помощник тренера (и. о.)"

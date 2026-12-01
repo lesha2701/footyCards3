@@ -177,6 +177,11 @@ Main features:
   league (`_career_season_end`), the president sees only results and analytics (`view`, club
   `career`). A hired user-coach's season gives the president «🧢 Тренер» points in «Лучший
   президент» (`coaches.coach_points`, `office["coach_points"]`, `rating_coach_*` in DEFAULTS).
+  Injuries are the head coach's call (`manager_service.INJURY_CALLS`, league `state["injuries"]`
+  record `decision`): rest, «ускоренное лечение» (`injury_rush_pct` more, back `injury_rush_rounds`
+  earlier, final) or «через боль» (starts, `injury_play_drop_pct` weaker on the pitch, may get worse
+  `injury_play_worse_pct`); a market / staff coach decides at once by `coach.INJURY_CALL`, a
+  user-coach via `POST /manager/coach/injury` (pending till then); the president only sees them.
   «Личный турнир» plays the same layer (`personal_squads.style`, GameConfig
   `ptour_style_edge_pct` / `ptour_formation_effect_pct`, `GET
   /player-tournaments/tactics` shows the next opponent's style); its old

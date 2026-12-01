@@ -109,6 +109,8 @@ export default function CoachPanel({ club, onError }: { club: ManagerClub; onErr
   const { data } = useQuery({ queryKey: ["manager", "coaches"], queryFn: fetchManagerCoaches });
   const [talk, setTalk] = useState<ManagerTalk | null>(null);
   const [fire, setFire] = useState(false);
+  const [marketOpen, setMarketOpen] = useState<boolean | null>(null);
+  const [onlyUsers, setOnlyUsers] = useState(false);
   const invite = useMutation({
     mutationFn: (c: ManagerMarketCoach) => openManagerTalk({ subject: "coach", ref_id: c.id, terms: c.ask_wage ? { wage: c.ask_wage, seasons: 2 } : {} }),
     onSuccess: (t) => setTalk(t), onError,
@@ -120,6 +122,9 @@ export default function CoachPanel({ club, onError }: { club: ManagerClub; onErr
   });
   const next = club.next_match;
   const coach = data?.coach ?? club.coach;
+  // The market folds away; it opens by itself while the club has no real coach.
+  const open = marketOpen ?? (data?.coach?.source === "interim" || !!data?.coach?.terms?.auto);
+  const users = (data?.market ?? []).filter((c) => c.kind === "user").length;
   return (
     <div className="flex flex-col gap-3" data-testid="coach-panel" data-focus="coach">
       {(data?.coach?.source === "interim" || data?.coach?.terms?.auto) && (
@@ -150,16 +155,26 @@ export default function CoachPanel({ club, onError }: { club: ManagerClub; onErr
       )}
       {data?.enabled && (
         <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-3" data-testid="coach-market">
-          <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setMarketOpen(!open)} className="flex items-center gap-2 text-left" data-testid="coach-market-toggle">
             <MIcon code="coach_market" emoji="🧢" className="h-8 w-8" emojiClass="text-2xl" />
             <span className="min-w-0 flex-1">
               <h3 className="font-display text-body font-bold text-ink-chalk">Тренерский рынок</h3>
               <p className="text-[10px] leading-tight text-ink-mist">
-                {data.window_open ? "Пригласи на переговоры — договоритесь об условиях." : "Нанять тренера можно в трансферное окно."}
+                {data.market.length} тренеров{users > 0 ? ` · ${users} — игроки` : ""}
+                {" · "}{data.window_open ? "пригласи на переговоры" : "нанять можно в трансферное окно"}
               </p>
             </span>
-          </div>
-          {data.market.map((c) => (
+            <span className="shrink-0 text-ink-mist">{open ? "▴" : "▾"}</span>
+          </button>
+          {open && users > 0 && (
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-bg-raised p-0.5">
+              {([[false, "Все"], [true, "🧢 Игроки"]] as const).map(([v, label]) => (
+                <button key={label} onClick={() => setOnlyUsers(v)} data-testid={v ? "coach-market-users" : "coach-market-all"}
+                  className={`rounded-lg py-1 text-[11px] font-bold ${onlyUsers === v ? "bg-sky-400/25 text-ink-chalk" : "text-ink-mist"}`}>{label}</button>
+              ))}
+            </div>
+          )}
+          {open && data.market.filter((c) => !onlyUsers || c.kind === "user").map((c) => (
             <div key={c.id} className="flex items-center gap-2 rounded-xl bg-bg-raised px-2.5 py-2" data-testid={`market-coach-${c.id}`}>
               <span className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-black/30">
                 {staffArt(`coach_${c.trait}`) ? <img src={staffArt(`coach_${c.trait}`)} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full items-center justify-center text-xl">{c.emoji}</span>}

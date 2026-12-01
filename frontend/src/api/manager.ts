@@ -927,8 +927,8 @@ export interface ManagerOffice {
     pct: number; min: number; max: number; elasticity: number; attendance_min: number; attendance_max: number;
     support_per_pct: number; fans_per_pct: number; base_per_match: number; capacity: number;
   };
-  /** Players out injured now. */
-  injuries: { name: string; rounds_left: number; cost: number }[];
+  /** Players out injured now — and the head coach's call on each. */
+  injuries: ManagerInjury[];
 }
 
 export interface ManagerCareerLink {
@@ -941,6 +941,22 @@ export interface ManagerCareerLink {
   results: { round: number; opponent: string; home: boolean; own: number; opp: number; outcome: "W" | "D" | "L" }[];
   players: { name: string; kind: string | null; line: string | null; matches: number; goals: number; assists: number; rating: number | null }[];
   form: ("W" | "D" | "L")[];
+}
+
+export interface ManagerInjury {
+  key?: string;
+  name: string;
+  rounds_left: number;
+  cost: number;
+  /** rest | rush («ускоренное лечение») | play («через боль») — the coach decides. */
+  decision?: "rest" | "rush" | "play";
+  /** A user-coach hasn't decided yet. */
+  pending?: boolean;
+  by?: string | null;
+  /** Played through the pain and it got worse. */
+  worse?: boolean;
+  rush_cost?: number;
+  can_rush?: boolean;
 }
 
 export interface ManagerRatingRow {
@@ -1955,6 +1971,8 @@ export interface ManagerCoachedClub {
   orders: { formation?: string; style?: ManagerStyle };
   /** He plays this club in «Карьера тренера» this season. */
   in_career?: boolean;
+  /** The club's injuries — his calls. */
+  injuries?: ManagerInjury[];
 }
 
 export interface ManagerCoachCareer {
@@ -2058,6 +2076,11 @@ export async function startCoachCareer(trait: string): Promise<ManagerCoachCaree
 
 export async function setCoachSeeking(on: boolean): Promise<ManagerCoachCareer> {
   const { data } = await api.post<ManagerCoachCareer>("/manager/coach/seeking", { on });
+  return data;
+}
+
+export async function setCoachInjury(key: string, decision: "rest" | "rush" | "play"): Promise<ManagerCoachCareer> {
+  const { data } = await api.post<ManagerCoachCareer>("/manager/coach/injury", { key, decision });
   return data;
 }
 

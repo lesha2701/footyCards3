@@ -40,6 +40,7 @@ from app.schemas.manager import (
     ManagerTalkAcceptIn,
     ManagerCoachStartIn,
     ManagerCoachSeekingIn,
+    ManagerCoachInjuryIn,
     ManagerCoachOrdersIn,
     ManagerAlumnusPriceIn,
     ManagerFilialBuildIn,
@@ -732,6 +733,12 @@ async def coach_seeking(payload: ManagerCoachSeekingIn, db: AsyncSession = Depen
 async def coach_orders(payload: ManagerCoachOrdersIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"manager_coach_orders:{user.id}", max_calls=30, window_seconds=60)
     return await manager_coaches.set_orders(db, user, payload.formation, payload.style, payload.plan)
+
+
+@router.post("/coach/injury")
+async def coach_injury(payload: ManagerCoachInjuryIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_coach_injury:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_coaches.set_injury(db, user, payload.key, payload.decision)
 
 
 @router.post("/coach/resign")

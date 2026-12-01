@@ -284,6 +284,12 @@ class ManagerCoachSeekingIn(BaseModel):
     on: bool
 
 
+class ManagerCoachInjuryIn(BaseModel):
+    """A user-coach's call on an injury: rest | rush | play."""
+    key: str = Field(max_length=64)
+    decision: str = Field(max_length=8)
+
+
 class ManagerCoachOrdersIn(BaseModel):
     """A user-coach's tactics for the club he coaches."""
     formation: Optional[str] = Field(default=None, max_length=8)

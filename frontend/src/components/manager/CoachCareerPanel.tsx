@@ -3,13 +3,14 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import {
-  fetchCoachCareer, resignCoach, setCoachOrders, setCoachSeeking, startCoachCareer,
+  fetchCoachCareer, resignCoach, setCoachInjury, setCoachOrders, setCoachSeeking, startCoachCareer,
   type ManagerCoachCareer, type ManagerTalk,
 } from "@/api/manager";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import { CoachProfile } from "@/components/manager/CoachPanel";
 import NegotiationScene from "@/components/manager/NegotiationScene";
 import { MIcon } from "@/lib/managerIcons";
+import { eur } from "@/lib/managerMoney";
 import { staffArt } from "@/lib/staffArt";
 import { hapticNotify, hapticSelection } from "@/lib/telegram";
 
@@ -29,6 +30,7 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
   const start = useMutation({ mutationFn: startCoachCareer, onSuccess: (v) => { hapticNotify("success"); onData(v); }, onError });
   const seeking = useMutation({ mutationFn: setCoachSeeking, onSuccess: onData, onError });
   const orders = useMutation({ mutationFn: setCoachOrders, onSuccess: onData, onError });
+  const injury = useMutation({ mutationFn: (v: { key: string; decision: "rest" | "rush" | "play" }) => setCoachInjury(v.key, v.decision), onSuccess: onData, onError });
   const quit = useMutation({ mutationFn: resignCoach, onSuccess: onData, onError });
   if (!data || !data.enabled) return null;
   const career = data.career;
@@ -110,6 +112,29 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
                 </Link>
               ) : (
                 <p className="text-micro text-ink-mist">Начни сезон в «Карьере тренера» — и будешь тренировать «{data.club.name}» там, с его составом.</p>
+              )}
+              {!data.club.in_career && (data.club.injuries ?? []).length > 0 && (
+                <div className="flex flex-col gap-1.5" data-testid="coach-injuries">
+                  <p className="text-micro font-bold text-ink-chalk">🩺 Травмы — решаешь ты</p>
+                  {(data.club.injuries ?? []).map((i) => (
+                    <div key={i.key} className={`flex flex-col gap-1 rounded-lg p-2 ${i.pending ? "bg-amber-400/10 ring-1 ring-amber-300/40" : "bg-bg-surface"}`}>
+                      <span className="flex justify-between text-[11px]">
+                        <b className="text-ink-chalk">🤕 {i.name}</b>
+                        <span className="text-red-200">ещё {i.rounds_left} тур.</span>
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {([["rest", "🛌 Отдых", "пропустит"], ["rush", "⚡ Ускорить", i.can_rush ? eur(i.rush_cost ?? 0) : "нечего"], ["play", "💢 Через боль", "слабее, риск"]] as const).map(([code, label, note]) => (
+                          <button key={code} data-testid={`injury-${code}`}
+                            disabled={injury.isPending || i.decision === "rush" || (code === "rush" && !i.can_rush)}
+                            onClick={() => i.key && injury.mutate({ key: i.key, decision: code })}
+                            className={`rounded-md px-1 py-1 text-[10px] font-bold leading-tight disabled:opacity-40 ${!i.pending && i.decision === code ? "bg-sky-400/25 text-ink-chalk ring-1 ring-sky-300" : "bg-bg-raised text-ink-mist"}`}>
+                            {label}<span className="block text-[9px] font-normal">{note}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               )}
               {!data.club.in_career && <>
               <label className="flex flex-col gap-1 text-micro text-ink-mist">Схема

@@ -649,7 +649,24 @@ async def coached_club(db: AsyncSession, club: ManagerClub, row: ManagerCoach, c
         "orders": {k: v for k, v in (row.orders or {}).items() if k != "fresh"},
         # «Карьера тренера»: he plays this club there — its matches are his career's.
         "in_career": await _in_career(db, club, row),
+        # «Травмы»: his calls (the president only sees them).
+        "injuries": await ms.injuries_of(db, club),
     }
+
+
+async def set_injury(db: AsyncSession, user: User, player_key: str, call: str) -> dict:
+    from app.services import manager_service as ms
+
+    config = await get_config(db)
+    row = await career_of(db, user.id, lock=True)
+    if row is None or row.club_id is None:
+        raise ConflictError("Ты сейчас не тренируешь клуб")
+    club = (await db.execute(
+        select(ManagerClub).where(ManagerClub.id == row.club_id).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one()
+    await ms.set_injury_call(db, club, player_key, call, row.name, config)
+    await db.commit()
+    return await career(db, user)
 
 
 async def _in_career(db: AsyncSession, club: ManagerClub, row: ManagerCoach) -> bool:

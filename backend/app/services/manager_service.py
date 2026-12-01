@@ -765,6 +765,8 @@ def _side_from(xi: list[dict], cards: dict, index: int, club_name: str, formatio
         card = _engine_for(p, cards, index, p.get("_n", i), club_name, slots[p["slot"]].category, mods, config)
         if tired and p.get("key") not in fresh:
             card.player.rating = max(1, card.player.rating * (100 - tired) // 100)
+        if p.get("pain"):  # «через боль»
+            card.player.rating = max(1, card.player.rating * (100 - int(p["pain"])) // 100)
         with_slots.append((card, slots[p["slot"]]))
     side = build_side(with_slots, tactics.ENGINE_MENTALITY, tactics.ENGINE_PLAYSTYLE)
     lineup = [
@@ -2124,12 +2126,16 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
             # states frozen before rosters existed fall back to the XI.
             roster = [dict(e) for e in (t["roster"] if "roster" in t else t["xi"])]
             # The injured sit out (`state["injuries"]`: club → key → the round they are back).
+            # The coach's call («через боль») keeps one in, weaker.
             hurt = (state.get("injuries") or {}).get(str(t["club_id"])) or {}
-            roster = [e for e in roster if int((hurt.get(e.get("key") or "") or {}).get("back", 0)) <= round_index]
+            roster = [e for e in roster if _injury_fit(hurt.get(e.get("key") or ""), round_index)]
             live = await _live_cards(db, roster, config)
             for e in roster:
                 if e.get("key") in live:
                     e["rating"] = live[e["key"]].player.rating
+                if int((hurt.get(e.get("key") or "") or {}).get("back", 0)) > round_index:
+                    # He starts (the coach's call), weaker on the pitch (_side_from).
+                    e["pain"] = int(finance._num(finance.cfg(config)["injury_play_drop_pct"]))
             filler = t.get("filler", 50) + int((t.get("base") or {}).get("academy_pts", 0))
             # «Главный тренер» runs the match day: a user-coach's own orders, else his character.
             boss = await coach.coach_of(db, club)
@@ -2191,6 +2197,7 @@ async def _play_round(db: AsyncSession, league: ManagerLeague, round_index: int,
             await _settle_match(db, clubs[t["club_id"]], t, played[side], match, side, idx == home, league.division,
                                 at, rng, config, state, _match_rating, cups, league.season_key,
                                 derby_pct=rivals.ticket_pct(derby, config))
+            await _pain_after(db, clubs[t["club_id"]], plan[idx]["xi"], league, round_index, state, config)
             await _injury(db, clubs[t["club_id"]], t, plan[idx]["xi"], league, round_index, state, config,
                           events.injury_factor(clubs[t["club_id"]], league.id, round_index, config))
         if hc and ac:  # the two presidents' head-to-head
@@ -2240,17 +2247,107 @@ async def _injury(db, club: ManagerClub, team: dict, xi: list[dict], league: Man
     rounds = rng.randint(low, max(low, int(finance._num(f["injury_rounds_max"], 1))))
     cost = value_of(int(p.get("rating", 50)), config) * int(finance._num(f["injury_treatment_pct"])) // 100
     cost = cost * (100 - int((team.get("base") or {}).get("villa_treat_pct", 0))) // 100  # «Моя вилла»
-    hurt[p["key"]] = {"name": p.get("name") or "игрок", "back": round_index + 1 + rounds, "rounds": rounds, "cost": cost}
+    record = {"name": p.get("name") or "игрок", "back": round_index + 1 + rounds, "rounds": rounds, "cost": cost,
+              "value": value_of(int(p.get("rating", 50)), config), "decision": "rest"}
+    hurt[p["key"]] = record
     key = league.season_key
     if cost:
         await finance.book(db, club, "injury", -cost, key, note=p.get("name"))
         cover = cost * int(finance._num((team.get("finance") or {}).get("insured_pct"))) // 100
         if cover:
             await finance.book(db, club, "insurance_in", cover, key, note=p.get("name"))
+    # «Травмы» are the head coach's: a user-coach decides himself (rested till then),
+    # any other coach at once by his character.
+    boss = await coach.coach_of(db, club)
+    record["by"] = boss.get("person")
+    star = p["key"] in {x.get("key") for x in sorted(xi, key=lambda x: -int(x.get("rating", 0)))[:3]}
+    if boss.get("source") == "user" and boss.get("user_id"):
+        record["pending"] = True
+        await notify(db, boss["user_id"], NotificationType.manager_event, f"«{club.name}»: травма — решать тебе 🩺",
+                     f"{record['name']} выбыл на {rounds} тур(а): отдых, ускоренное лечение или через боль",
+                     related_object_type=RELATED, related_object_id=club.id)
+    else:
+        await _apply_injury_call(db, club, record, coach.injury_call(boss["trait"], star, rounds), round_index + 1, key, config)
     await notify(db, club.owner_id, NotificationType.manager_event, f"«{club.name}»: травма 🚑",
-                 f"{p.get('name') or 'Игрок'} пропустит {rounds} тур(а). Лечение {money(cost)}"
-                 + (" — оплатила страховка" if (team.get("finance") or {}).get("insured_pct") else ""),
+                 f"{p.get('name') or 'Игрок'} — {rounds} тур(а). Лечение {money(cost)}"
+                 + (" — оплатила страховка" if (team.get("finance") or {}).get("insured_pct") else "")
+                 + (f". Решает тренер {record['by']}" if record.get("pending")
+                    else f". Тренер: {CALL_NAMES[record['decision']]}"),
                  related_object_type=RELATED, related_object_id=club.id)
+
+
+INJURY_CALLS = ("rest", "rush", "play")
+CALL_NAMES = {"rest": "отдыхает", "rush": "ускоренное лечение", "play": "играет через боль"}
+
+
+def _injury_fit(record: Optional[dict], round_index: int) -> bool:
+    """Plays this round: not hurt, back already, or the coach plays him through the pain."""
+    return not record or int(record.get("back", 0)) <= round_index or record.get("decision") == "play"
+
+
+def rush_cost(record: dict, config) -> int:
+    return int(record.get("value", 0)) * int(finance._num(finance.cfg(config)["injury_rush_pct"])) // 100
+
+
+def can_rush(record: dict, next_round: int, config) -> bool:
+    """Earlier back only while he would still miss more than the rush saves."""
+    return (record.get("decision") != "rush"
+            and int(record.get("back", 0)) - int(finance._num(finance.cfg(config)["injury_rush_rounds"], 1)) > next_round)
+
+
+async def _apply_injury_call(db, club: ManagerClub, record: dict, call: str, next_round: int, key: str, config) -> None:
+    """The coach's call on one injury: rest (wait), rush (pay more, back
+    earlier — once, final) or play (in the XI, weaker, may get worse)."""
+    if record.get("decision") == "rush" and call != "rush":
+        raise ConflictError("Он уже на ускоренном лечении")
+    if call == "rush" and record.get("decision") != "rush":
+        if not can_rush(record, next_round, config):
+            raise ConflictError("Ускорять уже нечего — он скоро вернётся")
+        cost = rush_cost(record, config)
+        if cost:
+            await finance.book(db, club, "injury", -cost, key, note=f"{record.get('name')}: ускоренное лечение")
+        record["back"] = int(record["back"]) - int(finance._num(finance.cfg(config)["injury_rush_rounds"], 1))
+        record["cost"] = int(record.get("cost", 0)) + cost
+    record["decision"] = call
+    record.pop("pending", None)
+
+
+async def _pain_after(db, club: ManagerClub, xi: list[dict], league: ManagerLeague, round_index: int, state: dict, config) -> None:
+    """Played through the pain: maybe it got worse — out for the longest spell."""
+    hurt = (state.get("injuries") or {}).get(str(club.id)) or {}
+    f = finance.cfg(config)
+    for p in xi:
+        record = hurt.get(p.get("key") or "")
+        if not p.get("pain") or not record or record.get("decision") != "play":
+            continue
+        rng = random.Random(f"pain:{league.id}:{round_index}:{club.id}:{p['key']}")
+        if rng.random() * 100 >= finance._num(f["injury_play_worse_pct"]):
+            continue
+        rounds = int(finance._num(f["injury_rounds_max"], 1))
+        record.update({"back": round_index + 1 + rounds, "rounds": rounds, "decision": "rest", "worse": True})
+        await notify(db, club.owner_id, NotificationType.manager_event, f"«{club.name}»: травма усугубилась 🚑",
+                     f"{record.get('name')} играл через боль — теперь выбыл на {rounds} тур(а)",
+                     related_object_type=RELATED, related_object_id=club.id)
+
+
+async def set_injury_call(db: AsyncSession, club: ManagerClub, player_key: str, call: str, by: str, config) -> None:
+    """A user-coach's call on an injury of the club he coaches (the president has none)."""
+    if call not in INJURY_CALLS:
+        raise ConflictError("Неизвестное решение")
+    league = (await db.execute(
+        select(ManagerLeague).where(ManagerLeague.id == club.league_id).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none() if club.league_id else None
+    if league is None or league.status != "active":
+        raise ConflictError("Сейчас сезон не идёт")
+    state = copy.deepcopy(league.state)
+    record = ((state.get("injuries") or {}).get(str(club.id)) or {}).get(player_key)
+    played = int(league.rounds_played or 0)
+    if record is None or int(record.get("back", 0)) <= played:
+        raise NotFoundError("Такой травмы нет")
+    await _apply_injury_call(db, club, record, call, played, league.season_key, config)
+    record["by"] = by
+    league.state = state
+    flag_modified(league, "state")
 
 
 async def injuries_of(db: AsyncSession, club: ManagerClub) -> list[dict]:
@@ -2262,8 +2359,11 @@ async def injuries_of(db: AsyncSession, club: ManagerClub) -> list[dict]:
         return []
     hurt = ((league.state or {}).get("injuries") or {}).get(str(club.id)) or {}
     played = int(league.rounds_played or 0)
-    return [{"name": v.get("name"), "rounds_left": int(v.get("back", 0)) - played, "cost": int(v.get("cost", 0))}
-            for v in hurt.values() if int(v.get("back", 0)) > played]
+    config = await get_config(db)
+    return [{"key": k, "name": v.get("name"), "rounds_left": int(v.get("back", 0)) - played, "cost": int(v.get("cost", 0)),
+             "decision": v.get("decision", "rest"), "pending": bool(v.get("pending")), "by": v.get("by"),
+             "worse": bool(v.get("worse")), "rush_cost": rush_cost(v, config), "can_rush": can_rush(v, played, config)}
+            for k, v in hurt.items() if int(v.get("back", 0)) > played]
 
 
 async def _settle_match(db, club, team, lineup, match, side, home, division, at, rng, config, state, match_rating, cups,
