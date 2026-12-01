@@ -16,6 +16,7 @@ const foundManagerClub = vi.fn();
 const offerManagerContract = vi.fn();
 const respondManagerOffer = vi.fn();
 const signManagerNpc = vi.fn();
+const openManagerTalk = vi.fn();
 const buyManagerCosmetic = vi.fn();
 const buyManagerMerch = vi.fn();
 const updateManagerClub = vi.fn();
@@ -41,6 +42,12 @@ vi.mock("@/api/manager", async (orig) => ({
   offerManagerContract: (...args: unknown[]) => offerManagerContract(...args),
   respondManagerOffer: (...args: unknown[]) => respondManagerOffer(...args),
   signManagerNpc: (...args: unknown[]) => signManagerNpc(...args),
+  openManagerTalk: (...args: unknown[]) => openManagerTalk(...args),
+  fetchManagerCoaches: async () => ({ enabled: true, window_open: true, coach: null, market: [] }),
+  fetchManagerDepth: async () => ({ formation: "4-3-3", coach: "тренер", lines: [], players: [], totals: { count: 0, squad_max: 18, loans: 0, wages: 0, coins: 0, owned_value: 0, loaned_value: 0 } }),
+  fetchCoachCareer: async () => ({ enabled: false }),
+  fetchManagerTalks: async () => ({ talks: [] }),
+  fetchManagerTalk: (...args: unknown[]) => openManagerTalk(...args),
   buyManagerCosmetic: (...args: unknown[]) => buyManagerCosmetic(...args),
   buyManagerMerch: (...args: unknown[]) => buyManagerMerch(...args),
   updateManagerClub: (...args: unknown[]) => updateManagerClub(...args),
@@ -178,9 +185,9 @@ describe("ManagerPage", () => {
     expect(screen.getByTestId("matchday-budget")).toHaveTextContent("€");
     expect(screen.getByTestId("matchday-next")).toHaveTextContent(/Первый тур/);
     expect(screen.getByTestId("bench")).toBeInTheDocument();
-    // «Клуб»: Состав · Тактика · Лига · Стиль (no «Финансы» — the budget is in «Кабинет»).
+    // «Клуб»: Состав · Тренер · Лига · Стиль (no «Финансы» — the budget is in «Кабинет»).
     const subs = screen.getByTestId("club-subtabs");
-    expect([...subs.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Состав", "Тактика", "Лига", "Стиль"]);
+    expect([...subs.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Состав", "Тренер", "Лига", "Стиль"]);
     fireEvent.click(screen.getByRole("button", { name: "Лига" }));
     expect(screen.getByTestId("pyramid")).toBeInTheDocument();
   });
@@ -256,7 +263,11 @@ describe("ManagerPage", () => {
       }],
       max_rating: 70, more: true,
     });
-    signManagerNpc.mockResolvedValue({ ...base, club });
+    openManagerTalk.mockResolvedValue({
+      id: 5, subject: "npc", ref_id: 77, status: "open", turn: "club", round: 1, rounds: 5, terms: { kind: "loan", seasons: 1, wage: 360_000 },
+      ask: { wage: 360_000 }, mood: 60, patience: 4, history: [], clauses: [], version: 1, deadline: null, side: "club", my_turn: true,
+      club: null, who: { name: "Агент", kind: "agent", user: false }, coins: false, last_word: false,
+    });
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Трансферы" }));
     fireEvent.click(screen.getByRole("button", { name: /Футболисты/ }));
@@ -271,7 +282,9 @@ describe("ManagerPage", () => {
     await waitFor(() => expect(fetchManagerCatalog).toHaveBeenCalledWith(expect.objectContaining({ sort: "cheap" }), 0));
     fireEvent.click((await screen.findAllByText("Каталожный Форвард"))[0]);
     fireEvent.click(screen.getByRole("button", { name: /Аренда · €480 тыс/ }));
-    await waitFor(() => expect(signManagerNpc).toHaveBeenCalledWith(77, "loan", 1));
+    // A deal opens «Переговоры» with the footballer's agent instead of signing at once.
+    await waitFor(() => expect(openManagerTalk).toHaveBeenCalledWith({ subject: "npc", ref_id: 77, kind: "loan", terms: { seasons: 1 } }));
+    expect(signManagerNpc).not.toHaveBeenCalled();
   });
 
   it("shows the league with zones and the pyramid, opens a club card and buys its merch", async () => {
@@ -368,47 +381,29 @@ describe("ManagerPage", () => {
     expect(await screen.findByText("Менеджер Коля")).toBeInTheDocument();
   });
 
-  it("picks a style and a formation and shows the next opponent with the style edge", async () => {
+  it("the head coach owns the tactics: the president sees them read-only", async () => {
+    const coach = {
+      trait: "iron", name: "Петрович", nation: "Железный", title: "Дисциплина", emoji: "🛡️", about: "Сначала не пропустить.",
+      quote: "Ноль в своих воротах — уже половина победы.", auto: true, formation: "4-1-4-1", style: "Оборона",
+      ask: { line: "FWD", text: "Нужен нападающий: в старте играет воспитанник" },
+    };
     fetchManager.mockResolvedValue({
       ...base,
       club: {
-        ...club,
+        ...club, coach,
         next_match: {
           opponent: "Ястребы", owner_name: "Коля", rating: 66, home: true, at: null, style: "defensive", formation: "5-3-2",
           edge: "win", mods: { FWD: 10, MID: 6, DEF: 0, GK: 0 },
         },
       },
     });
-    updateManagerClub.mockResolvedValue({ ...base, club: { ...club, style: "attacking" } });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Тактика" }));
-    const panel = await screen.findByTestId("tactics");
-    expect(panel).toHaveTextContent("твой стиль бьёт их (+4% ко всем)");
-    expect(panel).toHaveTextContent("Атака +10%");
-    fireEvent.click(screen.getByRole("button", { name: /⚔️ Атака/ }));
-    await waitFor(() => expect(updateManagerClub.mock.calls[0]?.[0]).toEqual({ style: "attacking" }));
-    fireEvent.click(screen.getByRole("button", { name: /3-4-3/ }));
-    await waitFor(() => expect(updateManagerClub.mock.calls.map((c) => c[0])).toContainEqual({ formation: "3-4-3" }));
-    fireEvent.click(screen.getByRole("button", { name: "Как считается матч?" }));
-    expect(screen.getByTestId("match-help")).toHaveTextContent("Как считается матч");
-  });
-
-  it("the head coach runs the tactics until the president takes them back", async () => {
-    const coach = {
-      trait: "iron", name: "Петрович", nation: "Железный", title: "Дисциплина", emoji: "🛡️", about: "Сначала не пропустить.",
-      quote: "Ноль в своих воротах — уже половина победы.", auto: true, formation: "4-1-4-1", style: "Оборона",
-      ask: { line: "FWD", text: "Нужен нападающий: в старте играет воспитанник" },
-    };
-    fetchManager.mockResolvedValue({ ...base, club: { ...club, coach } });
-    updateManagerClub.mockResolvedValue({ ...base, club: { ...club, coach: { ...coach, auto: false } } });
-    renderPage();
-    expect(await screen.findByTestId("matchday-next")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Тактика" }));
-    const card = await screen.findByTestId("coach-card");
-    expect(card).toHaveTextContent("Петрович");
-    expect(card).toHaveTextContent("Нужен нападающий");
-    fireEvent.click(screen.getByRole("button", { name: "Ставлю сам" }));
-    await waitFor(() => expect(updateManagerClub.mock.calls.map((c) => c[0])).toContainEqual({ coach_auto: false }));
+    fireEvent.click(await screen.findByRole("button", { name: "Тренер" }));
+    const panel = await screen.findByTestId("coach-panel");
+    expect(panel).toHaveTextContent("Петрович");
+    expect(screen.queryByTestId("tactics")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ставлю сам" })).not.toBeInTheDocument();
+    expect(updateManagerClub).not.toHaveBeenCalled();
   });
 
   it("two academy places, each with its own pick", async () => {

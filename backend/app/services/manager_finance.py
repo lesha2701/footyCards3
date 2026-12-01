@@ -111,6 +111,30 @@ DEFAULTS: dict = {
     # prizes % of the division grant: winner, finalist, semi-finalist, group stage.
     # «Стадион по секциям» (manager_stadium): lists in the order vip / fan / roof —
     # the cost (% of the division grant), the build in seasons, the effects.
+    # «Тренерский рынок» (manager_coaches): free coaches on the market, the coach's
+    # % to every line by his stars (1–5, capped by staff_caps.coach_pct), his wage
+    # (% of the hiring division's grant per season by stars), reputation per place
+    # above the expected one (by the squads' rating) / title / promotion /
+    # relegation, firing = coach_fire_pct % of the wage left, default release fee
+    # = wage × seasons left × coach_release_x. Users' careers: licences C/B/A/Pro by
+    # seasons coached and reputation, the top division each licence may coach,
+    # pay halves under coach_active_pct % of the rounds with his own tactics.
+    "coaches_enabled": True, "coach_market_size": 8, "coach_star_pct": [1, 2, 3, 4, 5],
+    "coach_wage_pct": [1, 2, 3, 4, 6], "coach_rep_place": 4, "coach_rep_title": 8, "coach_rep_up": 5,
+    "coach_rep_down": 6, "coach_fire_pct": 50, "coach_release_x": 2, "coach_licence_seasons": [0, 2, 4, 7],
+    "coach_licence_rep": [0, 25, 45, 65], "coach_licence_div": [4, 3, 2, 1], "coach_active_pct": 50,
+    "coach_user_wage": [300, 600, 1000, 1500],
+    # «Переговоры» (manager_talks): rounds, hours a turn, an npc's patience range,
+    # how far he gives in a round (% of the gap), an agent's fee (% of value) range.
+    "talks_rounds": 5, "talks_turn_hours": 24, "talks_patience": [3, 5], "talks_concede_pct": 25,
+    "talks_agent_fee_pct": [0, 8],
+    # Buy vs loan: a loaned footballer's wage +loan_wage_premium_pct; a bought one
+    # kept through a season start sells back for sell_back_kept_pct of his value;
+    # loaned players count value_loan_pct % in the club value. A star (rating ≥ the
+    # division's + star_gap) bought or signed gets a presentation: star_show_pct % of
+    # his value as a one-off income and star_show_fans new fans.
+    "loan_wage_premium_pct": 50, "sell_back_kept_pct": 70, "value_loan_pct": 20,
+    "star_gap": 6, "star_show_pct": 4, "star_show_fans": 300,
     "stadium_enabled": True, "stadium_cost_pct": [15, 10, 25], "stadium_build_seasons": [2, 1, 3],
     "stadium_ticket_pct": [12, 0, 8], "stadium_support_pct": [0, 2, 1],
     "euro_enabled": True, "euro_round_hours": [44, 68, 92, 104, 116], "euro_prizes_pct": [50, 25, 12, 5],
@@ -537,7 +561,9 @@ def validate(raw: dict) -> dict:
         elif key in ("cup_round_hours", "cup_prizes_pct", "euro_round_hours", "euro_prizes_pct", "stadium_cost_pct",
                      "stadium_build_seasons", "stadium_ticket_pct", "stadium_support_pct", "sub_minutes", "tired_pct", "filial_fields_coins",
                      "filial_internat_coins", "filial_scout_coins", "filial_gym_coins", "filial_peak_age", "filial_retire_age",
-                     "scout_trip_pct", "scout_trip_hours", "scout_dossiers", "scout_real_pct"):
+                     "scout_trip_pct", "scout_trip_hours", "scout_dossiers", "scout_real_pct",
+                     "coach_star_pct", "coach_wage_pct", "coach_licence_seasons", "coach_licence_rep", "coach_licence_div",
+                     "coach_user_wage", "talks_patience", "talks_agent_fee_pct"):
             if not isinstance(value, list) or not value or not all(isinstance(x, (int, float)) and x >= 0 for x in value):
                 raise ValueError(f"{key}: нужен список неотрицательных чисел")
             out[key] = value
@@ -761,7 +787,7 @@ async def club_value(db: AsyncSession, club: ManagerClub, config, squad_value: O
     f = cfg(config)
     if squad_value is None:
         squad = await ms.squad_view(db, club, config)
-        squad_value = sum(p.get("value", 0) for p in (*squad["xi"], *squad["bench"]))
+        squad_value = ms.squad_worth(squad, config)
     snap = snap or await ms.base_snapshot(db, club.owner_id, config)
     loan = await open_loan(db, club.id)
     parts = {

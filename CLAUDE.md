@@ -131,9 +131,23 @@ Main features:
   `tired_pct` from `sub_minutes` and fresher subs of the same line come on
   (`subs_max`). «Главный тренер» (`manager_coach.py`): a character of twelve
   rolled at the hiring (`office["coach"]`) runs the match day — formation,
-  style, «Установка на матч», substitutions — unless the president takes the
-  tactics back (`office["coach_auto"]`), and asks for the player the XI lacks
-  («Сегодня в клубе»). The season grant is `grant_pct` % of the division budget.
+  style, «Установка на матч», substitutions; the president has no tactics at
+  all (PATCH formation/style/coach_auto and `set_plan` → 409); the coach asks
+  for the player the XI lacks («Сегодня в клубе»). `coach_of`: a market coach
+  (`manager_coaches.py`, table `manager_coaches`: npc pool by season key, a
+  user-coach's career with licences C→Pro, reputation by place vs expected,
+  firing penalty `coach_fire_pct`, poaching with a release fee) → the staff
+  seat → the interim «Помощник тренера». A user-coach sets orders for the
+  club he coaches (never his own or his division) and is paid coins inside
+  `manager_live_wage_max` with his player's wage. «Переговоры»
+  (`manager_talks.py`, table `manager_negotiations`): clauses per subject
+  (coach / catalog footballer's agent / a user's player on `make_offer`),
+  npc sides answer at once by hidden asks and patience, users by turns with
+  a deadline; a catalog deal is signed only through it. Loans pay
+  `loan_wage_premium_pct` more and count `value_loan_pct` in club value; a
+  buy kept through a season start sells back at `sell_back_kept_pct`; a star
+  bought (`star_gap` over the division) gets «Презентация» (`manager_show.py`,
+  income + fans once). «Глубина состава» — `manager_depth.py`, GET /manager/squad. The season grant is `grant_pct` % of the division budget.
   «Личный турнир» plays the same layer (`personal_squads.style`, GameConfig
   `ptour_style_edge_pct` / `ptour_formation_effect_pct`, `GET
   /player-tournaments/tactics` shows the next opponent's style); its old

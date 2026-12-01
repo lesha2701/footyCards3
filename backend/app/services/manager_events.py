@@ -79,21 +79,9 @@ async def _club_and_league(db: AsyncSession, user: User, lock: bool = False) -> 
 
 
 async def set_plan(db: AsyncSession, user: User, code: str) -> dict:
-    config = await get_config(db)
-    club, league = await _club_and_league(db, user, lock=True)
-    if league is None or league.status != "active" or league.rounds_played >= len((league.state or {}).get("fixtures") or []):
-        raise ConflictError("Установка — на следующий матч сезона, а его сейчас нет")
-    if code == NORMAL:
-        club.match_plan = None
-    else:
-        if _plan(code, config) is None:
-            raise NotFoundError("Такой установки нет")
-        club.match_plan = {"league_id": league.id, "round": league.rounds_played, "code": code}
-    from app.services import manager_budget
-
-    manager_budget.act(club, league.season_key)
-    await db.commit()
-    return await view(db, user)
+    """The president has no say on the match plan: the head coach picks it
+    (manager_coach; a user-coach's orders — manager_coaches.set_orders)."""
+    raise ConflictError("Установку на матч выбирает главный тренер")
 
 
 def _template(code: str, config) -> Optional[dict]:
@@ -228,7 +216,8 @@ async def view(db: AsyncSession, user: User) -> dict:
     return {
         "plans": [{k: p.get(k) for k in ("code", "name", "emoji", "about", "mods", "injury_x")} for p in plans(config)],
         "plan": plan["code"] if plan else NORMAL,
-        "can_plan": next_round is not None,
+        "can_plan": False,  # the head coach picks the plan
+        "plan_by": (club.match_plan or {}).get("by") if plan else None,
         "form_pct": buff_pct(club, league.id, next_round) if next_round is not None else 0,
         "events": [_event_out(e, grant, True, await boost_of(db, club, e, config)) for e in opened],
         "recent": [_event_out(e, grant, False) for e in recent],

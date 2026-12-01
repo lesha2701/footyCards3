@@ -47,13 +47,26 @@ async def play_one(db: AsyncSession, a: ManagerClub, b: ManagerClub, config) -> 
     """One match of the clubs' current squads: {"hs", "as", "goals", "styles"} (a at home)."""
     from app.services import manager_service as ms
 
+    from app.services import manager_coach as coach
+
     sides, names, styles = {}, {}, {}
-    for idx, club, other in ((0, a, b), (1, b, a)):
+    plans = {}
+    for idx, club in ((0, a), (1, b)):  # the head coaches' formations and styles
         entries, cards = await ms.build_pool(db, club, config)
-        xi, _ = ms.pick_xi(entries, club.name, ms._division_rating(club.division, config) - ms.FILLER_GAP, club.formation)
-        mods = tactics.modifiers(club.style, club.formation, other.style, config)
-        sides[idx] = ms._side_from(xi, cards, idx, club.name, club.formation, mods, config)
-        names[idx], styles[idx] = club.name, tactics.clean_style(club.style)
+        filler = ms._division_rating(club.division, config) - ms.FILLER_GAP
+        boss = await coach.coach_of(db, club)
+        formation = coach.formation_of(boss, entries, tactics.clean_formation(club.formation), tactics.FORMATIONS,
+                                       lambda f, e=entries, n=club.name, fl=filler: ms._avg(ms.pick_xi(e, n, fl, f)[0]))
+        plans[idx] = (entries, cards, filler, boss, formation)
+    for idx, club, other in ((0, a, b), (1, b, a)):
+        entries, cards, filler, boss, formation = plans[idx]
+        other_boss = plans[1 - idx][3]
+        other_style = coach.fixed_style(other_boss) or coach.style_for(other_boss["trait"], tactics.clean_style(other.style), None)
+        style = coach.fixed_style(boss) or coach.style_for(boss["trait"], tactics.clean_style(club.style), other_style)
+        xi, _ = ms.pick_xi(entries, club.name, filler, formation)
+        mods = tactics.modifiers(style, formation, other_style, config)
+        sides[idx] = ms._side_from(xi, cards, idx, club.name, formation, mods, config)
+        names[idx], styles[idx] = club.name, style
     match = tournament_match_engine.simulate_match(sides[0][0], sides[1][0], sides[0][1], sides[1][1], config, names[0], names[1])
     return {"hs": match.score_a, "as": match.score_b,
             "goals": ms._goal_events(match, {"a": sides[0][1], "b": sides[1][1]}), "styles": [styles[0], styles[1]]}

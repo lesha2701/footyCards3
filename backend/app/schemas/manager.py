@@ -236,3 +236,48 @@ class ManagerLoanAnswerIn(BaseModel):
 class ManagerStadiumBuildIn(BaseModel):
     """«Стадион по секциям»: the section to build."""
     code: Literal["vip", "fan", "roof"]
+
+
+class ManagerTalkTerms(BaseModel):
+    """«Переговоры»: the clauses on the table (unknown keys are ignored)."""
+    wage: Optional[int] = None
+    seasons: Optional[int] = None
+    signing: Optional[int] = None
+    title_bonus: Optional[int] = None
+    release: Optional[int] = None
+    budget: Optional[int] = None
+    role: Optional[int] = None
+    text: Optional[str] = Field(default=None, max_length=140)
+
+
+class ManagerTalkOpenIn(BaseModel):
+    """Open talks with a coach of the market or a catalog footballer's agent."""
+    subject: Literal["coach", "npc"]
+    ref_id: int
+    kind: Optional[Literal["buy", "loan"]] = None
+    terms: ManagerTalkTerms = ManagerTalkTerms()
+
+
+class ManagerTalkOfferIn(BaseModel):
+    terms: ManagerTalkTerms
+    version: Optional[int] = None
+
+
+class ManagerTalkAcceptIn(BaseModel):
+    version: Optional[int] = None
+
+
+class ManagerCoachStartIn(BaseModel):
+    """«Карьера тренера»: the philosophy (one of the characters)."""
+    trait: str = Field(max_length=16)
+
+
+class ManagerCoachSeekingIn(BaseModel):
+    on: bool
+
+
+class ManagerCoachOrdersIn(BaseModel):
+    """A user-coach's tactics for the club he coaches."""
+    formation: Optional[str] = Field(default=None, max_length=8)
+    style: Optional[str] = Field(default=None, max_length=16)
+    plan: Optional[str] = Field(default=None, max_length=16)

@@ -184,6 +184,8 @@ export interface ManagerClub {
   /** Every «Академия» slot, the chosen card or null. */
   academy_card_ids?: (number | null)[];
   coach?: ManagerCoach | null;
+  /** «Презентация звезды» waiting to be watched. */
+  presentation?: ManagerShow | null;
   /** The brand on the shirt («Кабинет президента», this or the coming season). */
   kit_sponsor: string | null;
   academy_options: { card_id: number; name: string; position: string; rating: number }[];
@@ -209,7 +211,9 @@ export interface ManagerNextMatch {
   mods: Record<ManagerLine, number>;
   /** The style my side plays it with (the coach's when he sets the tactics). */
   my_style?: ManagerStyle;
+  my_formation?: string;
   by_coach?: boolean;
+  coach_name?: string;
   /** «Дерби»: the opponent is our sworn rival (or we are theirs). */
   derby?: boolean;
 }
@@ -224,8 +228,11 @@ export interface ManagerCoach {
   emoji: string;
   about: string;
   quote: string;
-  /** He sets the formation, style and «Установка на матч» (else the president). */
+  /** Always true: the coach owns the tactics. */
   auto: boolean;
+  /** npc / user (coach market), resident («Штат» seat), interim (nobody hired). */
+  source?: "npc" | "user" | "resident" | "interim" | null;
+  reputation?: number | null;
   formation: string;
   style: string;
   /** The line he asks to strengthen. */
@@ -391,6 +398,8 @@ export interface ManagerCatalogPlayer {
   wage: number;
   /** What my club would pay per season (division, «Бухгалтерия»). */
   wage_now: number;
+  /** The loan wage with the owner club's premium. */
+  loan_wage_now?: number;
   loan_fee: number;
   sell_back: number;
   taken_by: string | null;
@@ -1830,4 +1839,227 @@ export async function fetchManagerStadium(): Promise<ManagerStadiumView> {
 export async function buildManagerStadium(code: ManagerStadiumCode): Promise<ManagerStadiumView> {
   const { data } = await api.post<ManagerStadiumView>("/manager/stadium/build", { code });
   return data;
+}
+
+// --- «Тренерский рынок», «Карьера тренера», «Переговоры», «Глубина состава», «Презентация» ---
+
+/** A coach of the market / a user-coach (manager_coaches.card). */
+export interface ManagerMarketCoach extends ManagerCoach {
+  id: number;
+  kind: "npc" | "user";
+  user_id: number | null;
+  reputation: number;
+  stars: number;
+  /** % to every line in league matches. */
+  pct: number;
+  seasons_coached: number;
+  titles: number;
+  licence: "C" | "B" | "A" | "Pro";
+  top_division: number;
+  club_id: number | null;
+  club_name: string | null;
+  seeking: boolean;
+  /** His asking wage at my club (euros; coins for a user-coach). */
+  ask_wage: number | null;
+  wage: number;
+  wage_eur: number;
+  seasons_left: number;
+  release_fee: number | null;
+  terms: { title_bonus?: number; release?: number; budget?: number };
+  history: { key: string; club: string; division: number; place: number; expected: number; rep: number; rounds: number; set: number }[];
+  subs: { shift: number; extra: number };
+  plan: string | null;
+  wants: string | null;
+  /** Why he can't coach my club (a user-coach's licence / conflict). */
+  blocked?: string | null;
+}
+
+export interface ManagerCoachesView {
+  enabled: boolean;
+  window_open: boolean;
+  coach: Partial<ManagerMarketCoach> & ManagerCoach & { source?: string; fire_cost: number };
+  market: ManagerMarketCoach[];
+}
+
+export interface ManagerTalkClause {
+  key: "wage" | "seasons" | "signing" | "title_bonus" | "release" | "budget" | "role";
+  label: string;
+  kind: "money" | "coins" | "seasons" | "role";
+  min: number;
+  max: number;
+  step: number;
+}
+
+export type ManagerTalkTerms = Partial<Record<ManagerTalkClause["key"], number>> & { kind?: "buy" | "loan" | string; text?: string };
+
+export interface ManagerTalk {
+  id: number;
+  subject: "coach" | "player" | "npc";
+  ref_id: number;
+  status: "open" | "agreed" | "walked" | "expired" | "cancelled";
+  turn: "club" | "other";
+  round: number;
+  rounds: number;
+  terms: ManagerTalkTerms;
+  ask: ManagerTalkTerms;
+  mood: number;
+  /** An npc's patience left (cups of coffee); null for a user. */
+  patience: number | null;
+  history: { who: "club" | "other"; text: string; terms: ManagerTalkTerms | null; at: string }[];
+  clauses: ManagerTalkClause[];
+  version: number;
+  deadline: string | null;
+  /** Which side I am. */
+  side: "club" | "other";
+  my_turn: boolean;
+  club: { id: number; name: string; look: ManagerLook } | null;
+  who: {
+    name: string; kind: "coach" | "player" | "agent"; user: boolean; emoji?: string; trait?: string | null; title?: string;
+    nation?: string; quote?: string; stars?: number; rating?: number | null; position?: string | null; player?: string | null;
+    photo?: string | null; owner?: string;
+  };
+  coins: boolean;
+  last_word: boolean;
+}
+
+export interface ManagerCoachedClub {
+  id: number;
+  name: string;
+  division: number;
+  look: ManagerLook;
+  rating: number;
+  xi: ManagerSquadPlayer[];
+  bench: ManagerSquadPlayer[];
+  formation: string;
+  next: ManagerNextMatch | null;
+  plans: { code: string; name: string; emoji: string; about: string }[];
+  plan: string | null;
+  formations: string[];
+  styles: ManagerStyle[];
+  orders: { formation?: string; style?: ManagerStyle };
+}
+
+export interface ManagerCoachCareer {
+  enabled: boolean;
+  licences: string[];
+  traits: (ManagerCoach & { code: string })[];
+  can_start: boolean;
+  career: (ManagerMarketCoach & { stats: { rounds?: number; set?: number; owed?: number }; orders: Record<string, string> }) | null;
+  club: ManagerCoachedClub | null;
+  talks: ManagerTalk[];
+}
+
+export interface ManagerDepthPlayer {
+  key: string;
+  name: string;
+  position: string | null;
+  line: ManagerLine;
+  rating: number;
+  kind: string;
+  label: string;
+  loan: boolean;
+  status: "xi" | "bench" | "out";
+  wage: number;
+  coins: number;
+  seasons_left: number | null;
+  value: number;
+  role: number | null;
+  age?: number | null;
+  flag?: string | null;
+  auto: boolean;
+}
+
+export interface ManagerDepth {
+  formation: string;
+  coach: string;
+  lines: { line: ManagerLine; name: string; need: number; count: number; avg: number; thin: boolean }[];
+  players: ManagerDepthPlayer[];
+  totals: { wages: number; coins: number; owned_value: number; loaned_value: number; count: number; squad_max: number; loans: number };
+}
+
+export interface ManagerShow {
+  name: string;
+  rating: number;
+  position: string | null;
+  value: number;
+  income: number;
+  fans: number;
+  photo?: string | null;
+  appearance?: MyPlayerAppearance | null;
+  stadium?: string | null;
+  club: string;
+}
+
+export async function fetchManagerCoaches(): Promise<ManagerCoachesView> {
+  const { data } = await api.get<ManagerCoachesView>("/manager/coaches");
+  return data;
+}
+
+export async function fireManagerCoach(): Promise<ManagerCoachesView> {
+  const { data } = await api.post<ManagerCoachesView>("/manager/coaches/fire");
+  return data;
+}
+
+export async function fetchCoachCareer(): Promise<ManagerCoachCareer> {
+  const { data } = await api.get<ManagerCoachCareer>("/manager/coach/career");
+  return data;
+}
+
+export async function startCoachCareer(trait: string): Promise<ManagerCoachCareer> {
+  const { data } = await api.post<ManagerCoachCareer>("/manager/coach/career", { trait });
+  return data;
+}
+
+export async function setCoachSeeking(on: boolean): Promise<ManagerCoachCareer> {
+  const { data } = await api.post<ManagerCoachCareer>("/manager/coach/seeking", { on });
+  return data;
+}
+
+export async function setCoachOrders(orders: { formation?: string; style?: string; plan?: string }): Promise<ManagerCoachCareer> {
+  const { data } = await api.post<ManagerCoachCareer>("/manager/coach/orders", orders);
+  return data;
+}
+
+export async function resignCoach(): Promise<ManagerCoachCareer> {
+  const { data } = await api.post<ManagerCoachCareer>("/manager/coach/resign");
+  return data;
+}
+
+export async function fetchManagerTalks(): Promise<{ talks: ManagerTalk[] }> {
+  const { data } = await api.get<{ talks: ManagerTalk[] }>("/manager/talks");
+  return data;
+}
+
+export async function fetchManagerTalk(id: number): Promise<ManagerTalk> {
+  const { data } = await api.get<ManagerTalk>(`/manager/talks/${id}`);
+  return data;
+}
+
+export async function openManagerTalk(body: { subject: "coach" | "npc"; ref_id: number; kind?: "buy" | "loan"; terms?: ManagerTalkTerms }): Promise<ManagerTalk> {
+  const { data } = await api.post<ManagerTalk>("/manager/talks", { terms: {}, ...body });
+  return data;
+}
+
+export async function offerManagerTalk(id: number, terms: ManagerTalkTerms, version: number): Promise<ManagerTalk> {
+  const { data } = await api.post<ManagerTalk>(`/manager/talks/${id}/offer`, { terms, version });
+  return data;
+}
+
+export async function acceptManagerTalk(id: number, version: number): Promise<ManagerTalk> {
+  const { data } = await api.post<ManagerTalk>(`/manager/talks/${id}/accept`, { version });
+  return data;
+}
+
+export async function walkManagerTalk(id: number): Promise<ManagerTalk> {
+  const { data } = await api.post<ManagerTalk>(`/manager/talks/${id}/walk`);
+  return data;
+}
+
+export async function fetchManagerDepth(): Promise<ManagerDepth> {
+  const { data } = await api.get<ManagerDepth>("/manager/squad");
+  return data;
+}
+
+export async function seenManagerPresentation(): Promise<void> {
+  await api.post("/manager/presentation/seen");
 }

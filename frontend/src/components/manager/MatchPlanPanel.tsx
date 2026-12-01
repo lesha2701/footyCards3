@@ -1,10 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { chooseManagerEvent, fetchManagerEvents, setManagerPlan, type ManagerEventOption, type ManagerEvents } from "@/api/manager";
+import { chooseManagerEvent, fetchManagerEvents, type ManagerEventOption, type ManagerEvents } from "@/api/manager";
 import { eur } from "@/lib/managerMoney";
-import { hapticNotify, hapticSelection } from "@/lib/telegram";
+import { hapticNotify } from "@/lib/telegram";
 
-const LINE_LABEL: Record<string, string> = { GK: "ВРТ", DEF: "ЗАЩ", MID: "ПЗ", FWD: "НАП" };
 
 function signed(n: number, unit = "%"): string {
   return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}${unit}`;
@@ -20,7 +19,7 @@ function effects(o: ManagerEventOption): { text: string; good: boolean }[] {
   return out;
 }
 
-/** «Установка на матч» for the next league match and «События клуба» waiting for a decision. */
+/** «События клуба» waiting for a decision and the head coach's «Установка на матч» (read only — the coach picks it). */
 export default function MatchPlanPanel({ onError }: { onError: (e: unknown) => void }) {
   const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ["manager", "events"], queryFn: fetchManagerEvents, refetchInterval: 60_000 });
@@ -29,7 +28,6 @@ export default function MatchPlanPanel({ onError }: { onError: (e: unknown) => v
     queryClient.invalidateQueries({ queryKey: ["manager", "summary"] });
     queryClient.invalidateQueries({ queryKey: ["manager"], exact: true });
   };
-  const plan = useMutation({ mutationFn: setManagerPlan, onSuccess: (v) => { hapticSelection(); onData(v); }, onError });
   const choose = useMutation({
     mutationFn: ({ id, option }: { id: number; option: string }) => chooseManagerEvent(id, option),
     onSuccess: (v) => { hapticNotify("success"); onData(v); },
@@ -63,39 +61,24 @@ export default function MatchPlanPanel({ onError }: { onError: (e: unknown) => v
           </div>
         </section>
       ))}
-      {data.can_plan && (
-        <section className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4" data-testid="match-plan">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-base font-bold text-ink-chalk">🎯 Установка на матч</h2>
+      {(() => {
+        const p = data.plans.find((x) => x.code === data.plan);
+        return p ? (
+          <section className="flex items-center gap-2 rounded-2xl bg-bg-surface p-3" data-testid="match-plan">
+            <span className="text-2xl">{p.emoji}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-micro font-bold uppercase tracking-wide text-ink-mist">🧢 Установка тренера на матч</span>
+              <span className="block text-sm font-bold text-ink-chalk">{p.name}</span>
+              <span className="block text-micro text-ink-mist">{p.about}</span>
+            </span>
             {data.form_pct !== 0 && (
-              <span className={`rounded-full px-2 py-0.5 text-micro font-bold ${data.form_pct > 0 ? "bg-accent-lime/15 text-accent-lime" : "bg-red-500/15 text-red-300"}`}>
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-micro font-bold ${data.form_pct > 0 ? "bg-accent-lime/15 text-accent-lime" : "bg-red-500/15 text-red-300"}`}>
                 форма {signed(data.form_pct)}
               </span>
             )}
-          </div>
-          <p className="-mt-1 text-micro text-ink-mist">Только на ближайший матч, потом — обычная игра.</p>
-          <div className="grid grid-cols-2 gap-2">
-            {[{ code: "normal", name: "Обычная игра", emoji: "⚖️", about: "Как в тактике, без сюрпризов", mods: null, injury_x: 1 }, ...data.plans].map((p) => {
-              const on = data.plan === p.code;
-              return (
-                <button key={p.code} disabled={plan.isPending} onClick={() => !on && plan.mutate(p.code)}
-                  className={`flex flex-col gap-0.5 rounded-xl p-2.5 text-left active:scale-[0.97] ${on ? "bg-floodlight/15 ring-2 ring-floodlight" : "bg-bg-raised ring-1 ring-white/5"}`}>
-                  <span className="text-xs font-bold text-ink-chalk">{p.emoji} {p.name}</span>
-                  <span className="text-micro leading-tight text-ink-mist">{p.about}</span>
-                  {p.mods && (
-                    <span className="mt-0.5 flex flex-wrap gap-x-1.5 text-micro font-semibold">
-                      {Object.entries(p.mods).filter(([, v]) => v).map(([line, v]) => (
-                        <span key={line} className={v > 0 ? "text-accent-lime" : "text-red-300"}>{LINE_LABEL[line]} {signed(v)}</span>
-                      ))}
-                      {p.injury_x !== 1 && <span className={p.injury_x < 1 ? "text-accent-lime" : "text-red-300"}>травмы {p.injury_x === 0 ? "нет" : `×${p.injury_x}`}</span>}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
+          </section>
+        ) : null;
+      })()}
       {last?.result && (
         <p className="-mt-2 px-1 text-micro text-ink-mist">
           Последнее решение: {last.emoji} {last.title} — {last.options.find((o) => o.code === last.choice)?.label}
