@@ -30,6 +30,30 @@ export function Timeline({ view }: { view: ManagerSummary }) {
   );
 }
 
+const HIDDEN_KEY = "manager:today:hidden";
+
+/** The tips the president hid («скрыть»): by code + text, so a tip that
+ * changes (a new need) comes back on its own. Per device, best effort. */
+function readHidden(): string[] {
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_KEY);
+    const list = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string").slice(-50) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeHidden(list: string[]): void {
+  try {
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(list.slice(-50)));
+  } catch {
+    /* private mode — hiding lasts for this visit only */
+  }
+}
+
+const tipKey = (i: { code: string; text: string }) => `${i.code}|${i.text}`;
+
 /** «Сегодня в клубе» at the top of the mode: the one thing to do now as a
  * big card (the rest folded under «ещё N»), and the first-season checklist as
  * one line with its next step. The window's countdown is the hero's light. */
@@ -38,6 +62,9 @@ export default function TodayPanel({ onTab, onError }: { onTab: (tab: string) =>
   const { data } = useQuery({ queryKey: ["manager", "summary"], queryFn: fetchManagerSummary, refetchInterval: 60_000 });
   const [more, setMore] = useState(false);
   const [steps, setSteps] = useState(false);
+  const [hidden, setHidden] = useState<string[]>(readHidden);
+  const hide = (keys: string[]) => { const next = [...new Set([...hidden, ...keys])]; setHidden(next); writeHidden(next); };
+  const unhide = () => { setHidden([]); writeHidden([]); };
   const claim = useMutation({
     mutationFn: claimManagerOnboarding,
     onSuccess: (v) => {
@@ -49,8 +76,10 @@ export default function TodayPanel({ onTab, onError }: { onTab: (tab: string) =>
   });
   if (!data?.club) return null;
   const list = data.club.checklist;
-  const items = data.today.filter((i) => i.code !== "window");
-  if (items.length === 0 && !list) return null;
+  const all = data.today.filter((i) => i.code !== "window");
+  const items = all.filter((i) => !hidden.includes(tipKey(i)));
+  const hiddenCount = all.length - items.length;
+  if (all.length === 0 && !list) return null;
   const open = (tab: string, target?: string) => { onTab(tab); goTo(target); };
   const [top, ...rest] = items;
   const done = list ? list.steps.filter((x) => x.done).length : 0;
@@ -58,37 +87,50 @@ export default function TodayPanel({ onTab, onError }: { onTab: (tab: string) =>
   return (
     <section className="flex flex-col gap-2" data-testid="today-panel">
       {top && (
-        <button
-          onClick={() => open(top.tab, top.target)}
-          data-testid="today-top"
-          className={`flex items-center gap-3 rounded-2xl p-3 text-left active:scale-[0.98] ${top.urgent ? "bg-accent-lime/15 ring-1 ring-accent-lime/50" : "bg-bg-surface ring-1 ring-white/5"}`}
-        >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-bg-base/50 text-xl">{top.icon}</span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-micro font-bold uppercase tracking-[0.18em] text-ink-mist">Сейчас главное</span>
-            <span className="block text-sm font-semibold leading-snug text-ink-chalk">{top.text}</span>
-          </span>
-          <span className="shrink-0 rounded-xl bg-floodlight px-3 py-2 text-xs font-bold text-bg-base">Сделать</span>
-        </button>
-      )}
-      {rest.length > 0 && (
-        <>
-          <button onClick={() => setMore(!more)} className="self-start rounded-full bg-bg-surface px-3 py-1 text-micro font-semibold text-ink-mist" data-testid="today-more">
-            {more ? "Свернуть" : `Ещё ${rest.length} ${rest.length === 1 ? "дело" : rest.length < 5 ? "дела" : "дел"}`} {more ? "▴" : "▾"}
+        <div className={`relative flex items-center gap-3 rounded-2xl p-3 ${top.urgent ? "bg-accent-lime/15 ring-1 ring-accent-lime/50" : "bg-bg-surface ring-1 ring-white/5"}`}>
+          <button onClick={() => open(top.tab, top.target)} data-testid="today-top" className="flex min-w-0 flex-1 items-center gap-3 text-left active:scale-[0.98]">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-bg-base/50 text-xl">{top.icon}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-micro font-bold uppercase tracking-[0.18em] text-ink-mist">Сейчас главное</span>
+              <span className="block text-sm font-semibold leading-snug text-ink-chalk">{top.text}</span>
+            </span>
+            <span className="shrink-0 rounded-xl bg-floodlight px-3 py-2 text-xs font-bold text-bg-base">Сделать</span>
           </button>
-          {more && rest.map((item) => (
-            <button
-              key={`${item.code}-${item.text}`}
-              onClick={() => open(item.tab, item.target)}
-              className={`flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs active:scale-[0.98] ${item.urgent ? "bg-accent-lime/10 font-semibold text-ink-chalk" : "bg-bg-surface text-ink-chalk"}`}
-            >
-              <span className="text-base leading-none">{item.icon}</span>
-              <span className="min-w-0 flex-1">{item.text}</span>
-              <span className="text-ink-mist">›</span>
-            </button>
-          ))}
-        </>
+          <button onClick={() => hide([tipKey(top)])} data-testid="today-hide" aria-label="Скрыть совет"
+            className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-bg-raised text-xs text-ink-mist ring-1 ring-white/15 active:scale-90">
+            ✕
+          </button>
+        </div>
       )}
+      {(rest.length > 0 || hiddenCount > 0) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {rest.length > 0 && (
+            <button onClick={() => setMore(!more)} className="rounded-full bg-bg-surface px-3 py-1 text-micro font-semibold text-ink-mist" data-testid="today-more">
+              {more ? "Свернуть" : `Ещё ${rest.length} ${rest.length === 1 ? "дело" : rest.length < 5 ? "дела" : "дел"}`} {more ? "▴" : "▾"}
+            </button>
+          )}
+          {items.length > 0 && (
+            <button onClick={() => hide(items.map(tipKey))} className="rounded-full bg-bg-surface px-3 py-1 text-micro font-semibold text-ink-mist" data-testid="today-hide-all">
+              Скрыть все
+            </button>
+          )}
+          {hiddenCount > 0 && (
+            <button onClick={unhide} className="rounded-full bg-bg-surface px-3 py-1 text-micro font-semibold text-ink-mist" data-testid="today-unhide">
+              👁 Скрыто: {hiddenCount} · показать
+            </button>
+          )}
+        </div>
+      )}
+      {more && rest.map((item) => (
+        <div key={tipKey(item)} className={`flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs ${item.urgent ? "bg-accent-lime/10 font-semibold text-ink-chalk" : "bg-bg-surface text-ink-chalk"}`}>
+          <button onClick={() => open(item.tab, item.target)} className="flex min-w-0 flex-1 items-center gap-2 text-left active:scale-[0.98]">
+            <span className="text-base leading-none">{item.icon}</span>
+            <span className="min-w-0 flex-1">{item.text}</span>
+            <span className="text-ink-mist">›</span>
+          </button>
+          <button onClick={() => hide([tipKey(item)])} aria-label="Скрыть совет" className="shrink-0 px-1 text-ink-mist active:scale-90">✕</button>
+        </div>
+      ))}
       {list && (
         <div className="flex flex-col gap-1.5 rounded-2xl bg-gradient-to-br from-amber-400/15 to-transparent p-3 ring-1 ring-amber-300/30" data-testid="onboarding">
           <button onClick={() => setSteps(!steps)} className="flex items-center gap-2 text-left">
