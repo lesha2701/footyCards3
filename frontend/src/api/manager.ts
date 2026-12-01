@@ -1865,7 +1865,7 @@ export interface ManagerMarketCoach extends ManagerCoach {
   wage_eur: number;
   seasons_left: number;
   release_fee: number | null;
-  terms: { title_bonus?: number; release?: number; budget?: number; auto?: boolean };
+  terms: { title_bonus?: number; release?: number; budget?: number; auto?: boolean; goal?: number; goal_failed?: string };
   history: { key: string; club: string; division: number; place: number; expected: number; rep: number; rounds: number; set: number }[];
   subs: { shift: number; extra: number };
   plan: string | null;
@@ -1882,9 +1882,9 @@ export interface ManagerCoachesView {
 }
 
 export interface ManagerTalkClause {
-  key: "wage" | "seasons" | "signing" | "title_bonus" | "release" | "budget" | "role";
+  key: "wage" | "seasons" | "signing" | "title_bonus" | "release" | "budget" | "role" | "goal_bonus" | "promo_bonus" | "goal";
   label: string;
-  kind: "money" | "coins" | "seasons" | "role";
+  kind: "money" | "coins" | "seasons" | "role" | "goal";
   min: number;
   max: number;
   step: number;
@@ -1967,6 +1967,8 @@ export interface ManagerDepthPlayer {
   age?: number | null;
   flag?: string | null;
   auto: boolean;
+  /** Contract bonuses: per goal or assist, on promotion (euros; coins for a user's player). */
+  bonus?: { goal_bonus?: number; promo_bonus?: number };
 }
 
 export interface ManagerDepth {

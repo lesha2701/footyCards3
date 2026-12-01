@@ -15,11 +15,13 @@ import { agentFor, roomFor, talksArt } from "@/lib/talksArt";
 import { hapticNotify, hapticSelection } from "@/lib/telegram";
 
 const ROLES = ["Без обещаний", "Ротация", "Игрок основы"];
+export const GOALS = ["Без цели", "Верхняя половина", "Повышение", "Чемпионство"];
 
 export function clauseText(c: Pick<ManagerTalkClause, "kind" | "key">, v: number | undefined): string {
   const n = Number(v ?? 0);
   if (c.kind === "seasons") return `${n} сез.`;
   if (c.kind === "role") return ROLES[n] ?? "";
+  if (c.kind === "goal") return `${["—", "🎯", "🚀", "🏆"][n] ?? ""} ${GOALS[n] ?? ""}`;
   if (c.kind === "coins") return `${n} мон.`;
   if (c.key === "release" && n === 0) return "нет";
   return eur(n);

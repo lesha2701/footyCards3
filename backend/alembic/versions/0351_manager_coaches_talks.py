@@ -16,6 +16,7 @@ depends_on = None
 
 def upgrade() -> None:
     op.add_column("manager_contracts", sa.Column("terms", sa.JSON(), nullable=True))
+    op.add_column("manager_npc", sa.Column("terms", sa.JSON(), nullable=True))
     op.create_table(
         "manager_coaches",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -69,4 +70,5 @@ def downgrade() -> None:
     op.drop_table("manager_negotiations")
     op.drop_index("uq_manager_coaches_club", table_name="manager_coaches")
     op.drop_table("manager_coaches")
+    op.drop_column("manager_npc", "terms")
     op.drop_column("manager_contracts", "terms")

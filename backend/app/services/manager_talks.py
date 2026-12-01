@@ -47,11 +47,16 @@ from app.services.notification_service import notify
 
 RELATED = "manager_club"
 SUBJECTS = ("coach", "player", "npc")
-MORE = ("wage", "signing", "title_bonus", "budget")  # the other side wants more
+MORE = ("wage", "signing", "title_bonus", "budget", "goal_bonus", "promo_bonus")  # the other side wants more
 CLAUSE_LABELS = {
     "wage": "Зарплата за сезон", "seasons": "Срок", "signing": "Подъёмные", "title_bonus": "Бонус за чемпионство",
     "release": "Отступные", "budget": "Трансферный бюджет", "role": "Роль в команде",
+    "goal_bonus": "Бонус за гол или пас", "promo_bonus": "Бонус за повышение", "goal": "Цель на сезон",
 }
+GOALS = {0: "Без цели", 1: "Верхняя половина", 2: "Повышение", 3: "Чемпионство"}
+# A coach about a season goal: most want an easy one, the ambitious like a big one.
+GOAL_SAT = {"default": [1.0, 0.94, 0.84, 0.72], "ambitious": [0.9, 1.0, 1.06, 1.12]}
+AMBITIOUS = {"gambler", "portuguese", "motivator", "german", "englishman"}
 ROLES = {2: "Игрок основы", 1: "Ротация", 0: "Без обещаний"}
 
 # Character → what matters to the coach (weights; the rest 1).
@@ -81,6 +86,9 @@ LINES = {
     "release": ["Отступные слишком высокие — не хочу быть заложником. Максимум {ask}.", "Снизьте отступные до {ask}."],
     "seasons": ["Хочу контракт на {ask} сез.", "Мне нужен срок {ask} сез."],
     "role": ["Мне нужно место в основе.", "Пообещайте игровое время."],
+    "goal_bonus": ["Он забивает — пусть получает за каждый гол: {ask}.", "Бонус за гол или пас — {ask}, и обсуждаем."],
+    "promo_bonus": ["Выйдете в дивизион выше — {ask} сверху.", "Бонус за повышение {ask} — обязательно."],
+    "goal": ["Цель «{ask}» — слишком смело для этого состава.", "Давайте реальную цель: «{ask}»."],
     "worse": ["Вы ухудшили предложение?! Это неуважение.", "Шаг назад? Так не договариваются."],
     "bluff": ["Мне звонили из другого клуба — думайте быстрее.", "У меня есть ещё варианты."],
     "walk": ["Мне это неинтересно. До свидания.", "Мы зря тратим время. Я ухожу."],
@@ -103,6 +111,10 @@ def _money_text(key: str, value: int, users_coins: bool) -> str:
         return f"{value}"
     if key == "role":
         return ROLES.get(value, "")
+    if key == "goal":
+        return GOALS.get(value, "")
+    if key in ("goal_bonus", "promo_bonus") and users_coins:
+        return f"{value} мон."
     if key == "wage" and users_coins:
         return f"{value} мон."
     return ms.money(value)
@@ -130,8 +142,11 @@ def clauses(n: ManagerNegotiation, config) -> list[dict]:
         rel = int(base.get("release") or w * 2)
         add("release", "money", 0, rel * 3, max(1, rel // 10))
         add("budget", "money", 0, int(base.get("grant") or w * 10), max(1, int(base.get("grant") or w * 10) // 40))
+        add("goal", "goal", 0, 3, 1)
     elif n.subject == "player":
         add("wage", "coins", 0, wage_max, 25)
+        add("goal_bonus", "coins", 0, max(5, wage_max * int(_cfg(config)["bonus_goal_max_pct"]) // 100), 5)
+        add("promo_bonus", "coins", 0, max(25, wage_max * int(_cfg(config)["bonus_promo_max_pct"]) // 100), 25)
         if (n.terms or {}).get("kind") != "loan":
             add("seasons", "seasons", 1, 3, 1)
         add("role", "role", 0, 2, 1)
@@ -145,6 +160,8 @@ def clauses(n: ManagerNegotiation, config) -> list[dict]:
             add("seasons", "seasons", 1, 3, 1)
         v = int(base.get("value") or w * 10)
         add("signing", "money", 0, max(1, v // 5), max(1, v // 100))
+        add("goal_bonus", "money", 0, max(1, w * 2 * int(_cfg(config)["bonus_goal_max_pct"]) // 100), max(1, w // 400))
+        add("promo_bonus", "money", 0, max(1, w * 2 * int(_cfg(config)["bonus_promo_max_pct"]) // 100), max(1, w // 40))
     return out
 
 
@@ -170,13 +187,17 @@ def _hidden_coach(row: ManagerCoach, club: ManagerClub, config, rng: random.Rand
     greed = 1.1 + rng.random() * 0.25 + GREEDY.get(row.trait, 0) + coaches.stars(row.reputation) * 0.03
     grant = finance.grant_of(club.division, config)
     release_default = coaches.wage_eur(row, config) * 2 if row.wage else w * 2 * int(_cfg(config)["coach_release_x"])
-    weights = {"wage": 3, "seasons": 1, "signing": 1, "title_bonus": 1, "release": 1, "budget": 1, **TRAIT_WEIGHTS.get(row.trait, {})}
+    weights = {"wage": 3, "seasons": 1, "signing": 1, "title_bonus": 1, "release": 1, "budget": 1, "goal": 2,
+               **TRAIT_WEIGHTS.get(row.trait, {})}
+    ambitious = row.trait in AMBITIOUS
     return {
         "npc": True, "coins": False, "trait": row.trait,
         "base": {"wage": w, "grant": grant, "release": release_default},
         "ask": {"wage": int(w * greed), "signing": int(w * rng.uniform(0.0, 0.6)), "title_bonus": int(w * rng.uniform(0.1, 0.5)),
-                "budget": int(grant * rng.uniform(0.03, 0.25)), "release": int(release_default * 0.6)},
+                "budget": int(grant * rng.uniform(0.03, 0.25)), "release": int(release_default * 0.6),
+                "goal": 2 if ambitious else rng.randint(0, 1)},
         "floor": {"wage": int(w * 0.85), "signing": 0, "title_bonus": 0, "budget": 0},
+        "goal_sat": GOAL_SAT["ambitious" if ambitious else "default"],
         "release_hi": int(release_default * 1.6),
         "seasons": TRAIT_SEASONS.get(row.trait, rng.randint(1, 3)),
         "weights": weights,
@@ -189,12 +210,15 @@ def _hidden_agent(player: Player, kind: str, base_wage: int, value: int, divisio
     lo, hi = [float(x) for x in (_cfg(config)["talks_agent_fee_pct"] + [0, 8])[:2]]
     star = player.rating >= division_rating + 3
     greed = 1.05 + rng.random() * 0.2 + (0.1 if star else 0)
-    weights = {"wage": 3, "signing": 2, "seasons": 1 if kind == "buy" else 0}
+    weights = {"wage": 3, "signing": 2, "seasons": 1 if kind == "buy" else 0, "goal_bonus": 1, "promo_bonus": 1}
+    attacker = player.position.value in ("ST", "CF", "LW", "RW", "CAM")
     return {
         "npc": True, "coins": False, "agent": True,
         "base": {"wage": base_wage, "value": value},
-        "ask": {"wage": int(base_wage * greed), "signing": int(value * rng.uniform(lo, hi) / 100)},
-        "floor": {"wage": int(base_wage * 0.85), "signing": 0},
+        "ask": {"wage": int(base_wage * greed), "signing": int(value * rng.uniform(lo, hi) / 100),
+                "goal_bonus": int(base_wage * rng.uniform(0.01, 0.04) * (1.5 if attacker else 0.5)),
+                "promo_bonus": int(base_wage * rng.uniform(0.1, 0.4))},
+        "floor": {"wage": int(base_wage * 0.85), "signing": 0, "goal_bonus": 0, "promo_bonus": 0},
         "seasons": 3 if star else rng.randint(1, 3),
         "weights": weights,
         "patience": rng.randint(*[int(x) for x in (_cfg(config)["talks_patience"] + [3, 5])[:2]]),
@@ -218,6 +242,9 @@ def _sat(key: str, v: int, h: dict) -> float:
         return max(0.0, min(1.3, (hi - v) / (hi - a)))
     if key == "seasons":
         return max(0.0, 1.0 - 0.35 * abs(int(v) - int(h.get("seasons", 2))))
+    if key == "goal":
+        sat = list(h.get("goal_sat") or GOAL_SAT["default"])
+        return float(sat[max(0, min(len(sat) - 1, int(v)))])
     return 1.0
 
 
@@ -403,12 +430,13 @@ async def _mine(db: AsyncSession, user: User, nid: int, lock: bool = False) -> M
 
 # --- opening -----------------------------------------------------------------------------------
 
-async def _open_one(db: AsyncSession, club: ManagerClub, subject: str, ref_id: int) -> None:
-    exists = (await db.execute(select(ManagerNegotiation.id).where(
+async def _open_one(db: AsyncSession, club: ManagerClub, subject: str, ref_id: int) -> Optional[ManagerNegotiation]:
+    """Talks already open with this side (one at a time): «Пригласить» again just returns to the table."""
+    rows = (await db.execute(select(ManagerNegotiation).where(
         ManagerNegotiation.club_id == club.id, ManagerNegotiation.subject == subject,
-        ManagerNegotiation.ref_id == ref_id, ManagerNegotiation.status == "open"))).first()
-    if exists:
-        raise ConflictError("Переговоры уже идут — открой их")
+        ManagerNegotiation.ref_id == ref_id, ManagerNegotiation.status == "open"))).scalars().all()
+    await _expire(db, list(rows))
+    return next((n for n in rows if n.status == "open"), None)
 
 
 def _deadline(config) -> datetime:
@@ -435,7 +463,9 @@ async def open_coach(db: AsyncSession, user: User, coach_id: int, raw: dict) -> 
     why = await coaches.can_coach(db, row, club, config)
     if why:
         raise ConflictError(why)
-    await _open_one(db, club, "coach", row.id)
+    if (open_ := await _open_one(db, club, "coach", row.id)) is not None:
+        await db.commit()
+        return await out(db, open_, user, config)
     rng = random.Random(f"talks:{club.id}:{row.id}:{datetime.now(timezone.utc).isoformat()}")
     n = ManagerNegotiation(club_id=club.id, subject="coach", ref_id=row.id, status="open", turn="other", round=1,
                            terms={}, ask={}, history=[], mood=60)
@@ -470,7 +500,9 @@ async def open_npc(db: AsyncSession, user: User, player_id: int, kind: str, raw:
         raise NotFoundError("Футболист не найден")
     if player_id in await ms._taken_players(db):
         raise ConflictError("Он уже играет за другой клуб")
-    await _open_one(db, club, "npc", player.id)
+    if (open_ := await _open_one(db, club, "npc", player.id)) is not None:
+        await db.commit()
+        return await out(db, open_, user, config)
     terms_base = ms.npc_terms(player.rating, config, club.division)
     base_wage = ms.npc_base_wage(terms_base, kind, config)
     rng = random.Random(f"agent:{club.id}:{player.id}:{datetime.now(timezone.utc).isoformat()}")
@@ -490,7 +522,8 @@ async def open_player(db: AsyncSession, club: ManagerClub, contract: ManagerCont
     n = ManagerNegotiation(club_id=club.id, subject="player", ref_id=contract.id, user_id=contract.user_id, status="open",
                            turn="other", round=1, ask={}, history=[], mood=60,
                            hidden={"npc": False, "coins": True, "base": {"wage_max": wage_max, "value": value}})
-    n.terms = {"kind": contract.kind, "wage": int(contract.wage), "seasons": int(contract.seasons_total), "role": 1, "release": 0}
+    n.terms = {"kind": contract.kind, "wage": int(contract.wage), "seasons": int(contract.seasons_total), "role": 1, "release": 0,
+               "goal_bonus": 0, "promo_bonus": 0}
     n.terms = _clamp(n, n.terms, config)
     n.deadline = _deadline(config)
     _say(n, "club", "Мы хотим видеть тебя в команде. Вот наши условия.", n.terms)
@@ -642,7 +675,8 @@ async def _execute(db: AsyncSession, n: ManagerNegotiation, config) -> None:
         await coaches.sign(db, club, row, n.terms, config)
     elif n.subject == "npc":
         await ms.sign_npc(db, owner, n.ref_id, n.terms.get("kind", "buy"), int(n.terms.get("seasons") or 1),
-                          wage_base=int(n.terms.get("wage") or 0), signing=int(n.terms.get("signing") or 0), commit=False)
+                          wage_base=int(n.terms.get("wage") or 0), signing=int(n.terms.get("signing") or 0), commit=False,
+                          bonuses={k: int(n.terms.get(k) or 0) for k in ("goal_bonus", "promo_bonus")})
     else:
         contract = (await db.execute(select(ManagerContract).where(ManagerContract.id == n.ref_id).with_for_update()
                                      .execution_options(populate_existing=True))).scalar_one()
@@ -651,7 +685,7 @@ async def _execute(db: AsyncSession, n: ManagerNegotiation, config) -> None:
         seasons = int(n.terms.get("seasons") or contract.seasons_total)
         contract.wage = int(n.terms.get("wage") or 0)
         contract.seasons_total = contract.seasons_left = seasons
-        contract.terms = {k: int(n.terms[k]) for k in ("role", "release") if int(n.terms.get(k) or 0) > 0}
+        contract.terms = {k: int(n.terms[k]) for k in ("role", "release", "goal_bonus", "promo_bonus") if int(n.terms.get(k) or 0) > 0}
         await db.flush()
         player = await db.get(User, contract.user_id)
         await ms.respond_offer(db, player, contract.id, True, commit=False)

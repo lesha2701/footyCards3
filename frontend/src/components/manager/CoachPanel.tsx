@@ -6,7 +6,7 @@ import {
   type ManagerClub, type ManagerCoach, type ManagerMarketCoach, type ManagerTalk,
 } from "@/api/manager";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
-import NegotiationScene from "@/components/manager/NegotiationScene";
+import NegotiationScene, { GOALS } from "@/components/manager/NegotiationScene";
 import { MIcon } from "@/lib/managerIcons";
 import { eur } from "@/lib/managerMoney";
 import { staffArt } from "@/lib/staffArt";
@@ -79,6 +79,11 @@ export function CoachProfile({ coach, compact = false }: { coach: ManagerCoach &
           {coach.release_fee != null && <span>🔓 отступные {eur(coach.release_fee)}</span>}
           {!!coach.terms?.title_bonus && <span>🏆 бонус {coach.kind === "user" ? `${coach.terms.title_bonus} мон.` : eur(coach.terms.title_bonus)}</span>}
           {!!coach.terms?.budget && <span>🛒 обещано на трансферы {eur(coach.terms.budget)}</span>}
+          {!!coach.terms?.goal && (
+            <span className={`w-full font-semibold ${coach.terms.goal_failed ? "text-red-300" : "text-amber-200"}`} data-testid="coach-goal">
+              🎯 Цель сезона: {GOALS[coach.terms.goal]}{coach.terms.goal_failed ? " — провалена, можно уволить без неустойки" : ""}
+            </span>
+          )}
         </div>
       )}
       {!compact && (coach.history?.length ?? 0) > 0 && (

@@ -150,6 +150,8 @@ class ManagerNpc(Base):
     seasons_left: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     auto: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     goals: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Bonuses agreed with the agent: {"goal_bonus": € a goal or assist, "promo_bonus": € on promotion}.
+    terms: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 

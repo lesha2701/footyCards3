@@ -76,6 +76,7 @@ async def depth(db: AsyncSession, user: User) -> dict:
         wage = coins = 0
         seasons = None
         role = None
+        bonus: dict = {}
         value = ms.value_of(e["rating"], config) if kind != "kid" else 0
         if kind == "live":
             c = contracts.get(e["ref"])
@@ -84,6 +85,7 @@ async def depth(db: AsyncSession, user: User) -> dict:
                 wage = ms.wage_eur(coins, config)
                 seasons = c.seasons_left
                 role = (c.terms or {}).get("role")
+                bonus = {k: int(v) for k, v in (c.terms or {}).items() if k in ("goal_bonus", "promo_bonus") and v}
                 value = ms.live_value(e["rating"], c, config)
         elif kind == "npc":
             n = npcs.get(e["ref"])
@@ -91,6 +93,7 @@ async def depth(db: AsyncSession, user: User) -> dict:
                 wage = n.wage * wage_pct // 100 * (100 - discount) // 100
                 seasons = n.seasons_left
                 kind = "npc_loan" if n.kind == "loan" else "npc_buy"
+                bonus = {k: int(v) for k, v in (n.terms or {}).items() if k in ("goal_bonus", "promo_bonus") and v}
         elif kind == "alum":
             al = await db.get(ManagerAlumnus, e["ref"])
             if al is not None:
@@ -101,7 +104,7 @@ async def depth(db: AsyncSession, user: User) -> dict:
             "kind": kind, "label": KIND_LABELS.get(kind, kind), "loan": bool(e.get("loan")),
             "status": "xi" if e["key"] in xi_keys else "bench" if e["key"] in bench_keys else "out",
             "wage": int(wage), "coins": int(coins), "seasons_left": seasons, "value": int(value), "role": role,
-            "age": e.get("age"), "flag": e.get("flag"), "auto": bool(e.get("auto")),
+            "age": e.get("age"), "flag": e.get("flag"), "auto": bool(e.get("auto")), "bonus": bonus,
         })
     needs = _needs(formation)
     lines = []

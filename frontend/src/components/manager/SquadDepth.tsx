@@ -86,6 +86,12 @@ function Detail({ p }: { p: ManagerDepthPlayer }) {
             : <b className={p.seasons_left <= 0 ? "text-amber-300" : "text-white"}>{p.seasons_left <= 0 ? "последний сезон" : `ещё ${p.seasons_left} сез.`}</b>}
         </span>
         <span>{p.age ? `${p.age} лет · ` : ""}{p.status === "xi" ? "в старте" : p.status === "bench" ? "в запасе" : "вне заявки"}</span>
+        {(p.bonus?.goal_bonus || p.bonus?.promo_bonus) ? (
+          <span className="col-span-2 flex flex-wrap gap-x-3 text-amber-100">
+            {!!p.bonus.goal_bonus && <span>⚽ за гол или пас <b className="text-white">{p.kind === "live" ? `${p.bonus.goal_bonus} мон.` : eur(p.bonus.goal_bonus)}</b></span>}
+            {!!p.bonus.promo_bonus && <span>🚀 за повышение <b className="text-white">{p.kind === "live" ? `${p.bonus.promo_bonus} мон.` : eur(p.bonus.promo_bonus)}</b></span>}
+          </span>
+        ) : null}
         {p.role === 2 && <span className="col-span-2 text-amber-200">⭐ В контракте обещано место в основе — без старта он быстро обидится.</span>}
       </div>
     </motion.div>

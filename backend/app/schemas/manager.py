@@ -247,6 +247,9 @@ class ManagerTalkTerms(BaseModel):
     release: Optional[int] = None
     budget: Optional[int] = None
     role: Optional[int] = None
+    goal: Optional[int] = None
+    goal_bonus: Optional[int] = None
+    promo_bonus: Optional[int] = None
     text: Optional[str] = Field(default=None, max_length=140)
 
 

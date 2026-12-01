@@ -101,10 +101,10 @@ async def test_a_catalog_footballer_signs_only_through_his_agent(client, db_sess
         assert npc is not None and npc.kind == "loan"
     else:
         assert npc is None
-    # A second table for the same footballer while one is open is refused.
+    # Opening again while a table is open returns to it — never a second one.
     if t["status"] == "open":
         r = await client.post(f"{API}/manager/talks", headers=headers, json={"subject": "npc", "ref_id": pid, "kind": "loan"})
-        assert r.status_code == 409
+        assert r.status_code == 200 and r.json()["id"] == t["id"]
     listed = (await client.get(f"{API}/manager/talks", headers=headers)).json()["talks"]
     assert any(x["id"] == t["id"] for x in listed)
     assert (await db_session.execute(select(ManagerNegotiation).where(ManagerNegotiation.id == t["id"]))).scalar_one()
@@ -176,3 +176,99 @@ async def test_no_coach_by_the_season_start_the_board_appoints_a_weak_one(client
     # The view shows who it is.
     view = (await client.get(f"{API}/manager/coaches", headers=headers)).json()
     assert view["coach"]["terms"]["auto"] is True
+
+
+async def test_player_bonuses_are_paid_as_he_scores_and_on_promotion(client, db_session, bot_token):
+    from app.services import manager_bonuses as bonuses
+
+    config = await get_config(db_session)
+    await _squad(db_session, config.manager_division_rating[-1])
+    uid, headers, club_id = await _setup(client, db_session, bot_token, 897601)
+    club = await _club_row(db_session, club_id)
+    club.budget = 500 * 1_000_000
+    await db_session.commit()
+    pid = (await client.get(f"{API}/manager/npc", headers=headers, params={"free_only": True})).json()["players"][0]["player_id"]
+    await manager_service.sign_npc(db_session, await db_session.get(manager_service.User, uid), pid, "loan", 1,
+                                   bonuses={"goal_bonus": 50_000, "promo_bonus": 400_000})
+    npc = (await db_session.execute(select(ManagerNpc).where(ManagerNpc.player_id == pid))).scalar_one()
+    assert npc.terms == {"goal_bonus": 50_000, "promo_bonus": 400_000}
+    club = await _club_row(db_session, club_id)
+    assert await bonuses.goal(db_session, club, "npc", npc.id, 3, "2026-W50", config) == 150_000
+    assert await bonuses.promotion(db_session, club, "2026-W50", config) == 400_000
+    await db_session.commit()
+    assert await _ledger_sum(db_session, club_id, "bonuses") == -550_000
+    # The depth view shows the deal's bonuses.
+    depth = (await client.get(f"{API}/manager/squad", headers=headers)).json()
+    assert any(p["bonus"].get("goal_bonus") == 50_000 for p in depth["players"])
+
+
+def test_a_coach_season_goal():
+    config = type("C", (), {"manager_finance": None, "manager_league_size": 10})()
+    assert coaches.goal_met(0, 10, None, 5, config)
+    assert coaches.goal_met(1, 5, None, 5, config) and not coaches.goal_met(1, 6, None, 5, config)
+    assert coaches.goal_met(2, 2, "up", 5, config) and not coaches.goal_met(2, 4, None, 5, config)
+    assert coaches.goal_met(2, 3, None, 1, config)  # the top division: top 3
+    assert coaches.goal_met(3, 1, None, 3, config) and not coaches.goal_met(3, 2, "up", 3, config)
+    # A cautious coach dislikes a big goal, an ambitious one likes it.
+    calm = {"ask": {}, "floor": {}, "goal_sat": talks.GOAL_SAT["default"]}
+    bold = {"ask": {}, "floor": {}, "goal_sat": talks.GOAL_SAT["ambitious"]}
+    assert talks._sat("goal", 3, calm) < talks._sat("goal", 0, calm)
+    assert talks._sat("goal", 3, bold) > talks._sat("goal", 0, bold)
+
+
+async def test_a_failed_goal_lets_the_president_fire_for_free(client, db_session, bot_token):
+    config = await get_config(db_session)
+    await _squad(db_session, config.manager_division_rating[-1])
+    uid, headers, club_id = await _setup(client, db_session, bot_token, 897701)
+    club = await _club_row(db_session, club_id)
+    row = ManagerCoach(kind="npc", name="Тест Тестов", trait="iron", reputation=40, seasons=3, titles=0, club_id=club_id,
+                       wage=1_000_000, seasons_left=2, terms={"goal": 3}, orders={}, stats={}, history=[], seeking=False)
+    db_session.add(row)
+    await db_session.commit()
+    assert coaches.fire_cost(row, config) > 0
+    await coaches.season_end(db_session, club, 5, 5, None, "2026-W50", club.division, config)
+    await db_session.commit()
+    row = await db_session.get(ManagerCoach, row.id, populate_existing=True)
+    assert row.terms.get("goal_failed") == "2026-W50" and coaches.fire_cost(row, config) == 0
+    assert row.reputation == 40 - manager_finance.cfg(config)["coach_goal_rep"]
+    assert row.history[-1]["goal_met"] is False
+    # Met: a bonus of the wage and reputation up.
+    row.terms = {"goal": 1}
+    await db_session.commit()
+    before = await _ledger_sum(db_session, club_id, "coach_bonus")
+    await coaches.season_end(db_session, club, 1, 5, None, "2026-W51", club.division, config)
+    await db_session.commit()
+    pct = manager_finance.cfg(config)["coach_goal_bonus_pct"][1]
+    assert await _ledger_sum(db_session, club_id, "coach_bonus") - before == -1_000_000 * pct // 100
+
+
+async def test_the_new_clauses_go_through_the_api(client, db_session, bot_token):
+    """A season goal and footballer bonuses sent over HTTP reach the table (the request schema keeps them)."""
+    config = await get_config(db_session)
+    await _squad(db_session, config.manager_division_rating[-1])
+    uid, headers, club_id = await _setup(client, db_session, bot_token, 897901)
+    club = await _club_row(db_session, club_id)
+    club.budget = 500 * 1_000_000
+    await db_session.commit()
+    view = (await client.get(f"{API}/manager/coaches", headers=headers)).json()
+    pick = next(c for c in view["market"] if not c.get("blocked"))
+    r = await client.post(f"{API}/manager/talks", headers=headers, json={"subject": "coach", "ref_id": pick["id"], "terms": {"goal": 2}})
+    assert r.status_code == 200, r.text
+    t = r.json()
+    assert t["history"][0]["terms"]["goal"] == 2
+    if t["status"] == "open" and t["my_turn"]:
+        r = await client.post(f"{API}/manager/talks/{t['id']}/offer", headers=headers,
+                              json={"terms": {**t["terms"], "goal": 3}, "version": t["version"]})
+        assert r.status_code == 200, r.text
+        assert r.json()["history"][-2]["terms"]["goal"] == 3
+    catalog = (await client.get(f"{API}/manager/npc", headers=headers, params={"free_only": True})).json()
+    pid = catalog["players"][0]["player_id"]
+    r = await client.post(f"{API}/manager/talks", headers=headers, json={"subject": "npc", "ref_id": pid, "kind": "loan"})
+    assert r.status_code == 200, r.text
+    t = r.json()
+    if t["status"] == "open" and t["my_turn"]:
+        clause = next(c for c in t["clauses"] if c["key"] == "goal_bonus")
+        r = await client.post(f"{API}/manager/talks/{t['id']}/offer", headers=headers,
+                              json={"terms": {**t["terms"], "goal_bonus": clause["max"]}, "version": t["version"]})
+        assert r.status_code == 200, r.text
+        assert r.json()["history"][-2]["terms"]["goal_bonus"] == clause["max"]

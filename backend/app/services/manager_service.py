@@ -83,6 +83,7 @@ from app.services import manager_staff as staff
 from app.services import manager_assistant as assistant, manager_conflicts as conflicts, manager_press as press
 from app.services import manager_budget
 from app.services import manager_coach as coach
+from app.services import manager_bonuses as bonuses
 from app.services import manager_coaches as coaches
 from app.services import manager_show as show
 from app.services import manager_dressing as dressing
@@ -1577,7 +1578,8 @@ async def npc_catalog(
 
 
 async def sign_npc(db: AsyncSession, user: User, player_id: int, kind: str, seasons: int = 1,
-                   wage_base: Optional[int] = None, signing: int = 0, commit: bool = True) -> dict:
+                   wage_base: Optional[int] = None, signing: int = 0, commit: bool = True,
+                   bonuses: Optional[dict] = None) -> dict:
     """Buy (1-3 seasons) or loan (one season) a catalog footballer. From
     «Переговоры» (manager_talks) come the agreed base wage and the agent's
     fee; without them he signs at his asking wage (a loan's with the premium)."""
@@ -1617,7 +1619,8 @@ async def sign_npc(db: AsyncSession, user: User, player_id: int, kind: str, seas
         await finance.book(db, club, "agent_fee", -signing, key, note=player.display_name)
     try:
         async with db.begin_nested():
-            db.add(ManagerNpc(club_id=club.id, player_id=player.id, kind=kind, fee=fee, wage=base, seasons_left=seasons))
+            db.add(ManagerNpc(club_id=club.id, player_id=player.id, kind=kind, fee=fee, wage=base, seasons_left=seasons,
+                              terms={k: int(v) for k, v in (bonuses or {}).items() if int(v or 0) > 0} or None))
     except IntegrityError:
         raise ConflictError("Его только что забрал другой клуб")
     await _move(db, club, "in", kind, _npc_who(player), datetime.now(timezone.utc), fee=fee)
@@ -2261,6 +2264,8 @@ async def _settle_match(db, club, team, lineup, match, side, home, division, at,
             npc = await db.get(ManagerNpc, p["ref"])
             if npc is not None:
                 npc.goals += goals
+        if p["kind"] in ("npc", "live") and goals + assists:
+            await bonuses.goal(db, club, p["kind"], p["ref"], goals + assists, key, config)
         if p["kind"] == "alum" and goals:
             alum = await db.get(ManagerAlumnus, p["ref"])
             if alum is not None:
@@ -2349,8 +2354,10 @@ async def _finish(db: AsyncSession, league: ManagerLeague, config) -> None:
         club = (await _lock_clubs(db, [team["club_id"]]))[team["club_id"]]
         # «Тренерский рынок»: the coach's reputation by the place the squads' rating promised.
         expected = 1 + sum(1 for t in teams if int(t.get("rating") or 0) > int(team.get("rating") or 0))
-        await coaches.season_end(db, club, place, expected, zone_of(place, league.division, depth, config),
-                                 league.season_key, league.division, config)
+        zone = zone_of(place, league.division, depth, config)
+        await coaches.season_end(db, club, place, expected, zone, league.season_key, league.division, config)
+        if zone == "up":  # «Бонус за повышение» from the contracts
+            await bonuses.promotion(db, club, league.season_key, config)
         coins = int(places[place - 1]) * pct // 100 if place - 1 < len(places) else 0
         budget = int(budgets[place - 1]) * pct // 100 if place - 1 < len(budgets) else 0
         if coins > 0:

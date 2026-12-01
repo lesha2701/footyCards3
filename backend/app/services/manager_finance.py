@@ -127,6 +127,14 @@ DEFAULTS: dict = {
     # No coach hired by the season start: the board appoints a weak one for the season —
     # a malus on every line, a wage of coach_auto_wage_pct % of a 1-star ask.
     "coach_auto_pct": -3,
+    # «Цель на сезон» in a coach's contract (0 none, 1 top half, 2 promotion / top 3 in the
+    # top division, 3 the title): met → reputation + a bonus of a season's wage %, failed →
+    # reputation − and he may be fired for free in the next window.
+    "coach_goal_rep": 6,
+    "coach_goal_bonus_pct": [0, 15, 30, 50],
+    # Player bonuses: a goal/assist bonus and a promotion bonus, % of the wage the ranges allow.
+    "bonus_goal_max_pct": 5,
+    "bonus_promo_max_pct": 50,
     "coach_auto_wage_pct": 60,
     # «Переговоры» (manager_talks): rounds, hours a turn, an npc's patience range,
     # how far he gives in a round (% of the gap), an agent's fee (% of value) range.
@@ -513,6 +521,15 @@ KINDS: dict[str, tuple[str, str]] = {
     "cup": ("income", "Кубок менеджеров"),
     "event_out": ("expense", "События клуба"),
     "staff_wages": ("expense", "Зарплаты штаба"),
+    "coach_wages": ("expense", "Зарплата главного тренера"),
+    "coach_bonus": ("expense", "Премии тренера"),
+    "coach_signing": ("expense", "Подъёмные тренеру"),
+    "coach_fire": ("expense", "Неустойка тренеру"),
+    "coach_release": ("expense", "Отступные за тренера"),
+    "coach_sold": ("income", "Отступные за нашего тренера"),
+    "agent_fee": ("expense", "Подъёмные и комиссия агента"),
+    "bonuses": ("expense", "Бонусы игроков"),
+    "presentation": ("income", "Презентация звезды"),
     "fleet": ("expense", "Транспорт клуба"),
     "fleet_upkeep": ("expense", "Содержание транспорта"),
     "staff_order": ("expense", "Поручения штаба"),
@@ -567,7 +584,7 @@ def validate(raw: dict) -> dict:
                      "filial_internat_coins", "filial_scout_coins", "filial_gym_coins", "filial_peak_age", "filial_retire_age",
                      "scout_trip_pct", "scout_trip_hours", "scout_dossiers", "scout_real_pct",
                      "coach_star_pct", "coach_wage_pct", "coach_licence_seasons", "coach_licence_rep", "coach_licence_div",
-                     "coach_user_wage", "talks_patience", "talks_agent_fee_pct"):
+                     "coach_user_wage", "talks_patience", "talks_agent_fee_pct", "coach_goal_bonus_pct"):
             if not isinstance(value, list) or not value or not all(isinstance(x, (int, float)) and x >= 0 for x in value):
                 raise ValueError(f"{key}: нужен список неотрицательных чисел")
             out[key] = value

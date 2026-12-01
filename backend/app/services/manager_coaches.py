@@ -148,9 +148,25 @@ def release_fee(row: ManagerCoach, config) -> int:
     return wage_eur(row, config) * max(1, row.seasons_left) * int(_cfg(config)["coach_release_x"])
 
 
+GOAL_NAMES = {1: "верхняя половина таблицы", 2: "повышение", 3: "чемпионство"}
+
+
+def goal_met(goal: int, place: int, zone: Optional[str], division: int, config) -> bool:
+    """«Цель на сезон»: 1 top half, 2 promotion (top 3 in the top division), 3 the title."""
+    from app.services import manager_service as ms
+
+    if goal <= 0:
+        return True
+    if goal == 1:
+        return place <= ms.league_size(config) // 2
+    if goal == 2:
+        return zone == "up" or (division == 1 and place <= 3)
+    return place == 1
+
+
 def fire_cost(row: ManagerCoach, config) -> int:
-    if is_auto(row):
-        return 0
+    if is_auto(row) or (row.terms or {}).get("goal_failed"):
+        return 0  # the board's appointee / a coach who failed his season goal goes for free
     return wage_eur(row, config) * max(1, row.seasons_left) * int(_cfg(config)["coach_fire_pct"]) // 100
 
 
@@ -337,7 +353,7 @@ async def sign(db: AsyncSession, club: ManagerClub, row: ManagerCoach, terms: di
     row.club_id = club.id
     row.wage = wage
     row.seasons_left = seasons
-    row.terms = {k: int(terms[k]) for k in ("title_bonus", "release", "budget") if int(terms.get(k) or 0) > 0}
+    row.terms = {k: int(terms[k]) for k in ("title_bonus", "release", "budget", "goal") if int(terms.get(k) or 0) > 0}
     row.orders = {}
     row.stats = {}
     row.seeking = False
@@ -442,6 +458,9 @@ async def _season_row(db: AsyncSession, club: ManagerClub, key: str, config) -> 
     row = await coach_row(db, club.id, lock=True)
     if row is None:
         return []
+    if (row.terms or {}).get("goal_failed"):  # the free firing lasted one window
+        row.terms = {k: v for k, v in row.terms.items() if k != "goal_failed"}
+        flag_modified(row, "terms")
     if row.seasons_left <= 0:
         await _leave(db, row, f"Контракт с «{club.name}» закончился")
         return [f"контракт тренера {row.name} закончился — найди тренера на рынке"]
@@ -517,6 +536,26 @@ async def season_end(db: AsyncSession, club: ManagerClub, place: int, expected: 
                                           "set": stats.get("set", 0)}][-30:]
     flag_modified(row, "history")
     bonus = int((row.terms or {}).get("title_bonus") or 0) if place == 1 else 0
+    goal = int((row.terms or {}).get("goal") or 0)
+    if goal:
+        terms = dict(row.terms or {})
+        if goal_met(goal, place, zone, division, config):
+            gain = int(c["coach_goal_rep"])
+            pct = _at(_list(config, "coach_goal_bonus_pct"), goal, 0)
+            bonus += (int(row.wage) if row.kind == "user" else wage_eur(row, config)) * int(finance._num(pct)) // 100
+            terms.pop("goal_failed", None)
+        else:
+            gain = -int(c["coach_goal_rep"])
+            terms["goal_failed"] = key
+        row.reputation = max(0, min(100, row.reputation + gain))
+        row.history[-1] = {**row.history[-1], "goal": goal, "goal_met": gain > 0, "rep": delta + gain}
+        flag_modified(row, "history")
+        row.terms = terms
+        flag_modified(row, "terms")
+        if gain < 0:
+            await notify(db, club.owner_id, NotificationType.manager_event, f"🎯 {row.name} провалил цель сезона",
+                         f"Цель — {GOAL_NAMES.get(goal, '')}, итог — {place} место. В трансферное окно его можно уволить без неустойки.",
+                         related_object_type=RELATED, related_object_id=club.id)
     if row.kind != "user":
         if bonus:
             await finance.book(db, club, "coach_bonus", -min(bonus, max(0, club.budget)), key, note=row.name)

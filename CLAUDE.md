@@ -137,7 +137,15 @@ Main features:
   (`manager_coaches.py`, table `manager_coaches`: npc pool by season key, a
   user-coach's career with licences C→Pro, reputation by place vs expected,
   firing penalty `coach_fire_pct`, poaching with a release fee) → the staff
-  seat → the interim «Помощник тренера». A user-coach sets orders for the
+  seat → the interim «Помощник тренера»; a club with no coach at the season
+  start gets a weak board appointee (`terms.auto`, `coach_auto_pct` /
+  `coach_auto_wage_pct`, fired for free). A coach contract carries a season
+  goal (`GOAL_NAMES`, `goal_met`): met → reputation + a bonus
+  `coach_goal_bonus_pct`, failed → reputation down and a free firing
+  (`terms.goal_failed`). Footballers' contracts carry «Бонус за гол или пас» /
+  «Бонус за повышение» (`manager_bonuses.py`: catalog footballers in euros
+  from the budget, a user's player in coins inside `manager_live_wage_max`).
+  Any user can start a coach career at once. A user-coach sets orders for the
   club he coaches (never his own or his division) and is paid coins inside
   `manager_live_wage_max` with his player's wage. «Переговоры»
   (`manager_talks.py`, table `manager_negotiations`): clauses per subject
