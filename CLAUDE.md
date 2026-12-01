@@ -135,7 +135,8 @@ Main features:
   all (PATCH formation/style/coach_auto and `set_plan` → 409); the coach asks
   for the player the XI lacks («Сегодня в клубе»). `coach_of`: a market coach
   (`manager_coaches.py`, table `manager_coaches`: npc pool by season key, a
-  user-coach's career with licences C→Pro, reputation by place vs expected,
+  user-coach's career with licences C→Pro (earned by seasons and reputation, or the
+  next one for Stars `coach_licence_stars`, key "manager:coach_licence:<i>", `stats["licence_bought"]`), reputation by place vs expected,
   firing penalty `coach_fire_pct`, poaching with a release fee) → the staff
   seat → the interim «Помощник тренера»; a club with no coach at the season
   start gets a weak board appointee (`terms.auto`, `coach_auto_pct` /
@@ -146,7 +147,7 @@ Main features:
   «Бонус за повышение» (`manager_bonuses.py`: catalog footballers in euros
   from the budget, a user's player in coins inside `manager_live_wage_max`).
   Any user can start a coach career at once. A user-coach sets orders for the
-  club he coaches (never his own or his division) and is paid coins inside
+  club he coaches (never his own; his own division is fine) and is paid coins inside
   `manager_live_wage_max` with his player's wage. «Переговоры»
   (`manager_talks.py`, table `manager_negotiations`): clauses per subject
   (coach / catalog footballer's agent / a user's player on `make_offer`),

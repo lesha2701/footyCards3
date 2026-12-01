@@ -107,7 +107,9 @@ def pct_of(row: ManagerCoach, config) -> int:
 
 
 def licence(row: ManagerCoach, config) -> int:
-    """A user's licence 0..3 (C, B, A, Pro); an npc counts as Pro."""
+    """A user's licence 0..3 (C, B, A, Pro): earned by seasons coached and
+    reputation, or bought for Stars (`stats["licence_bought"]`, the higher
+    wins); an npc counts as Pro."""
     if row.kind != "user":
         return len(LICENCES) - 1
     seasons, reps = _list(config, "coach_licence_seasons"), _list(config, "coach_licence_rep")
@@ -115,7 +117,69 @@ def licence(row: ManagerCoach, config) -> int:
     for i in range(len(LICENCES)):
         if row.seasons >= int(_at(seasons, i, 0)) and row.reputation >= int(_at(reps, i, 0)):
             best = i
-    return best
+    return min(len(LICENCES) - 1, max(best, int((row.stats or {}).get("licence_bought", 0))))
+
+
+def licence_rules(row: ManagerCoach, config) -> list[dict]:
+    """Every licence: how it is earned, where it lets him coach, its Stars
+    price — only the next one is for sale."""
+    have = licence(row, config)
+    seasons, reps = _list(config, "coach_licence_seasons"), _list(config, "coach_licence_rep")
+    divs, prices = _list(config, "coach_licence_div"), _list(config, "coach_licence_stars")
+    return [{"code": code, "seasons": int(_at(seasons, i, 0)), "reputation": int(_at(reps, i, 0)),
+             "top_division": int(_at(divs, i, 1)), "have": i <= have,
+             "stars": int(_at(prices, i, 0)) if i == have + 1 and int(_at(prices, i, 0)) > 0 else None}
+            for i, code in enumerate(LICENCES)]
+
+
+def _licence_for_sale(row: Optional[ManagerCoach], code: str, config) -> tuple[int, int]:
+    """"coach_licence:<i>" → (i, stars) if it is his next licence, else ConflictError."""
+    if row is None or row.kind != "user":
+        raise ConflictError("Сначала начни карьеру тренера")
+    tail = code.split(":", 1)[1] if ":" in code else ""
+    if not tail.isdigit():
+        raise ConflictError("Нет такой лицензии")
+    level = int(tail)
+    rule = next((r for i, r in enumerate(licence_rules(row, config)) if i == level), None)
+    if rule is None or rule["have"]:
+        raise ConflictError("Эта лицензия у тебя уже есть")
+    if rule["stars"] is None:
+        raise ConflictError("Сначала нужна предыдущая лицензия")
+    return level, rule["stars"]
+
+
+async def licence_stars_order(db: AsyncSession, user_id: int, code: str, config) -> tuple[str, str, str, int]:
+    row = await career_of(db, user_id)
+    level, price = _licence_for_sale(row, code, config)
+    div = top_division_at(level, config)
+    return (f"manager:coach_licence:{level}", f"Лицензия тренера {LICENCES[level]}",
+            f"Тренируй клубы до дивизиона {div}", price)
+
+
+async def licence_validate_stars(db: AsyncSession, invoice, config) -> tuple[bool, str]:
+    code = invoice.my_player_purchase.split(":", 1)[1]
+    try:
+        _level, price = _licence_for_sale(await career_of(db, invoice.user_id), code, config)
+    except ConflictError as exc:
+        return False, exc.message
+    return (price == invoice.stars_amount, "Цена изменилась — открой покупку заново")
+
+
+async def licence_deliver_stars(db: AsyncSession, user: User, invoice, config) -> dict:
+    """Paid already — never refuses."""
+    code = invoice.my_player_purchase.split(":", 1)[1]
+    level = int(code.split(":", 1)[1])
+    row = await career_of(db, user.id, lock=True)
+    if row is not None:
+        row.stats = {**(row.stats or {}), "licence_bought": max(level, int((row.stats or {}).get("licence_bought", 0)))}
+        flag_modified(row, "stats")
+        row.history = [*(row.history or []), f"🎫 Лицензия {LICENCES[level]} куплена"][-30:]
+        flag_modified(row, "history")
+    return {"kind": "manager_coach_licence", "name": f"Лицензия тренера {LICENCES[level]}"}
+
+
+def top_division_at(level: int, config) -> int:
+    return int(_at(_list(config, "coach_licence_div"), level, 1))
 
 
 def top_division(row: ManagerCoach, config) -> int:
@@ -248,9 +312,6 @@ async def can_coach(db: AsyncSession, row: ManagerCoach, club: ManagerClub, conf
         return "Свой клуб тренируешь как президент — тренер нужен другому клубу"
     if club.division < top_division(row, config):
         return f"Лицензия {LICENCES[licence(row, config)]} — только до дивизиона {top_division(row, config)}"
-    own = (await db.execute(select(ManagerClub).where(ManagerClub.owner_id == row.user_id))).scalar_one_or_none()
-    if own is not None and own.division == club.division:
-        return "Нельзя тренировать клуб своего дивизиона — конфликт интересов"
     return None
 
 
@@ -611,6 +672,7 @@ async def career(db: AsyncSession, user: User) -> dict:
     config = await get_config(db)
     row = await career_of(db, user.id)
     out: dict = {"enabled": enabled(config), "licences": list(LICENCES),
+                 "licence_rules": licence_rules(row, config) if row is not None else None,
                  "traits": [{"code": k, **{f: v[f] for f in ("name", "title", "emoji", "about", "quote")},
                              **(coach.out({**v, "trait": k, "person": "", "auto": True}) or {})}
                             for k, v in coach.TRAITS.items()],

@@ -6,11 +6,13 @@ import {
   type ManagerCoachCareer, type ManagerTalk,
 } from "@/api/manager";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import CoachLicence from "@/components/manager/CoachLicence";
 import CoachLineup from "@/components/manager/CoachLineup";
 import { CoachProfile } from "@/components/manager/CoachPanel";
 import NegotiationScene from "@/components/manager/NegotiationScene";
 import { MIcon } from "@/lib/managerIcons";
 import { eur } from "@/lib/managerMoney";
+import { payMyPlayerWithStars } from "@/lib/myPlayerStars";
 import { staffArt } from "@/lib/staffArt";
 import { hapticNotify, hapticSelection } from "@/lib/telegram";
 
@@ -26,6 +28,20 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
   const [pick, setPick] = useState<string | null>(null);
   const [talk, setTalk] = useState<ManagerTalk | null>(null);
   const [resign, setResign] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const buy = async (code: string) => {
+    setPaying(true);
+    try {
+      if ((await payMyPlayerWithStars({ purchase: "manager", code })) === "paid") {
+        hapticNotify("success");
+        await queryClient.invalidateQueries({ queryKey: KEY });
+      }
+    } catch (err) {
+      onError(err);
+    } finally {
+      setPaying(false);
+    }
+  };
   const onData = (v: ManagerCoachCareer) => { hapticSelection(); queryClient.setQueryData(KEY, v); };
   const start = useMutation({ mutationFn: startCoachCareer, onSuccess: (v) => { hapticNotify("success"); onData(v); }, onError });
   const seeking = useMutation({ mutationFn: setCoachSeeking, onSuccess: onData, onError });
@@ -72,17 +88,9 @@ export default function CoachCareerPanel({ onError }: { onError: (e: unknown) =>
       {career && (
         <>
           <CoachProfile coach={career} />
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-bg-raised px-3 py-2 text-micro" data-testid="coach-licence">
-            <span className="flex items-center gap-1.5 text-ink-mist">
-              <MIcon code="coach_licence" emoji="🎫" className="h-7 w-7" emojiClass="text-base" />
-              Лицензия <b className="text-ink-chalk">{career.licence}</b> · до дивизиона {career.top_division}
-            </span>
-            <span className="flex gap-1">
-              {data.licences.map((l) => (
-                <span key={l} className={`rounded px-1.5 font-bold ${data.licences.indexOf(l) <= data.licences.indexOf(career.licence) ? "bg-amber-300 text-bg-base" : "bg-white/10 text-ink-mist"}`}>{l}</span>
-              ))}
-            </span>
-          </div>
+          <CoachLicence licence={career.licence} topDivision={career.top_division} paying={paying} onBuy={(c) => void buy(c)}
+            rules={data.licence_rules ?? data.licences.map((code, i) => ({ code, seasons: 0, reputation: 0, top_division: 0,
+              have: i <= data.licences.indexOf(career.licence), stars: null }))} />
           {!data.club && (
             <button disabled={seeking.isPending} onClick={() => seeking.mutate(!career.seeking)} data-testid="coach-seeking"
               className={`rounded-xl py-2 text-xs font-bold ${career.seeking ? "bg-sky-400 text-bg-base" : "bg-bg-raised text-ink-chalk"}`}>

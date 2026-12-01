@@ -1960,9 +1960,21 @@ export interface ManagerCoachedClub {
   injuries?: ManagerInjury[];
 }
 
+export interface ManagerLicenceRule {
+  code: string;
+  seasons: number;
+  reputation: number;
+  top_division: number;
+  have: boolean;
+  /** Only the next licence is for sale. */
+  stars: number | null;
+}
+
 export interface ManagerCoachCareer {
   enabled: boolean;
   licences: string[];
+  /** How each licence is earned — and the next one's Stars price. */
+  licence_rules?: ManagerLicenceRule[] | null;
   traits: (ManagerCoach & { code: string })[];
   can_start: boolean;
   career: (ManagerMarketCoach & { stats: { rounds?: number; set?: number; owed?: number }; orders: Record<string, string> }) | null;

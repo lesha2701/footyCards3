@@ -353,3 +353,41 @@ def test_coach_points_reward_the_hired_coachs_success():
     low = coaches.coach_points(8, 5, None, False, config)
     high = coaches.coach_points(1, 5, "up", True, config)
     assert high > low > 0
+
+
+async def test_a_user_coach_buys_his_next_licence_and_may_coach_his_own_division(client, db_session, bot_token):
+    from types import SimpleNamespace
+
+    from app.models.user import User
+    from app.services import manager_shop
+
+    config = await get_config(db_session)
+    _president, _h, club_id = await _setup(client, db_session, bot_token, 899501, name="Сосед")
+    coach_uid, coach_headers, own_id = await _setup(client, db_session, bot_token, 899502, name="Тренерский")
+    club, own = await _club_row(db_session, club_id), await _club_row(db_session, own_id)
+    club.division = own.division  # the same division — allowed now
+    await db_session.commit()
+    user = await db_session.get(User, coach_uid)
+    await coaches.start(db_session, user, "mentor")
+    row = await coaches.career_of(db_session, coach_uid)
+    assert await coaches.can_coach(db_session, row, club, config) is None
+
+    view = (await client.get(f"{API}/manager/coach/career", headers=coach_headers)).json()
+    rules = view["licence_rules"]
+    assert [r["code"] for r in rules] == list(coaches.LICENCES) and rules[0]["have"]
+    price = rules[1]["stars"]
+    assert price and rules[2]["stars"] is None  # only the next one is for sale
+    with pytest.raises(Exception):
+        await manager_shop.stars_order(db_session, coach_uid, "coach_licence:2", config)
+    key, _title, _desc, stars = await manager_shop.stars_order(db_session, coach_uid, "coach_licence:1", config)
+    assert key == "manager:coach_licence:1" and stars == price
+    invoice = SimpleNamespace(my_player_purchase=key, user_id=coach_uid, stars_amount=price)
+    assert (await manager_shop.validate_stars(db_session, invoice, config))[0]
+    out = await manager_shop.deliver_stars(db_session, user, invoice, config)
+    await db_session.commit()
+    assert out["kind"] == "manager_coach_licence"
+    row = await coaches.career_of(db_session, coach_uid)
+    assert coaches.LICENCES[coaches.licence(row, config)] == "B"
+    assert not (await manager_shop.validate_stars(db_session, invoice, config))[0]  # bought already
+    view = (await client.get(f"{API}/manager/coach/career", headers=coach_headers)).json()
+    assert view["career"]["licence"] == "B" and view["licence_rules"][2]["stars"]

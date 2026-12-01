@@ -122,7 +122,9 @@ DEFAULTS: dict = {
     "coaches_enabled": True, "coach_market_size": 8, "coach_star_pct": [1, 2, 3, 4, 5],
     "coach_wage_pct": [1, 2, 3, 4, 6], "coach_rep_place": 4, "coach_rep_title": 8, "coach_rep_up": 5,
     "coach_rep_down": 6, "coach_fire_pct": 50, "coach_release_x": 2, "coach_licence_seasons": [0, 2, 4, 7],
-    "coach_licence_rep": [0, 25, 45, 65], "coach_licence_div": [4, 3, 2, 1], "coach_active_pct": 50,
+    "coach_licence_rep": [0, 25, 45, 65], "coach_licence_div": [4, 3, 2, 1],
+    # A user-coach may buy his next licence for Stars (index = the licence; 0 = not sold).
+    "coach_licence_stars": [0, 149, 299, 499], "coach_active_pct": 50,
     "coach_user_wage": [300, 600, 1000, 1500],
     # No coach hired by the season start: the board appoints a weak one for the season —
     # a malus on every line, a wage of coach_auto_wage_pct % of a 1-star ask.
@@ -599,7 +601,7 @@ def validate(raw: dict) -> dict:
                      "stadium_build_seasons", "stadium_ticket_pct", "stadium_support_pct", "sub_minutes", "tired_pct", "filial_fields_coins",
                      "filial_internat_coins", "filial_scout_coins", "filial_gym_coins", "filial_peak_age", "filial_retire_age",
                      "scout_trip_pct", "scout_trip_hours", "scout_dossiers", "scout_real_pct",
-                     "coach_star_pct", "coach_wage_pct", "coach_licence_seasons", "coach_licence_rep", "coach_licence_div",
+                     "coach_star_pct", "coach_wage_pct", "coach_licence_seasons", "coach_licence_rep", "coach_licence_div", "coach_licence_stars",
                      "coach_user_wage", "talks_patience", "talks_agent_fee_pct", "coach_goal_bonus_pct",
                      "free_agent_gap", "free_agent_age"):
             if not isinstance(value, list) or not value or not all(isinstance(x, (int, float)) and x >= 0 for x in value):
