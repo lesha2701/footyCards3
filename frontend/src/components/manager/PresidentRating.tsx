@@ -7,7 +7,7 @@ import { ListSkeleton } from "@/components/common/Skeleton";
 import Emblem from "@/components/manager/Emblem";
 import { eur } from "@/lib/managerMoney";
 
-type Board = "profit" | "capital";
+type Board = "profit" | "capital" | "coach";
 const MEDAL = ["🥇", "🥈", "🥉"];
 
 /** «🏆 Лучший президент»: clubs by the season's profit and by the capital. */
@@ -15,7 +15,9 @@ export default function PresidentRating() {
   const { data } = useQuery({ queryKey: ["manager", "rating"], queryFn: fetchManagerRating });
   const [board, setBoard] = useState<Board>("profit");
   if (!data) return <ListSkeleton />;
-  const table: ManagerRatingTable = data[board];
+  const empty: ManagerRatingTable = { rows: [], my_place: null, my_score: 0, total: 0 };
+  const table: ManagerRatingTable = data[board] ?? empty;
+  const score = (v: number) => (board === "coach" ? `${v} очк.` : eur(v));
   const week = Number(data.season_key.split("-W")[1] ?? 0);
   return (
     <div className="flex flex-col gap-3" data-testid="president-rating">
@@ -24,15 +26,16 @@ export default function PresidentRating() {
         <p className="relative text-micro font-bold uppercase tracking-[0.2em] text-amber-200">Лучший президент</p>
         <p className="relative mt-1 max-w-[65%] text-caption text-ink-mist">
           {board === "profit" ? `Прибыль сезона недели ${week}: доходы минус расходы, без кредитов и вложений.`
-            : "Капитал: бюджет + депозиты и венчур + акции по цене биржи + облигации − долги."}
+            : board === "capital" ? "Капитал: бюджет + депозиты и венчур + акции по цене биржи + облигации − долги."
+            : "Тренер: очки за нанятого тренера — место выше прогноза, цель сезона, повышение, титул."}
         </p>
         <div className="relative mt-3 flex items-end gap-2">
           <b className="font-display text-3xl font-black text-ink-chalk">{table.my_place ? `#${table.my_place}` : "—"}</b>
-          <span className="pb-1 text-micro text-ink-mist">из {table.total} · {eur(table.my_score)}</span>
+          <span className="pb-1 text-micro text-ink-mist">из {table.total} · {score(table.my_score)}</span>
         </div>
       </section>
-      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-bg-surface p-1">
-        {([["profit", "💹 Прибыль сезона"], ["capital", "💰 Капитал"]] as const).map(([id, label]) => (
+      <div className="grid grid-cols-3 gap-1 rounded-2xl bg-bg-surface p-1">
+        {([["profit", "💹 Прибыль"], ["capital", "💰 Капитал"], ["coach", "🧢 Тренер"]] as const).map(([id, label]) => (
           <button key={id} onClick={() => setBoard(id)}
             className={`rounded-xl py-2 text-xs font-bold ${board === id ? "bg-gradient-to-r from-amber-300 to-yellow-300 text-bg-base" : "text-ink-mist"}`}>
             {label}
@@ -52,7 +55,7 @@ export default function PresidentRating() {
                 <span className="block truncate text-sm font-semibold text-ink-chalk">{r.name}</span>
                 <span className="text-micro text-ink-mist">Дивизион {r.division}</span>
               </span>
-              <b className={`shrink-0 font-display text-sm ${r.score >= 0 ? "text-accent-lime" : "text-red-300"}`}>{eur(r.score)}</b>
+              <b className={`shrink-0 font-display text-sm ${r.score >= 0 ? "text-accent-lime" : "text-red-300"}`}>{score(r.score)}</b>
             </li>
           ))}
         </ol>

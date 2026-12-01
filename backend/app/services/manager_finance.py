@@ -242,6 +242,11 @@ DEFAULTS: dict = {
     "insurance_premium_pct": 3, "insurance_medical_cut_pct": 4, "insurance_cover_pct": 100,
     # «Лучший президент»: clubs shown.
     "rating_size": 20,
+    # «Лучший президент» → «Тренер»: points for the coach the president hired
+    # (the board's appointee earns none): a point per place above the bottom,
+    # over the place the squad promised, a title, a promotion, the season goal met.
+    "rating_coach_place_pts": 5, "rating_coach_over_pts": 10, "rating_coach_title_pts": 50,
+    "rating_coach_up_pts": 30, "rating_coach_goal_pts": 30,
     # «Первый сезон»: the checklist bonus to the club budget (manager_today).
     "onboarding_bonus_eur": 500_000,
     # «Установка на матч» (manager_events): % on the lines for the next match only, × the injury chance of it.
@@ -1017,7 +1022,11 @@ async def rating(db: AsyncSession, user: User, now: Optional[datetime] = None) -
                 for i, (v, cid) in enumerate(ranked[:size])]
         return {"rows": rows, "my_place": place, "my_score": int(scores.get(me.id, 0)) if me else 0, "total": len(ranked)}
 
-    return {"season_key": key, "profit": table({cid: int(v) for cid, v in profit.items()}), "capital": table(capital)}
+    from app.services import manager_staff as staff
+
+    coach = {cid: int((staff.office(c).get("coach_points") or {}).get(key, 0)) for cid, c in clubs.items()}
+    return {"season_key": key, "profit": table({cid: int(v) for cid, v in profit.items()}), "capital": table(capital),
+            "coach": table({cid: v for cid, v in coach.items() if v > 0})}
 
 
 def fatigue_mods(mods: dict, finance: dict, round_index: int) -> dict:

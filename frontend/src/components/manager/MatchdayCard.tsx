@@ -1,6 +1,7 @@
 import type { ManagerClub, ManagerLeague, ManagerView } from "@/api/manager";
 import { formationLabel } from "@/lib/formationLayout";
 import { eur } from "@/lib/managerMoney";
+import CareerLinkPanel from "@/components/manager/CareerLinkPanel";
 import Emblem from "@/components/manager/Emblem";
 
 const STYLE_LABEL: Record<string, string> = { attacking: "Атака", possession: "Владение", defensive: "Оборона", counter: "Контратака" };
@@ -50,7 +51,7 @@ export default function MatchdayCard({ view, club, onTactics, onLeague }: {
         <span className="shrink-0 rounded-full bg-black/30 px-2.5 py-1 text-xs font-bold text-accent-lime" data-testid="matchday-budget">{eur(club.budget)}</span>
       </div>
 
-      {next ? (
+      {club.career ? <CareerLinkPanel career={club.career} compact /> : next ? (
         <button onClick={onTactics} className="flex flex-col gap-1.5 rounded-2xl bg-bg-base/50 p-3 text-left active:scale-[0.99]" data-testid="matchday-next">
           <span className="flex items-center justify-between text-micro font-bold uppercase tracking-[0.16em] text-emerald-200">
             <span>{next.derby ? "🔥 Дерби" : "⚽ Следующий матч"} · {next.home ? "дома" : "в гостях"}</span>

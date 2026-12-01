@@ -93,6 +93,7 @@ from app.services import manager_euro as euro
 from app.services import manager_stadium as stadium
 from app.services import manager_rivals as rivals
 from app.services import manager_filial as filial
+from app.services import manager_career
 from app.services import manager_cup as cup, manager_events as events, manager_perks as perks, manager_exchange as exchange, manager_finance as finance, manager_tactics as tactics, trade_guard_service, wallet_service
 from app.services.manager_tactics import DEFAULT_FORMATION
 from app.services.career_service import standings
@@ -480,7 +481,9 @@ async def _lock_clubs(db: AsyncSession, ids) -> dict[int, ManagerClub]:
 
 async def is_playing(db: AsyncSession, club: ManagerClub) -> bool:
     if not club.league_id:
-        return False
+        # «Карьера тренера»: a club played there is in its season until it is settled.
+        link = manager_career.link_of(club, season_key(datetime.now(timezone.utc)))
+        return bool(link and not link.get("settled"))
     status = (await db.execute(select(ManagerLeague.status).where(ManagerLeague.id == club.league_id))).scalar_one_or_none()
     return status == "active"
 
@@ -2005,8 +2008,25 @@ async def ensure_season(db: AsyncSession, now: Optional[datetime] = None) -> boo
     prepared = [await _prepare_club(db, club, key, now, taken, pool_by_line, config) for club in clubs.values()]
     catalog = await pcc.club_catalog(db, config)
     owners = await _users(db, [p["club"].owner_id for p in prepared])
-    for division in sorted({p["club"].division for p in prepared}):
-        group_all = sorted((p for p in prepared if p["club"].division == division), key=lambda p: (-p["rating"], p["club"].id))
+    # «Карьера тренера»: a club whose user-coach plays it there takes its results
+    # from that career league — no presidents' league for it this season.
+    in_career: set[int] = set()
+    for p in prepared:
+        link = await manager_career.link_at_season_start(db, p["club"], key)
+        if link is not None:
+            in_career.add(p["club"].id)
+            p["club"].league_id = None
+            team = {k: p[k] for k in ("base", "finance", "dressing", "stadium") if k in p}
+            manager_career.save_link(p["club"], {**link, "team": team, "rating": p["rating"]})
+            await notify(
+                db, p["club"].owner_id, NotificationType.manager_event, f"«{p['club'].name}»: сезон начался ⚽",
+                f"Тренер ведёт клуб в «Карьере тренера»: матчи и таблица — там, итоги и аналитика — здесь"
+                + (f". {'; '.join(p['notes'])}" if p["notes"] else ""),
+                related_object_type=RELATED, related_object_id=p["club"].id,
+            )
+    for division in sorted({p["club"].division for p in prepared if p["club"].id not in in_career}):
+        group_all = sorted((p for p in prepared if p["club"].division == division and p["club"].id not in in_career),
+                           key=lambda p: (-p["rating"], p["club"].id))
         for start in range(0, len(group_all), size):
             group = group_all[start:start + size]
             teams = []
@@ -2342,12 +2362,73 @@ async def _daily_digest(db: AsyncSession, league: ManagerLeague, per_day: int) -
         )
 
 
+async def _club_season_end(db: AsyncSession, club: ManagerClub, place: int, expected: int, division: int, key: str,
+                           depth: int, config, now: datetime, where: Optional[str] = None) -> bool:
+    """One (locked) club's season is over at `place`: the coach's verdict, the
+    promotion bonuses, the prize, the expiries. True for the champion."""
+    zone = zone_of(place, division, depth, config)
+    await coaches.season_end(db, club, place, expected, zone, key, division, config)
+    if zone == "up":  # «Бонус за повышение» from the contracts
+        await bonuses.promotion(db, club, key, config)
+    pct = _pct(config.manager_division_income_pct, division)
+    places = list(config.manager_place_rewards or [])
+    budgets = list(config.manager_place_budget or [])
+    coins = int(places[place - 1]) * pct // 100 if place - 1 < len(places) else 0
+    budget = int(budgets[place - 1]) * pct // 100 if place - 1 < len(budgets) else 0
+    if coins > 0:
+        locked = await wallet_service.lock_user_for_update(db, club.owner_id)
+        await wallet_service.credit_coins(
+            db, locked, coins, TransactionType.manager_reward, f"«Менеджер»: {place} место с «{club.name}»",
+            related_object_type=RELATED, related_object_id=club.id,
+        )
+    await finance.book(db, club, "prize", budget, key, note=f"{place} место")
+    club.seasons_played += 1
+    if place == 1:
+        club.titles += 1
+    await _expire(db, club, now, key)
+    prize = ", ".join(x for x in (f"+{coins} монет тебе" if coins else "", f"+{money(budget)} в бюджет" if budget else "") if x)
+    await notify(
+        db, club.owner_id, NotificationType.manager_event, f"Сезон окончен: {place} место",
+        f"«{club.name}» — {place} место в {where or division_name(division)}" + (f" · {prize}" if prize else ""),
+        related_object_type=RELATED, related_object_id=club.id,
+    )
+    return place == 1
+
+
+async def _career_season_end(db: AsyncSession, key: str, config) -> dict[int, tuple]:
+    """«Карьера тренера»: the clubs played there this season end at their
+    place in the career table (scaled to a league of ours) — once. Their
+    ranks for the pyramid."""
+    from app.models.career import CareerSeason
+
+    rank: dict[int, tuple] = {}
+    size = league_size(config)
+    season_row = await db.get(ManagerSeason, key)
+    depth = season_row.depth if season_row else depth_of(config)
+    now = datetime.now(timezone.utc)
+    for club in (await db.execute(select(ManagerClub).where(ManagerClub.league_id.is_(None)))).scalars().all():
+        link = manager_career.link_of(club, key)
+        if link is None:
+            continue
+        season = await db.get(CareerSeason, link["season_id"])
+        at = manager_career.place_of(season, int(link["team_index"])) if season is not None else None
+        if at is None:
+            continue
+        place = max(1, min(size, math.ceil(at["place"] * size / max(1, at["teams"]))))
+        rank[club.id] = (place, -at["points"], -at["gd"], -at["gf"])
+        if link.get("settled"):
+            continue
+        club = (await _lock_clubs(db, [club.id]))[club.id]
+        expected = max(1, math.ceil(size / 2))
+        await _club_season_end(db, club, place, expected, club.division, key, depth, config, now,
+                               where=f"«Карьере тренера» ({at['place']} из {at['teams']})")
+        manager_career.save_link(club, {**link, "settled": True, "place": at["place"], "teams": at["teams"]})
+    return rank
+
+
 async def _finish(db: AsyncSession, league: ManagerLeague, config) -> None:
     state = league.state
     teams = state["teams"]
-    pct = _pct(config.manager_division_income_pct, league.division)
-    places = list(config.manager_place_rewards or [])
-    budgets = list(config.manager_place_budget or [])
     now = datetime.now(timezone.utc)
     champion = None
     season_row = await db.get(ManagerSeason, league.season_key)
@@ -2359,30 +2440,8 @@ async def _finish(db: AsyncSession, league: ManagerLeague, config) -> None:
         club = (await _lock_clubs(db, [team["club_id"]]))[team["club_id"]]
         # «Тренерский рынок»: the coach's reputation by the place the squads' rating promised.
         expected = 1 + sum(1 for t in teams if int(t.get("rating") or 0) > int(team.get("rating") or 0))
-        zone = zone_of(place, league.division, depth, config)
-        await coaches.season_end(db, club, place, expected, zone, league.season_key, league.division, config)
-        if zone == "up":  # «Бонус за повышение» from the contracts
-            await bonuses.promotion(db, club, league.season_key, config)
-        coins = int(places[place - 1]) * pct // 100 if place - 1 < len(places) else 0
-        budget = int(budgets[place - 1]) * pct // 100 if place - 1 < len(budgets) else 0
-        if coins > 0:
-            locked = await wallet_service.lock_user_for_update(db, club.owner_id)
-            await wallet_service.credit_coins(
-                db, locked, coins, TransactionType.manager_reward, f"«Менеджер»: {place} место с «{club.name}»",
-                related_object_type=RELATED, related_object_id=club.id,
-            )
-        await finance.book(db, club, "prize", budget, league.season_key, note=f"{place} место")
-        club.seasons_played += 1
-        if place == 1:
-            club.titles += 1
+        if await _club_season_end(db, club, place, expected, league.division, league.season_key, depth, config, now):
             champion = club.name
-        await _expire(db, club, now, league.season_key)
-        prize = ", ".join(x for x in (f"+{coins} монет тебе" if coins else "", f"+{money(budget)} в бюджет" if budget else "") if x)
-        await notify(
-            db, club.owner_id, NotificationType.manager_event, f"Сезон окончен: {place} место",
-            f"«{club.name}» — {place} место в {division_name(league.division)}" + (f" · {prize}" if prize else ""),
-            related_object_type=RELATED, related_object_id=club.id,
-        )
     league.state = {**state, "champion": champion}
     flag_modified(league, "state")
     league.status = "finished"
@@ -2406,7 +2465,7 @@ async def _settle(db: AsyncSession, key: str, config) -> None:
     size = league_size(config)
     promote = max(1, config.manager_promote)
     leagues = (await db.execute(select(ManagerLeague).where(ManagerLeague.season_key == key))).scalars().all()
-    rank: dict[int, tuple] = {}
+    rank: dict[int, tuple] = await _career_season_end(db, key, config)
     league_count: dict[int, int] = {}
     for lg in leagues:
         league_count[lg.division] = league_count.get(lg.division, 0) + 1
@@ -2475,6 +2534,23 @@ async def _settle(db: AsyncSession, key: str, config) -> None:
     season.settled_at = now
 
 
+async def _settle_without_leagues(db: AsyncSession, now: Optional[datetime] = None) -> None:
+    """A season whose every club played in «Карьера тренера» has no league to
+    finish: it settles once its rounds' time is over."""
+    now = now or datetime.now(timezone.utc)
+    key = season_key(now)
+    row = await db.get(ManagerSeason, key)
+    if row is None or row.settled_at is not None:
+        return
+    if (await db.execute(select(func.count(ManagerLeague.id)).where(ManagerLeague.season_key == key))).scalar_one():
+        return
+    config = await get_config(db)
+    schedule = season_schedule(ensure_aware(row.started_at), config)
+    if schedule and ensure_aware(datetime.fromisoformat(schedule[-1])) <= now:
+        await _settle(db, key, config)
+        await db.commit()
+
+
 async def resolve_league(db: AsyncSession, league_id: int, now: Optional[datetime] = None) -> int:
     now = now or datetime.now(timezone.utc)
     config = await get_config(db)
@@ -2496,6 +2572,7 @@ async def resolve_all_due(db: AsyncSession, now: Optional[datetime] = None) -> i
     await ensure_season(db, now)
     ids = (await db.execute(select(ManagerLeague.id).where(ManagerLeague.status == "active"))).scalars().all()
     played = sum([await resolve_league(db, league_id, now) for league_id in ids])
+    await _settle_without_leagues(db, now)
     await perks.remind(db, now)
     await assistant.window_sweep(db, now)  # «Помощник»: the window's chores before it closes
     return played + await cup.resolve(db, now) + await euro.resolve(db, now)
@@ -2797,6 +2874,8 @@ async def get_view(db: AsyncSession, user: User, now: Optional[datetime] = None)
             "academy_card_ids": academy_ids(club, config),
             "coach": await _coach_view(db, club, squad),
             "presentation": show.pending(club),
+            # «Карьера тренера»: the season his coach plays there — results and analytics, no match.
+            "career": await manager_career.view(db, club),
             "kit_sponsor": await _kit_sponsor(db, club, now),
             "academy_options": [
                 {"card_id": c.id, "name": c.player.display_name, "position": c.player.position.value, "rating": _card_rating(c, config)}

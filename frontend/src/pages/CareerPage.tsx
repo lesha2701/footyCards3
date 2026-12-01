@@ -154,7 +154,9 @@ function NewSeason({ view, onView, onError }: { view: CareerView } & Handlers) {
           <p className="font-display text-base font-bold text-ink-chalk">Сезон на неделю</p>
         </div>
         <p className="mt-1">
-          8 команд, 14 туров — по два в день, в {localSlots(view).join(" и ")}. Играешь своими карточками: заявка из 22
+          8 команд, 14 туров — по два в день, в {localSlots(view).join(" и ")}. {view.coached_club
+            ? <>Играешь составом «<b className="text-ink-chalk">{view.coached_club.name}</b>» — клуба, который тренируешь в «Менеджере»: </>
+            : "Играешь своими карточками: "}заявка из 22
           игроков, следи за усталостью и травмами. Вход бесплатный.
         </p>
       </div>
@@ -370,6 +372,17 @@ function ActiveSeason({ season, catalog, coach, onView, onError }: {
 
   return (
     <>
+      {season.manager_club && (
+        <button type="button" onClick={() => navigate("/play/manager")} data-testid="career-manager-club"
+          className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-sky-500/20 to-bg-surface p-3 text-left ring-1 ring-sky-300/30 active:scale-[0.99]">
+          <span className="text-2xl">🧢</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-bold text-ink-chalk">Тренируешь «{season.manager_club.name}»</span>
+            <span className="block text-micro text-ink-mist">Состав клуба президента · итоги сезона, деньги и статистика идут в «Менеджер»</span>
+          </span>
+          <span className="text-ink-mist">›</span>
+        </button>
+      )}
       {season.live && (tab === "prep" || liveOpen ? (
         <>
           <LiveMatchCenter live={season.live} catalog={catalog} seasonId={season.id} talks={season.morale?.talks}

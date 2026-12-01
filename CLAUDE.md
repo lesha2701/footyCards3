@@ -168,6 +168,15 @@ Main features:
   `manager_alumni` rows with source "free" that retire after
   `free_agent_seasons`; never sold (market or presidents), only let go, and
   one unpaid at the season start leaves for nothing. The season grant is `grant_pct` % of the division budget.
+  «Карьера тренера» × «Менеджер» (`manager_career.py`, `career_participants.manager_club_id`,
+  migration 0352): a user-coach's /play/career season plays with the squad of the president's club
+  he coaches (`club_cards`: duck-typed cards, catalog / alum / kid ids in their own ranges); the career
+  itself is unchanged. `ensure_season` links such a club (`office["career_link"]`, frozen team) and
+  keeps it out of the presidents' leagues; every career round books its money and stats through
+  `_settle_match` (`after_round`), the club's place in the pyramid is its career place scaled to a
+  league (`_career_season_end`), the president sees only results and analytics (`view`, club
+  `career`). A hired user-coach's season gives the president «🧢 Тренер» points in «Лучший
+  президент» (`coaches.coach_points`, `office["coach_points"]`, `rating_coach_*` in DEFAULTS).
   «Личный турнир» plays the same layer (`personal_squads.style`, GameConfig
   `ptour_style_edge_pct` / `ptour_formation_effect_pct`, `GET
   /player-tournaments/tactics` shows the next opponent's style); its old

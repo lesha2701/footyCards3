@@ -530,6 +530,9 @@ async def season_end(db: AsyncSession, club: ManagerClub, place: int, expected: 
         delta -= int(c["coach_rep_down"])
     row.reputation = max(0, min(100, row.reputation + delta))
     row.seasons += 1
+    goal_ok = bool(int((row.terms or {}).get("goal") or 0)) and goal_met(int(row.terms["goal"]), place, zone, division, config)
+    if not is_auto(row):  # «Лучший президент» → «Тренер»: a hired coach's success is the president's
+        _rate_president(club, key, place, expected, zone, goal_ok, config)
     stats = dict(row.stats or {})
     row.history = [*(row.history or []), {"key": key, "club": club.name, "division": division, "place": place,
                                           "expected": expected, "rep": delta, "rounds": stats.get("rounds", 0),
@@ -579,6 +582,27 @@ async def season_end(db: AsyncSession, club: ManagerClub, place: int, expected: 
                  related_object_type=RELATED, related_object_id=club.id)
 
 
+def coach_points(place: int, expected: int, zone: Optional[str], goal_ok: bool, config) -> int:
+    """The president's points for the season of the coach he hired."""
+    from app.services import manager_service as ms
+
+    c = _cfg(config)
+    size = ms.league_size(config)
+    return int(int(c["rating_coach_place_pts"]) * max(0, size + 1 - place)
+               + int(c["rating_coach_over_pts"]) * max(0, expected - place)
+               + (int(c["rating_coach_title_pts"]) if place == 1 else 0)
+               + (int(c["rating_coach_up_pts"]) if zone == "up" else 0)
+               + (int(c["rating_coach_goal_pts"]) if goal_ok else 0))
+
+
+def _rate_president(club: ManagerClub, key: str, place: int, expected: int, zone: Optional[str], goal_ok: bool, config) -> None:
+    from app.services import manager_staff as staff
+
+    office = staff.office(club)
+    points = {**(office.get("coach_points") or {}), key: coach_points(place, expected, zone, goal_ok, config)}
+    staff.save(club, {**office, "coach_points": dict(list(points.items())[-10:])})
+
+
 # --- a user's coach career -----------------------------------------------------------------
 
 async def career(db: AsyncSession, user: User) -> dict:
@@ -623,7 +647,16 @@ async def coached_club(db: AsyncSession, club: ManagerClub, row: ManagerCoach, c
         and plan.get("round") == (league.rounds_played if league else None) else None,
         "formations": list(tactics.FORMATIONS), "styles": list(tactics.STYLES),
         "orders": {k: v for k, v in (row.orders or {}).items() if k != "fresh"},
+        # «Карьера тренера»: he plays this club there — its matches are his career's.
+        "in_career": await _in_career(db, club, row),
     }
+
+
+async def _in_career(db: AsyncSession, club: ManagerClub, row: ManagerCoach) -> bool:
+    from app.services import manager_career
+
+    playing = await manager_career.participation_club(db, row.user_id) if row.user_id else None
+    return playing is not None and playing.id == club.id
 
 
 async def start(db: AsyncSession, user: User, trait: str) -> dict:

@@ -186,6 +186,8 @@ export interface ManagerClub {
   coach?: ManagerCoach | null;
   /** «Презентация звезды» waiting to be watched. */
   presentation?: ManagerShow | null;
+  /** «Карьера тренера»: this season the user-coach plays the club there — results and analytics only. */
+  career?: ManagerCareerLink | null;
   /** The brand on the shirt («Кабинет президента», this or the coming season). */
   kit_sponsor: string | null;
   academy_options: { card_id: number; name: string; position: string; rating: number }[];
@@ -929,6 +931,18 @@ export interface ManagerOffice {
   injuries: { name: string; rounds_left: number; cost: number }[];
 }
 
+export interface ManagerCareerLink {
+  key: string;
+  season_id: number;
+  status: string;
+  rounds: number;
+  played: number;
+  table: { place: number; name: string; mine: boolean; played: number; won: number; drawn: number; lost: number; gf: number; ga: number; points: number }[];
+  results: { round: number; opponent: string; home: boolean; own: number; opp: number; outcome: "W" | "D" | "L" }[];
+  players: { name: string; kind: string | null; line: string | null; matches: number; goals: number; assists: number; rating: number | null }[];
+  form: ("W" | "D" | "L")[];
+}
+
 export interface ManagerRatingRow {
   place: number;
   club_id: number;
@@ -950,6 +964,8 @@ export interface ManagerRating {
   season_key: string;
   profit: ManagerRatingTable;
   capital: ManagerRatingTable;
+  /** Points for the coach the president hired: his place vs the forecast, the goal, a promotion. */
+  coach?: ManagerRatingTable;
 }
 
 export async function setManagerTickets(pct: number): Promise<ManagerOffice> {
@@ -1937,6 +1953,8 @@ export interface ManagerCoachedClub {
   formations: string[];
   styles: ManagerStyle[];
   orders: { formation?: string; style?: ManagerStyle };
+  /** He plays this club in «Карьера тренера» this season. */
+  in_career?: boolean;
 }
 
 export interface ManagerCoachCareer {

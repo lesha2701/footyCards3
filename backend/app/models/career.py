@@ -103,6 +103,11 @@ class CareerParticipant(Base):
     # career_effects): taken from the base at the participant's first round
     # and kept for the whole season; {} = none (seasons started before 0180).
     base_effects: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    # «Менеджер»: a user-coach plays this season with the squad of the
+    # president's club he coaches (manager_career.py); None = his own cards.
+    manager_club_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("manager_clubs.id", ondelete="SET NULL"), nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     season: Mapped["CareerSeason"] = relationship(back_populates="participants")
