@@ -202,3 +202,21 @@ async def test_stars_pack_moves_the_pity_and_the_coin_scout_pack_does_not(client
     assert delivered.json()["result"]["cards"][0]["card"]["player"]["rarity"] == "legendary"
     await db_session.refresh(user)
     assert user.pity_counter == 0
+
+
+async def test_collection_switched_off_for_the_scout_is_not_offered(client, db_session, bot_token):
+    """CardCollection.scout_enabled=False (e.g. «Трансформеры» for now): not
+    offered and refused before payment; its cards still drop from regular packs."""
+    focus = await _collection(db_session, "Скауты On", [Rarity.common])
+    off = await _collection(db_session, "Скауты Off", [Rarity.common])
+    off.scout_enabled = False
+    await db_session.commit()
+    pack = await create_pack(db_session, "scout-off", 100, 1, {Rarity.common: 1.0}, focus_chance=0.4)
+    user, headers = await _login(db_session, client, bot_token, 874099)
+
+    ids = {c["id"] for c in (await client.get(f"/api/v1/packs/{pack.id}/focus-collections", headers=headers)).json()}
+    assert focus.id in ids and off.id not in ids
+    refused = await client.post(f"/api/v1/packs/{pack.id}/open", headers=headers, json={"focus_collection_id": off.id})
+    assert refused.status_code == 409 and refused.json()["error"]["details"]["reason"] == "focus_unavailable"
+    await db_session.refresh(user)
+    assert user.balance == 1_000_000

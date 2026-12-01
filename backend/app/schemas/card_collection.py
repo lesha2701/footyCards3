@@ -16,6 +16,7 @@ class CardCollectionOut(BaseModel):
     reward_pack_id: Optional[int]
     reward_badge_id: Optional[int] = None
     card_skin: Optional[str] = None
+    scout_enabled: bool = True
 
 
 class CardCollectionCreate(BaseModel):
@@ -28,6 +29,7 @@ class CardCollectionCreate(BaseModel):
     reward_pack_id: Optional[int] = None
     reward_badge_id: Optional[int] = None
     card_skin: Optional[Literal["zombie", "vampire", "fans", "gold100"]] = None
+    scout_enabled: bool = True
 
 
 class CardCollectionUpdate(BaseModel):
@@ -40,6 +42,7 @@ class CardCollectionUpdate(BaseModel):
     reward_pack_id: Optional[int] = None
     reward_badge_id: Optional[int] = None
     card_skin: Optional[Literal["zombie", "vampire", "fans", "gold100", ""]] = None
+    scout_enabled: Optional[bool] = None
 
 
 class CardCollectionPublicOut(BaseModel):

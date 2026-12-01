@@ -303,7 +303,8 @@ async def _themed_on_sale_ids(db: AsyncSession, now: Optional[datetime] = None) 
 
 
 async def focus_collections(db: AsyncSession, user_id: Optional[int] = None) -> list[dict]:
-    """The collections a «Скаутский пак» can search: every active one with a
+    """The collections a «Скаутский пак» can search: every active one (and
+    not switched off for the scout, CardCollection.scout_enabled) with a
     card a regular pack drops — so not an event's own — and not sold in its
     own themed pack now. Rarities the pack doesn't roll (commons in a pack
     without them) simply never come: the slot stays a regular card. With the
@@ -313,7 +314,7 @@ async def focus_collections(db: AsyncSession, user_id: Optional[int] = None) -> 
     totals = {cid: n for cid, n in (await db.execute(
         select(CardCollection.id, func.count(Player.id))
         .join(Player, Player.collection_id == CardCollection.id)
-        .where(CardCollection.is_active.is_(True), reachable)
+        .where(CardCollection.is_active.is_(True), CardCollection.scout_enabled.is_(True), reachable)
         .group_by(CardCollection.id)
     )).all() if cid not in excluded}
     if not totals:
@@ -355,7 +356,7 @@ async def _pick_focus_player(db: AsyncSession, rarity: Rarity, collection_id: in
         select(Player).join(CardCollection, Player.collection_id == CardCollection.id)
         .where(
             Player.collection_id == collection_id, Player.rarity == rarity, CardCollection.is_active.is_(True),
-            _focus_player_filter(),
+            CardCollection.scout_enabled.is_(True), _focus_player_filter(),
         )
         .order_by(func.random()).limit(1)
     )).scalar_one_or_none()

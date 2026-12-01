@@ -23,6 +23,7 @@ interface CollectionForm {
   description: string;
   sort_order: number;
   is_active: boolean;
+  scout_enabled: boolean;
   image_path: string | null;
   reward_coins: number;
   reward_pack_id: number | "";
@@ -35,6 +36,7 @@ function collectionToForm(c?: CardCollection): CollectionForm {
     description: c?.description ?? "",
     sort_order: c?.sort_order ?? 0,
     is_active: c?.is_active ?? true,
+    scout_enabled: c?.scout_enabled ?? true,
     image_path: c?.image_path ?? null,
     reward_coins: c?.reward_coins ?? 0,
     reward_pack_id: c?.reward_pack_id ?? "",
@@ -61,6 +63,7 @@ export default function AdminCardCollectionsPage() {
     description: form.description,
     sort_order: form.sort_order,
     is_active: form.is_active,
+    scout_enabled: form.scout_enabled,
     reward_coins: form.reward_coins,
     reward_pack_id: form.reward_pack_id === "" ? null : form.reward_pack_id,
     reward_badge_id: form.reward_badge_id === "" ? null : form.reward_badge_id,
@@ -104,6 +107,7 @@ export default function AdminCardCollectionsPage() {
               <p className="font-display text-sm font-bold">{c.name}</p>
               <p className="text-xs text-slate-400">{c.description}</p>
               <p className="text-xs text-slate-500">{c.is_active ? "Активна (карты выпадают)" : "Отключена (не выпадает)"}</p>
+              {c.scout_enabled === false && <p className="text-xs text-amber-400">Скрыта из «Скаутского пака»</p>}
               <p className="text-caption text-slate-500">
                 Награда: {c.reward_coins} монет{c.reward_pack_id ? ` + пак #${c.reward_pack_id}` : ""}
               </p>
@@ -134,6 +138,10 @@ export default function AdminCardCollectionsPage() {
               <label className="mt-1 flex items-center gap-2 text-xs">
                 <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
                 Активна (карты этой коллекции выпадают из паков)
+              </label>
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={form.scout_enabled} onChange={(e) => setForm({ ...form, scout_enabled: e.target.checked })} />
+                Доступна в «Скаутском паке» (скаут может искать эту коллекцию)
               </label>
 
               <div className="mt-2 flex flex-col gap-2">

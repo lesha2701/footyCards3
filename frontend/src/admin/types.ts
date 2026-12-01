@@ -1061,6 +1061,8 @@ export interface CardCollection {
   reward_coins: number;
   reward_pack_id: number | null;
   reward_badge_id?: number | null;
+  /** Off = the «Скаутский пак» can't search this collection. */
+  scout_enabled?: boolean;
 }
 
 export type AdminWheelPrizePool = "regular" | "golden" | "jackpot";

@@ -33,6 +33,9 @@ class CardCollection(TimestampMixin, Base):
     # Special frame of every card of this collection ("zombie" / "vampire" —
     # the «Ночь живых Легенд»); null = the regular rarity frame.
     card_skin: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    # Off = the «Скаутский пак» can't search this collection (its cards still
+    # drop from regular packs); pack_service.focus_collections.
+    scout_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
 
     players: Mapped[list["Player"]] = relationship(back_populates="collection")
 
