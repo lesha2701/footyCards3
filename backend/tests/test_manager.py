@@ -182,9 +182,9 @@ async def test_own_player_and_academy_always_start(client, db_session, bot_token
     assert [o["card_id"] for o in view["club"]["academy_options"]] == [card.id]
     assert (await client.patch(f"{API}/manager/club", headers=a_headers, json={"academy_card_id": plain.id})).status_code == 409
     await client.patch(f"{API}/manager/club", headers=a_headers, json={"academy_card_id": card.id})
-    # Three stronger defenders from the catalog for the 4 defence slots: the
-    # own player and the academy kid still start, one of the three sits.
-    for name in ("Сильный Защитник 1", "Сильный Защитник 2", "Сильный Защитник 3"):
+    # Stronger defenders from the catalog — one more than even the coach's
+    # five-back line holds: the own player and the academy kid still start, one of them sits.
+    for name in ("Сильный Защитник 1", "Сильный Защитник 2", "Сильный Защитник 3", "Сильный Защитник 4"):
         p = await create_player(db_session, rating=65, position=Position.CB, display_name=name)
         assert (await client.post(f"{API}/manager/npc", headers=a_headers, json={"player_id": p.id, "kind": "loan"})).status_code == 200
     club = (await client.get(f"{API}/manager", headers=a_headers)).json()["club"]

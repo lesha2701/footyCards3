@@ -710,7 +710,12 @@ def _division_rating(division: int, config) -> int:
 
 async def squad_view(db: AsyncSession, club: ManagerClub, config) -> dict:
     entries, _ = await build_pool(db, club, config)
-    xi, bench = pick_xi(entries, club.name, _division_rating(club.division, config) - FILLER_GAP, club.formation)
+    filler = _division_rating(club.division, config) - FILLER_GAP
+    # The head coach picks the formation (the president has no tactics), as on match day.
+    boss = await coach.coach_of(db, club)
+    formation = coach.formation_of(boss, entries, tactics.clean_formation(club.formation), tactics.FORMATIONS,
+                                   lambda f: _avg(pick_xi(entries, club.name, filler, f)[0]))
+    xi, bench = pick_xi(entries, club.name, filler, formation)
     contracts = {c.id: c for c in await _contracts(db, club.id)}
     for p in (*xi, *bench):
         if p["kind"] == "live":
@@ -723,7 +728,7 @@ async def squad_view(db: AsyncSession, club: ManagerClub, config) -> dict:
     # The matchday substitutes first, then the ones left out of the squad.
     bench = [*({**p, "sub": True} for p in subs), *(p for p in bench if p not in subs)]
     return {"xi": xi, "bench": bench, "rating": _avg(xi), "kids": sum(1 for p in xi if p["kind"] == "kid"),
-            "formation": tactics.clean_formation(club.formation), "bench_size": size,
+            "formation": formation, "bench_size": size,
             "subs_max": int(fc["subs_max"]), "sub_from": int((fc["sub_minutes"] or [60])[0])}
 
 

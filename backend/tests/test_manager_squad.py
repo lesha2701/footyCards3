@@ -70,7 +70,7 @@ def test_matchday_bench_covers_every_line_first():
 async def test_squad_view_marks_the_matchday_bench(client, db_session, bot_token):
     _a_id, a_headers = await _player(client, db_session, bot_token, 896021, "CB")
     await _club(client, a_headers)
-    for n in range(4):  # the own CB + 4 CBs from the catalog: one sits
+    for n in range(5):  # the own CB + 5 CBs: one more than the coach's five-back line, one sits
         p = await create_player(db_session, rating=60 + n, position=Position.CB, display_name=f"Защитник {n}")
         assert (await client.post(f"{API}/manager/npc", headers=a_headers, json={"player_id": p.id, "kind": "loan"})).status_code == 200
     squad = (await client.get(f"{API}/manager", headers=a_headers)).json()["club"]["squad"]

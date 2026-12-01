@@ -24,6 +24,46 @@ KIND_LABELS = {"own": "Мой игрок", "academy": "Академия", "prosp
                "live": "Контракт", "npc_buy": "Куплен", "npc_loan": "Аренда", "alum": "Выпускник филиала", "kid": "Дубль"}
 
 
+BACKUPS = 3  # the queue shown behind a starter
+
+
+def _slots(entries: list[dict], xi: list[dict], rest: list[dict], club_name: str, filler: int, formation: str) -> list[dict]:
+    """Every slot of the formation as a deck: the starter, the queue behind
+    him (his line, the slot's ideal position first) with the rating drop, and
+    «что если травма» — the XI picked again without him: who comes in, the
+    XI and the line rating after."""
+    from app.services import manager_service as ms
+    from app.services.lineup_service import on_ideal_position
+
+    base = ms._avg(xi)
+    xi_keys = {p["key"] for p in xi}
+    by_slot = {p.get("slot"): p for p in xi}
+
+    def line_avg(team: list[dict], line: str) -> int:
+        ps = [p for p in team if p.get("position") and ms._category(Position(p["position"])) == line]
+        return round(sum(p["rating"] for p in ps) / len(ps)) if ps else 0
+
+    out = []
+    for s in ms.get_formation_slots(tactics.clean_formation(formation)):
+        starter = by_slot.get(s.code)
+        queue = sorted((p for p in rest if p.get("position") and ms._category(Position(p["position"])) == s.category),
+                       key=lambda p: (0 if on_ideal_position(Position(p["position"]), s.ideal_position) else 1,
+                                      -p["rating"], p.get("key", "")))
+        top = int(starter["rating"]) if starter else 0
+        injury = None
+        if starter is not None and starter.get("kind") != "kid":
+            after, _ = ms.pick_xi([e for e in entries if e.get("key") != starter["key"]], club_name, filler, formation)
+            came = next((p for p in after if p.get("key") not in xi_keys), None) or next(p for p in after if p.get("slot") == s.code)
+            injury = {"in_key": came.get("key"), "in_name": came["name"], "in_rating": int(came["rating"]),
+                      "kid": came.get("kind") == "kid", "xi_before": base, "xi_after": ms._avg(after),
+                      "line_before": line_avg(xi, s.category), "line_after": line_avg(after, s.category)}
+        out.append({"code": s.code, "line": s.category, "ideal": s.ideal_position.value,
+                    "starter": starter.get("key") if starter else None,
+                    "backups": [{"key": p["key"], "drop": top - int(p["rating"])} for p in queue[:BACKUPS]],
+                    "injury": injury})
+    return out
+
+
 def _needs(formation: str) -> dict[str, int]:
     """Players a line needs in this formation (GK 1)."""
     from app.services import manager_service as ms
@@ -120,6 +160,7 @@ async def depth(db: AsyncSession, user: User) -> dict:
     loaned = sum(r["value"] for r in rows if r["loan"])
     return {
         "formation": formation, "coach": boss["person"], "lines": lines, "players": rows,
+        "slots": _slots(entries, xi, rest, club.name, filler, formation),
         "totals": {"wages": sum(r["wage"] for r in rows), "coins": sum(r["coins"] for r in rows), "owned_value": owned,
                    "loaned_value": loaned, "count": len([r for r in rows if r["kind"] != "kid"]),
                    "squad_max": int(config.manager_squad_max), "loans": len([r for r in rows if r["loan"]])},

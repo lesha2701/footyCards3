@@ -118,6 +118,7 @@ async def test_squad_depth_and_the_star_presentation(client, db_session, bot_tok
     assert depth["formation"] and {line["line"] for line in depth["lines"]} == {"GK", "DEF", "MID", "FWD"}
     assert depth["totals"]["count"] == len([p for p in depth["players"] if p["kind"] != "kid"])
     assert all(p["status"] in ("xi", "bench", "out") for p in depth["players"])
+    assert len(depth["slots"]) == 11 and {p["key"] for p in depth["players"] if p["status"] == "xi"} >= {s["starter"] for s in depth["slots"]}
 
     club = await _club_row(db_session, club_id)
     budget, fans = club.budget, club.fans_bonus
@@ -272,3 +273,28 @@ async def test_the_new_clauses_go_through_the_api(client, db_session, bot_token)
                               json={"terms": {**t["terms"], "goal_bonus": clause["max"]}, "version": t["version"]})
         assert r.status_code == 200, r.text
         assert r.json()["history"][-2]["terms"]["goal_bonus"] == clause["max"]
+
+
+def test_depth_decks_queue_drops_and_the_injury_check():
+    from app.services import manager_depth
+
+    entries = [
+        {"key": "gk1", "kind": "npc", "name": "Первый", "position": "GK", "rating": 80},
+        {"key": "gk2", "kind": "npc", "name": "Второй", "position": "GK", "rating": 70},
+        {"key": "st1", "kind": "npc", "name": "Звезда", "position": "ST", "rating": 92},
+        {"key": "st2", "kind": "npc", "name": "Второй форвард", "position": "ST", "rating": 78},
+        {"key": "st3", "kind": "npc", "name": "Третий форвард", "position": "ST", "rating": 77},
+        {"key": "st4", "kind": "npc", "name": "Сменщик", "position": "ST", "rating": 74},
+    ]
+    xi, rest = manager_service.pick_xi(entries, "Тест", 50, "4-3-3")
+    slots = manager_depth._slots(entries, xi, rest, "Тест", 50, "4-3-3")
+    assert len(slots) == 11
+    gk = next(s for s in slots if s["line"] == "GK")
+    assert gk["starter"] == "gk1" and gk["backups"][0] == {"key": "gk2", "drop": 10}
+    assert gk["injury"]["in_key"] == "gk2" and gk["injury"]["xi_after"] <= gk["injury"]["xi_before"]
+    assert gk["injury"]["line_before"] == 80 and gk["injury"]["line_after"] == 70
+    st = next(s for s in slots if s["starter"] == "st1")
+    assert st["backups"] == [{"key": "st4", "drop": 18}] and st["injury"]["in_key"] == "st4"
+    # A slot played by an academy kid has no injury check; a line with no reserve has an empty queue.
+    kid = next(s for s in slots if s["line"] == "DEF")
+    assert kid["injury"] is None and kid["backups"] == []

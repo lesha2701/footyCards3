@@ -155,7 +155,10 @@ Main features:
   `loan_wage_premium_pct` more and count `value_loan_pct` in club value; a
   buy kept through a season start sells back at `sell_back_kept_pct`; a star
   bought (`star_gap` over the division) gets «Презентация» (`manager_show.py`,
-  income + fans once). «Глубина состава» — `manager_depth.py`, GET /manager/squad. The season grant is `grant_pct` % of the division budget.
+  income + fans once). «Глубина состава» — `manager_depth.py`, GET /manager/squad: every
+  formation slot is a deck (`_slots`: the starter, the queue of his line
+  with the rating drop, «что если травма» = `pick_xi` again without him);
+  the club view's XI uses the coach's formation too. The season grant is `grant_pct` % of the division budget.
   «Личный турнир» plays the same layer (`personal_squads.style`, GameConfig
   `ptour_style_edge_pct` / `ptour_formation_effect_pct`, `GET
   /player-tournaments/tactics` shows the next opponent's style); its old

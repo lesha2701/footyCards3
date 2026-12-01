@@ -1971,11 +1971,28 @@ export interface ManagerDepthPlayer {
   bonus?: { goal_bonus?: number; promo_bonus?: number };
 }
 
+export interface ManagerDepthSlot {
+  code: string;
+  line: ManagerLine;
+  /** The slot's ideal position (GK, LB, CB, …). */
+  ideal: string;
+  starter: string | null;
+  /** Who comes in next, in order, with the rating drop against the starter (negative: he is stronger). */
+  backups: { key: string; drop: number }[];
+  /** The XI picked again without the starter; null for an academy kid. */
+  injury: {
+    in_key: string | null; in_name: string; in_rating: number; kid: boolean;
+    xi_before: number; xi_after: number; line_before: number; line_after: number;
+  } | null;
+}
+
 export interface ManagerDepth {
   formation: string;
   coach: string;
   lines: { line: ManagerLine; name: string; need: number; count: number; kids?: number; avg: number; thin: boolean }[];
   players: ManagerDepthPlayer[];
+  /** The formation's slots as decks: the starter, the queue behind him and «что если травма». */
+  slots?: ManagerDepthSlot[];
   totals: { wages: number; coins: number; owned_value: number; loaned_value: number; count: number; squad_max: number; loans: number };
 }
 
