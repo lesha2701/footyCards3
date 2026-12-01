@@ -151,6 +151,9 @@ DEFAULTS: dict = {
     "stadium_ticket_pct": [12, 0, 8], "stadium_support_pct": [0, 2, 1],
     "euro_enabled": True, "euro_round_hours": [44, 68, 92, 104, 116], "euro_prizes_pct": [50, 25, 12, 5],
     "scout_enabled": True, "scout_trip_pct": [3, 8], "scout_trip_hours": [24, 72], "scout_dossiers": [2, 3],
+    # «Свободные агенты» (manager_free_agents): generated veterans a line, under the division's level.
+    "free_agents_enabled": True, "free_agent_per_line": 3, "free_agent_gap": [7, 3], "free_agent_age": [28, 33],
+    "free_agent_fee_pct": 40, "free_agent_seasons": 2,
     "scout_slots": 2, "scout_potential_max": 8, "scout_grow_gap": 14, "scout_ready_gap": 3,
     "scout_real_pct": [15, 40], "scout_real_coins": 3000, "scout_rush_stars": 49, "scout_check_stars": 39,
     "filial_enabled": True, "filial_open_coins": 8000,
@@ -528,6 +531,7 @@ KINDS: dict[str, tuple[str, str]] = {
     "coach_release": ("expense", "Отступные за тренера"),
     "coach_sold": ("income", "Отступные за нашего тренера"),
     "agent_fee": ("expense", "Подъёмные и комиссия агента"),
+    "free_agent": ("expense", "Свободные агенты"),
     "bonuses": ("expense", "Бонусы игроков"),
     "presentation": ("income", "Презентация звезды"),
     "fleet": ("expense", "Транспорт клуба"),
@@ -584,7 +588,8 @@ def validate(raw: dict) -> dict:
                      "filial_internat_coins", "filial_scout_coins", "filial_gym_coins", "filial_peak_age", "filial_retire_age",
                      "scout_trip_pct", "scout_trip_hours", "scout_dossiers", "scout_real_pct",
                      "coach_star_pct", "coach_wage_pct", "coach_licence_seasons", "coach_licence_rep", "coach_licence_div",
-                     "coach_user_wage", "talks_patience", "talks_agent_fee_pct", "coach_goal_bonus_pct"):
+                     "coach_user_wage", "talks_patience", "talks_agent_fee_pct", "coach_goal_bonus_pct",
+                     "free_agent_gap", "free_agent_age"):
             if not isinstance(value, list) or not value or not all(isinstance(x, (int, float)) and x >= 0 for x in value):
                 raise ValueError(f"{key}: нужен список неотрицательных чисел")
             out[key] = value

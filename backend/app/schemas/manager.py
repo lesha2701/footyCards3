@@ -172,6 +172,11 @@ class ManagerFilialBuildIn(BaseModel):
     code: str = Field(min_length=2, max_length=16)
 
 
+class ManagerFreeAgentIn(BaseModel):
+    """«Свободные агенты»: the index in the club's season list."""
+    index: int = Field(ge=0, le=40)
+
+
 class ManagerFilialPickIn(BaseModel):
     """index of the candidate, or null to let the whole release go."""
     index: Optional[int] = Field(default=None, ge=0, le=9)

@@ -36,6 +36,7 @@ from app.schemas.manager import (
     ManagerStadiumNameIn,
     ManagerTalkOpenIn,
     ManagerTalkOfferIn,
+    ManagerFreeAgentIn,
     ManagerTalkAcceptIn,
     ManagerCoachStartIn,
     ManagerCoachSeekingIn,
@@ -50,7 +51,7 @@ from app.schemas.manager import (
     ManagerFilialOpenIn,
     ManagerFilialPickIn,
 )
-from app.services import manager_coaches, manager_depth, manager_show, manager_talks
+from app.services import manager_coaches, manager_depth, manager_free_agents, manager_show, manager_talks
 from app.services import manager_assistant, manager_budget, manager_dressing, manager_euro, manager_filial, manager_loans, manager_museum, manager_rivals, manager_scout, manager_scout_net, manager_stadium, manager_staff
 from app.services import manager_cup, manager_events, manager_exchange, manager_finance, manager_news, manager_perks, manager_service, manager_shop, manager_today
 
@@ -582,6 +583,17 @@ async def buy_alumnus(alumnus_id: int, db: AsyncSession = Depends(get_db), user:
 
 
 # --- «Скаутская миссия» (manager_scout) ---------------------------------------------------------
+
+@router.get("/free-agents")
+async def get_free_agents(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await manager_free_agents.view(db, user)
+
+
+@router.post("/free-agents/sign")
+async def sign_free_agent(payload: ManagerFreeAgentIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"manager_free:{user.id}", max_calls=30, window_seconds=60)
+    return await manager_free_agents.sign(db, user, payload.index)
+
 
 @router.get("/scouting")
 async def get_scouting(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):

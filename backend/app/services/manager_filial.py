@@ -561,6 +561,7 @@ async def sell_market(db: AsyncSession, user: User, alumnus_id: int) -> dict:
     if office.get("alum_sold") == key:
         raise ConflictError("Рынок выкупает одного выпускника за сезон — продай другому президенту")
     al = await _mine(db, club, alumnus_id, key)
+    _not_free(al)
     rating = rating_at(al, key, config)
     refund = ms._nice(ms.value_of(rating, config) * config.manager_sell_back_pct / 100)
     await finance.book(db, club, "npc_sale", refund, await finance.upcoming_key(db, now), note=al.name)
@@ -588,6 +589,12 @@ async def release(db: AsyncSession, user: User, alumnus_id: int) -> dict:
     return await view(db, user)
 
 
+def _not_free(al: ManagerAlumnus) -> None:
+    """A free agent («Свободные агенты») is never sold — only let go."""
+    if al.source == "free":
+        raise ConflictError("Свободного агента не продать — его можно только отпустить")
+
+
 def _bounds(al: ManagerAlumnus, key: str, config) -> tuple[int, int]:
     from app.services import manager_service as ms
 
@@ -604,6 +611,8 @@ async def list_for_sale(db: AsyncSession, user: User, alumnus_id: int, price: Op
     config = await get_config(db)
     key = ms.season_key(datetime.now(timezone.utc))
     al = await _mine(db, club, alumnus_id, key)
+    if price is not None:
+        _not_free(al)
     if price is None:
         al.price = None
     else:
@@ -705,6 +714,10 @@ async def pay_wages(db: AsyncSession, club: ManagerClub, key: str, snap: dict, c
     notes = []
     for al in await club_alumni(db, club.id, key):
         pay = wage_of(al, key, club, snap, config)
+        if pay > club.budget and al.source == "free":
+            al.status, al.club_id, al.price, al.ended_at = "released", None, None, now
+            notes.append(f"{al.name}: не хватило на зарплату — свободный агент ушёл")
+            continue
         if pay > club.budget:
             refund = ms._nice(ms.value_of(rating_at(al, key, config), config) * config.manager_sell_back_pct / 100)
             await finance.book(db, club, "npc_sale", refund, key, note=al.name)
