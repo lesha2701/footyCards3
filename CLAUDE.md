@@ -137,7 +137,9 @@ Main features:
   (`manager_coaches.py`, table `manager_coaches`: npc pool by season key, a
   user-coach's career with licences C→Pro (earned by seasons and reputation, or the
   next one for Stars `coach_licence_stars`, key "manager:coach_licence:<i>", `stats["licence_bought"]`), reputation by place vs expected,
-  firing penalty `coach_fire_pct`, poaching with a release fee) → the staff
+  firing penalty `coach_fire_pct`, poaching with a release fee — only in the window and not within
+  `coach_poach_lock_days` of the signing (`poach_block`); the free npc pool grows to the clubs left
+  without a real coach + `coach_market_spare`, capped by `coach_market_max`) → the staff
   seat → the interim «Помощник тренера»; a club with no coach at the season
   start gets a weak board appointee (`terms.auto`, `coach_auto_pct` /
   `coach_auto_wage_pct`, fired for free). A coach contract carries a season

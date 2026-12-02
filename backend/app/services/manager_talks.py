@@ -518,7 +518,7 @@ async def open_coach(db: AsyncSession, user: User, coach_id: int, raw: dict) -> 
         raise ConflictError("Он и так тренирует твой клуб")
     if row.club_id is None and not row.seeking:
         raise ConflictError("Тренер сейчас не ищет работу")
-    why = await coaches.can_coach(db, row, club, config)
+    why = await coaches.can_coach(db, row, club, config) or await coaches.poach_block(db, row, club, config)
     if why:
         raise ConflictError(why)
     if (open_ := await _open_one(db, club, "coach", row.id)) is not None:

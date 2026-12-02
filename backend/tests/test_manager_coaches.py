@@ -391,3 +391,53 @@ async def test_a_user_coach_buys_his_next_licence_and_may_coach_his_own_division
     assert not (await manager_shop.validate_stars(db_session, invoice, config))[0]  # bought already
     view = (await client.get(f"{API}/manager/coach/career", headers=coach_headers)).json()
     assert view["career"]["licence"] == "B" and view["licence_rules"][2]["stars"]
+
+
+async def test_a_signed_coach_is_not_poached_mid_season_or_right_after_signing(client, db_session, bot_token):
+    from datetime import datetime, timedelta, timezone
+
+    config = await get_config(db_session)
+    _a, _ha, a_id = await _setup(client, db_session, bot_token, 899601, name="Первый")
+    _b, hb, b_id = await _setup(client, db_session, bot_token, 899602, name="Второй")
+    for cid in (a_id, b_id):
+        club = await _club_row(db_session, cid)
+        club.budget = 3_000_000_000
+    await db_session.commit()
+    key = await manager_finance.upcoming_key(db_session, datetime.now(timezone.utc))
+    await coaches.ensure_market(db_session, key, config)
+    row = (await db_session.execute(
+        select(ManagerCoach).where(ManagerCoach.kind == "npc", ManagerCoach.club_id.is_(None)).limit(1)
+    )).scalar_one()
+    await coaches.sign(db_session, await _club_row(db_session, a_id), row, {"wage": 1000, "seasons": 1}, config)
+    await db_session.commit()
+
+    # Just signed: another president can't open talks, and the market says why.
+    r = await client.post(f"{API}/manager/talks", headers=hb, json={"subject": "coach", "ref_id": row.id})
+    assert r.status_code == 409 and "следующее окно" in r.json()["error"]["message"]
+    view = (await client.get(f"{API}/manager/coaches", headers=hb)).json()
+    mine = next((c for c in view["market"] if c["id"] == row.id), None)
+    assert mine is None or mine["blocked"]
+
+    # After the lock — poachable in the window, never once the season runs.
+    later = datetime.now(timezone.utc) + timedelta(days=float(manager_finance.cfg(config)["coach_poach_lock_days"]) + 1)
+    b = await _club_row(db_session, b_id)
+    assert await coaches.poach_block(db_session, row, b, config, later) is None
+    b.league_id = None
+    from unittest.mock import patch
+    with patch.object(manager_finance, "window_open", return_value=False):
+        assert "трансферное окно" in await coaches.poach_block(db_session, row, b, config, later)
+
+
+async def test_the_free_coach_pool_covers_the_clubs_without_a_coach(client, db_session, bot_token):
+    from datetime import datetime, timezone
+
+    config = await get_config(db_session)
+    for n in range(4):
+        await _setup(client, db_session, bot_token, 899700 + n, name=f"Клуб {n}")
+    key = await manager_finance.upcoming_key(db_session, datetime.now(timezone.utc))
+    await coaches.ensure_market(db_session, key, config)
+    free = (await db_session.execute(
+        select(ManagerCoach).where(ManagerCoach.kind == "npc", ManagerCoach.club_id.is_(None))
+    )).scalars().all()
+    need = await coaches.clubs_seeking_coach_count(db_session) + int(manager_finance.cfg(config)["coach_market_spare"])
+    assert len(free) >= min(need, int(manager_finance.cfg(config)["coach_market_max"]))

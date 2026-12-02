@@ -27,7 +27,7 @@ club's division, and only up to the division his licence (C/B/A/Pro by
 seasons coached and reputation) allows.
 """
 import random
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import func, select
@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.exceptions import ConflictError, NotFoundError
+from app.core.timeutil import ensure_aware
 from app.models.manager_club import ManagerClub, ManagerCoach, ManagerContract, ManagerLedger, ManagerStaff
 from app.models.enums import NotificationType, TransactionType
 from app.models.user import User
@@ -262,9 +263,16 @@ def _generate(rng: random.Random, key: str) -> ManagerCoach:
 
 
 async def ensure_market(db: AsyncSession, key: str, config) -> None:
-    """Keep `coach_market_size` free npc coaches on the market (new ones
-    seeded by the season key)."""
-    size = int(_cfg(config)["coach_market_size"])
+    """Keep enough free npc coaches on the market (new ones seeded by the
+    season key): `coach_market_size`, or every club left without a real coach
+    (none, or the board's appointee) plus `coach_market_spare`, up to
+    `coach_market_max`."""
+    f = _cfg(config)
+    appointees = sum(1 for t in (await db.execute(
+        select(ManagerCoach.terms).where(ManagerCoach.club_id.is_not(None), ManagerCoach.kind == "npc")
+    )).scalars().all() if (t or {}).get("auto"))
+    demand = await clubs_seeking_coach_count(db) + appointees + int(finance._num(f["coach_market_spare"]))
+    size = max(int(f["coach_market_size"]), min(demand, int(finance._num(f["coach_market_max"], 80))))
     free = (await db.execute(
         select(func.count(ManagerCoach.id)).where(ManagerCoach.kind == "npc", ManagerCoach.club_id.is_(None))
     )).scalar_one()
@@ -315,6 +323,22 @@ async def can_coach(db: AsyncSession, row: ManagerCoach, club: ManagerClub, conf
     return None
 
 
+async def poach_block(db: AsyncSession, row: ManagerCoach, club: ManagerClub, config,
+                     now: Optional[datetime] = None) -> Optional[str]:
+    """Why another club's coach can't be poached now, or None. A free coach is
+    hired any time; one under contract only in the transfer window and not
+    right after he signed (`coach_poach_lock_days`)."""
+    if not row.club_id or row.club_id == club.id or is_auto(row):
+        return None
+    now = now or datetime.now(timezone.utc)
+    if not await finance.window_open(db, club, now):
+        return "Переманить тренера с контрактом можно только в трансферное окно"
+    days = float(finance._num(_cfg(config)["coach_poach_lock_days"]))
+    if row.hired_at is not None and now - ensure_aware(row.hired_at) < timedelta(days=days):
+        return "Только что подписал контракт — переманить можно в следующее окно"
+    return None
+
+
 # --- the market view -----------------------------------------------------------------------
 
 async def market(db: AsyncSession, user: User) -> dict:
@@ -341,7 +365,7 @@ async def market(db: AsyncSession, user: User) -> dict:
     for c in [*free, *hired]:
         if c.kind == "user" and c.user_id == user.id:
             continue
-        why = await can_coach(db, c, club, config)
+        why = await can_coach(db, c, club, config) or await poach_block(db, c, club, config)
         rows.append({**card(c, config, club.division, names.get(c.club_id)), "blocked": why})
     boss = await coach.coach_of(db, club)
     window = await finance.window_open(db, club)
@@ -374,7 +398,7 @@ async def sign(db: AsyncSession, club: ManagerClub, row: ManagerCoach, terms: di
 
     now = now or datetime.now(timezone.utc)
     # A coach is hired any time — mid-season he takes over from the round it is at.
-    why = await can_coach(db, row, club, config)
+    why = await can_coach(db, row, club, config) or await poach_block(db, row, club, config, now)
     if why:
         raise ConflictError(why)
     current = await coach_row(db, club.id, lock=True)

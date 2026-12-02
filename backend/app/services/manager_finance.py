@@ -119,7 +119,11 @@ DEFAULTS: dict = {
     # = wage × seasons left × coach_release_x. Users' careers: licences C/B/A/Pro by
     # seasons coached and reputation, the top division each licence may coach,
     # pay halves under coach_active_pct % of the rounds with his own tactics.
-    "coaches_enabled": True, "coach_market_size": 8, "coach_star_pct": [1, 2, 3, 4, 5],
+    "coaches_enabled": True, "coach_market_size": 8,
+    # Poaching a coach under contract: only in the transfer window and not within
+    # coach_poach_lock_days of his signing; the free npc pool covers the clubs left
+    # without a real coach plus coach_market_spare, up to coach_market_max.
+    "coach_poach_lock_days": 6, "coach_market_spare": 6, "coach_market_max": 80, "coach_star_pct": [1, 2, 3, 4, 5],
     "coach_wage_pct": [1, 2, 3, 4, 6], "coach_rep_place": 4, "coach_rep_title": 8, "coach_rep_up": 5,
     "coach_rep_down": 6, "coach_fire_pct": 50, "coach_release_x": 2, "coach_licence_seasons": [0, 2, 4, 7],
     "coach_licence_rep": [0, 25, 45, 65], "coach_licence_div": [4, 3, 2, 1],
