@@ -23,6 +23,9 @@ from app.services.notification_service import notify
 WALL_LIMIT = 50
 # Oldest posts beyond this are dropped when a new one is written.
 WALL_KEEP = 300
+# Old automatic «Мне выпала редкая версия» posts (no longer written): only
+# what members type themselves stays on the wall.
+_NOT_AUTO = ~ClubPost.text.like("% Мне выпала редкая версия: %")
 
 
 async def _membership(db: AsyncSession, user_id: int) -> ClubMember:
@@ -34,7 +37,7 @@ async def _membership(db: AsyncSession, user_id: int) -> ClubMember:
 
 async def unread_count(db: AsyncSession, membership: ClubMember) -> int:
     query = select(func.count(ClubPost.id)).where(
-        ClubPost.club_id == membership.club_id, ClubPost.user_id != membership.user_id,
+        ClubPost.club_id == membership.club_id, ClubPost.user_id != membership.user_id, _NOT_AUTO,
     )
     if membership.wall_seen_at is not None:
         query = query.where(ClubPost.created_at > membership.wall_seen_at)
@@ -56,10 +59,10 @@ async def _cooldown_left(db: AsyncSession, club_id: int, minutes: int) -> int:
 async def get_wall(db: AsyncSession, user: User, mark_seen: bool = True) -> ClubWallOut:
     membership = await _membership(db, user.id)
     config = await get_config(db)
-    latest_ids = select(ClubPost.id).where(ClubPost.club_id == membership.club_id).order_by(ClubPost.id.desc()).limit(WALL_LIMIT)
+    latest_ids = select(ClubPost.id).where(ClubPost.club_id == membership.club_id, _NOT_AUTO).order_by(ClubPost.id.desc()).limit(WALL_LIMIT)
     rows = (await db.execute(
         select(ClubPost, User).join(User, User.id == ClubPost.user_id)
-        .where(ClubPost.club_id == membership.club_id, (ClubPost.id.in_(latest_ids)) | ClubPost.is_pinned.is_(True))
+        .where(ClubPost.club_id == membership.club_id, _NOT_AUTO, (ClubPost.id.in_(latest_ids)) | ClubPost.is_pinned.is_(True))
         .order_by(ClubPost.is_pinned.desc(), ClubPost.id.desc())
     )).all()
     roles = dict((await db.execute(
