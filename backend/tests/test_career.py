@@ -52,6 +52,9 @@ def test_double_round_robin_meets_everyone_twice():
             meetings[(home, away)] = meetings.get((home, away), 0) + 1
     # each ordered pair (home, away) exactly once = two meetings, one at each ground
     assert len(meetings) == 56 and set(meetings.values()) == {1}
+    # the first half alone (a friends' cup) is fair too: 3 or 4 home games each
+    home = [sum(1 for pairs in rounds[:7] for h, _a in pairs if h == t) for t in range(8)]
+    assert set(home) <= {3, 4}
 
 
 def test_schedule_two_rounds_a_day_for_a_week():

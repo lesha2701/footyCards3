@@ -315,14 +315,17 @@ def build_schedule(now: datetime) -> list[str]:
 
 def double_round_robin(teams: int = TEAMS) -> list[list[list[int]]]:
     """Circle method: every team meets every other once in rounds 1-7 and
-    again with home/away swapped in rounds 8-14."""
+    again with home/away swapped in rounds 8-14. The first half is balanced
+    on its own (3 or 4 home games each — a friends' cup plays only it): the
+    fixed team alternates by round, every other pair by its seat."""
     order = list(range(teams))
     first_half: list[list[list[int]]] = []
     for r in range(teams - 1):
         pairs = []
         for i in range(teams // 2):
             a, b = order[i], order[teams - 1 - i]
-            pairs.append([a, b] if (r + i) % 2 == 0 else [b, a])
+            home_first = r % 2 == 0 if i == 0 else i % 2 == 1
+            pairs.append([a, b] if home_first else [b, a])
         first_half.append(pairs)
         order = [order[0], order[-1], *order[1:-1]]
     return first_half + [[[b, a] for a, b in pairs] for pairs in first_half]
