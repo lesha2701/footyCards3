@@ -299,14 +299,18 @@ def season_schedule(start: datetime, config) -> list[str]:
 
 
 def circle_round_robin(teams: int) -> list[list[list[int]]]:
-    """Single round robin (circle method), home/away alternating."""
+    """Single round robin (circle method) with balanced home games: the fixed
+    team alternates by round, every other pair by its seat — each team is at
+    home ⌊(n-1)/2⌋ or ⌈(n-1)/2⌉ times, never more than two in a row either way.
+    (The old `(r + i) % 2` gave seat 1 no home game at all.)"""
     order = list(range(teams))
     rounds = []
     for r in range(teams - 1):
         pairs = []
         for i in range(teams // 2):
             a, b = order[i], order[teams - 1 - i]
-            pairs.append([a, b] if (r + i) % 2 == 0 else [b, a])
+            home_first = r % 2 == 0 if i == 0 else i % 2 == 1
+            pairs.append([a, b] if home_first else [b, a])
         rounds.append(pairs)
         order = [order[0], order[-1], *order[1:-1]]
     return rounds

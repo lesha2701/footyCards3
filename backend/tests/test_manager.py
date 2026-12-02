@@ -831,3 +831,22 @@ async def test_academy_options_keep_a_low_base_rating_card(client, db_session, b
     assert view["club"]["academy_card_ids"][1] == card.id
     squad = view["club"]["squad"]
     assert any(p["kind"] == "academy" and p["ref"] == card.id for p in (*squad["xi"], *squad["bench"]))
+
+
+@pytest.mark.parametrize("size", [4, 6, 8, 10, 12, 16])
+def test_the_league_calendar_gives_every_club_its_home_games(size):
+    rounds = manager_service.circle_round_robin(size)
+    home = [0] * size
+    met = set()
+    last, streak = [None] * size, [0] * size
+    for pairs in rounds:
+        assert sorted(t for p in pairs for t in p) == list(range(size))
+        for a, b in pairs:
+            home[a] += 1
+            met.add(frozenset((a, b)))
+            for t, h in ((a, True), (b, False)):
+                streak[t] = streak[t] + 1 if last[t] == h else 1
+                last[t] = h
+                assert streak[t] <= 2
+    assert len(met) == size * (size - 1) // 2
+    assert max(home) - min(home) <= 1 and min(home) >= (size - 1) // 2
