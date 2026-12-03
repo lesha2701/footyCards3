@@ -26,7 +26,7 @@ API_PREFIX = "/api/v1"
 # The app's first screen: layout (top bar, banners), home, popups.
 PARTS = (
     "/profile/me", "/feature-flags", "/announcement", "/maintenance", "/updates/status",
-    "/my-player", "/leagues/status", "/wheel/status", "/newbie", "/starter-offer", "/presence",
+    "/my-player", "/wheel/status", "/newbie", "/starter-offer", "/presence",
     "/academy", "/matches/stats", "/career", "/club-base", "/clubs/me", "/player-tournaments/current",
     "/town", "/artifacts", "/cosmetics", "/packs/daily-offer", "/packs",
     "/streak-rewards/unseen", "/loyalty/unseen", "/comeback-gifts/unseen", "/stars-patron/letters",

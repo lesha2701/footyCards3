@@ -4,23 +4,14 @@ import { Skeleton } from "@/components/common/Skeleton";
 import { UserBadge } from "@/components/common/UserBadge";
 import { IconFire, IconTrophy } from "@/components/icons";
 import { HeroMusePortrait } from "@/components/muses/HeroMuse";
-import { staticUrl } from "@/lib/api";
-import type { LeagueStatus, ProfilePrivate } from "@/types";
+import type { ProfilePrivate } from "@/types";
 
-/** The top of the home screen: who you are and where you stand. League
- * progress is a ring around the avatar (tap = /league) with the league
- * emblem on it, the login streak sits on the photo above the emblem, and
- * the rating chip opens the leaderboard. The active «Муза» stands on the
+/** The top of the home screen: who you are and where you stand. The login
+ * streak sits on the photo and the rating chip opens the leaderboard; the
+ * league lives in the profile (it left home on 2026-12-03 — its status was
+ * the heaviest part of the first screen). The active «Муза» stands on the
  * right (hover / tap — her status and today's date). */
-export default function HomeHero({
-  profile,
-  league,
-  leaguesEnabled,
-}: {
-  profile?: ProfilePrivate;
-  league?: LeagueStatus;
-  leaguesEnabled: boolean;
-}) {
+export default function HomeHero({ profile }: { profile?: ProfilePrivate }) {
   const navigate = useNavigate();
 
   if (!profile) {
@@ -36,14 +27,7 @@ export default function HomeHero({
   }
 
   const name = profile.first_name || profile.username || "игрок";
-  const tier = league?.current_league ?? league?.next_league ?? null;
-  const floor = league?.current_league?.min_rating ?? 0;
-  const progress = league?.next_league
-    ? Math.min(100, Math.max(0, Math.round(((league.total_rating - floor) / (league.next_league.min_rating - floor)) * 100)))
-    : 100;
-  const showLeague = leaguesEnabled && !!league && !!tier;
   const streak = profile.daily_login_streak;
-  const RING = 2 * Math.PI * 30;
 
   return (
     <section className="relative z-10 rounded-3xl bg-bg-surface p-4">
@@ -53,33 +37,11 @@ export default function HomeHero({
       </div>
 
       <div className="relative flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => showLeague && navigate("/league")}
-          disabled={!showLeague}
-          className="relative h-16 w-16 shrink-0 active:scale-95"
-          aria-label={
-            showLeague
-              ? `Лига: ${league!.current_league?.name ?? "пока вне лиги"}, прогресс ${progress}%` +
-                (league!.next_league ? `, до следующей ${league!.points_to_next}` : "")
-              : undefined
-          }
-        >
-          {showLeague && (
-            <svg viewBox="0 0 64 64" className="absolute inset-0 h-full w-full -rotate-90" aria-hidden>
-              <circle cx="32" cy="32" r="30" fill="none" strokeWidth="3" className="stroke-white/10" />
-              <circle
-                cx="32" cy="32" r="30" fill="none" strokeWidth="3" strokeLinecap="round"
-                className="stroke-accent-lime transition-[stroke-dashoffset] duration-700"
-                strokeDasharray={RING}
-                strokeDashoffset={RING * (1 - progress / 100)}
-              />
-            </svg>
-          )}
+        <div className="relative h-16 w-16 shrink-0">
           <img decoding="async"
             src={profile.avatar_url ?? "/brand/victor-fc-crest.jpg"}
             alt=""
-            className={`absolute inset-[5px] h-[54px] w-[54px] rounded-full object-cover ${showLeague ? "" : "ring-2 ring-accent-lime/60"}`}
+            className="absolute inset-[5px] h-[54px] w-[54px] rounded-full object-cover ring-2 ring-accent-lime/60"
           />
           {streak > 0 && (
             <span
@@ -91,25 +53,7 @@ export default function HomeHero({
               {streak}
             </span>
           )}
-          {showLeague && (
-            <span
-              className={`absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center overflow-hidden rounded-full border-2 border-bg-surface bg-bg-raised ${
-                league!.current_league ? "" : "opacity-50"
-              }`}
-            >
-              {tier!.image_path ? (
-                <img decoding="async" src={staticUrl(tier!.image_path) ?? undefined} alt="" className="h-full w-full object-cover" />
-              ) : (
-                <IconTrophy size={12} style={{ color: tier!.color }} />
-              )}
-            </span>
-          )}
-          {showLeague && league!.unseen_rewards.length > 0 && (
-            <span className="absolute -left-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-lime px-1 font-mono text-micro font-bold text-bg-base">
-              {league!.unseen_rewards.length}
-            </span>
-          )}
-        </button>
+        </div>
         {/* Greeting, name and the rating stacked — the Muse needs the right side of the row. */}
         <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
           <p className="max-w-full truncate font-mono text-micro uppercase tracking-wider text-ink-mist">

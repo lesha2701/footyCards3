@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
 import { fetchFeatureFlags } from "@/api/featureFlags";
-import { fetchLeagueStatus } from "@/api/leagues";
 import { fetchMyProfile } from "@/api/profile";
 import { fetchWheelStatus } from "@/api/wheel";
 import AnniversaryBanner from "@/components/anniversary/AnniversaryBanner";
@@ -24,11 +23,10 @@ export default function HomePage() {
   const { data: profile } = useQuery({ queryKey: ["profile", "me"], queryFn: fetchMyProfile });
   const { data: wheelStatus } = useQuery({ queryKey: ["wheel-status"], queryFn: fetchWheelStatus });
   const { data: flags } = useQuery({ queryKey: ["feature-flags"], queryFn: fetchFeatureFlags, refetchInterval: 30000 });
-  const { data: leagueStatus } = useQuery({ queryKey: ["league-status"], queryFn: fetchLeagueStatus });
 
   return (
     <div className="flex flex-col gap-5">
-      <HomeHero profile={profile} league={leagueStatus} leaguesEnabled={flags?.leagues_enabled !== false} />
+      <HomeHero profile={profile} />
 
       <WinterBanner />
 

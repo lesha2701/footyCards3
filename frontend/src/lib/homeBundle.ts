@@ -14,7 +14,6 @@ export const HOME_PARTS: Record<string, QueryKey> = {
   "/maintenance": ["maintenance-status"],
   "/updates/status": ["update-status"],
   "/my-player": ["my-player"],
-  "/leagues/status": ["league-status"],
   "/wheel/status": ["wheel-status"],
   "/newbie": ["newbie"],
   "/starter-offer": ["starter-offer"],
