@@ -523,6 +523,7 @@ def player_out(mp: MyPlayer, config) -> dict:
         "tier": tier, "tier_label": TIER_LABELS[tier],
         "country": mp.country,
         "pro": bool(mp.pro_until and ensure_aware(mp.pro_until) > datetime.now(timezone.utc)),
+        "portrait": mp.portrait_path,
     }
 
 
@@ -1462,8 +1463,9 @@ async def create_stars_invoice(
     refresh | heal | save_offer | fast, position carries the club key for
     save_offer), a «Менеджер» purchase ("manager": code = pro | a style
     item), «Спонсор» premium ("sponsor") or a gift to a friend ("gift":
-    item_id = the friend, code = training | pro | cosmetic:<code>). The
-    price is frozen on the invoice."""
+    item_id = the friend, code = training | pro | cosmetic:<code>) or a
+    portrait to order ("portrait": item_id = the draft order). The price is
+    frozen on the invoice."""
     import secrets
 
     from app.models.lifestyle import LifestyleItem
@@ -1492,6 +1494,10 @@ async def create_stars_invoice(
         from app.services import my_player_extras
 
         key, title, description, stars = await my_player_extras.gift_stars_order(db, user.id, item_id, code or "", config)
+    elif purchase == "portrait":
+        from app.services import my_player_portrait
+
+        key, title, description, stars = await my_player_portrait.stars_order(db, user.id, item_id, config)
     elif purchase == "training":
         stars = config.my_player_extra_training_stars
         if stars <= 0:
@@ -1579,6 +1585,10 @@ async def validate_stars_purchase(db: AsyncSession, invoice) -> tuple[bool, str]
         from app.services import my_player_extras
 
         return await my_player_extras.validate_gift_stars(db, invoice, config)
+    if purchase.startswith("portrait:"):
+        from app.services import my_player_portrait
+
+        return await my_player_portrait.validate_stars(db, invoice, config)
     if purchase.startswith("career:"):
         from app.services import player_career_shop
 
@@ -1629,6 +1639,10 @@ async def deliver_stars_purchase(db: AsyncSession, user: User, invoice) -> dict:
         from app.services import my_player_extras
 
         return await my_player_extras.deliver_gift_stars(db, user, invoice, config)
+    if purchase.startswith("portrait:"):
+        from app.services import my_player_portrait
+
+        return await my_player_portrait.deliver_stars(db, user, invoice, config)
     if purchase.startswith("career:"):
         from app.services import player_career_shop
 

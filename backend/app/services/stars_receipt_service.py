@@ -242,6 +242,8 @@ async def _describe(db: AsyncSession, invoice: Optional[StarsInvoice]) -> str:
     if invoice.is_wheel_spin:
         return "Вращение колеса"
     if invoice.my_player_purchase:
+        if invoice.my_player_purchase.startswith("portrait:"):
+            return "«Мой игрок»: портрет на заказ"
         return "«Мой игрок»: " + ("тренировка" if invoice.my_player_purchase == "training" else "предмет")
     if invoice.is_blackjack_entry:
         return "Попытка в «21»"

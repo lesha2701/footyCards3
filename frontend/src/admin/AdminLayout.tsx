@@ -45,6 +45,7 @@ const SECTIONS: Section[] = [
   { group: "Обзор", to: "/admin/analytics", label: "Аналитика", Icon: IconTarget },
   { group: "Игроки", to: "/admin/users", label: "Пользователи", Icon: IconUsers },
   { group: "Игроки", to: "/admin/antifraud", label: "Антифрод", Icon: IconBan },
+  { group: "Игроки", to: "/admin/portraits", label: "🎨 Портреты на заказ", Icon: IconStar },
   { group: "Карточки", to: "/admin/players", label: "Футболисты", Icon: IconBall },
   { group: "Карточки", to: "/admin/coaches", label: "Тренеры", Icon: IconShirt },
   { group: "Карточки", to: "/admin/stadiums", label: "Стадионы", Icon: IconStadium },

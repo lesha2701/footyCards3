@@ -477,6 +477,8 @@ class GameConfigOut(BaseModel):
     my_player_duel_xp: int = 10
     my_player_role_change_coins: int = 25000
     my_player_role_change_stars: int = 300
+    my_player_portrait_stars: int = 500
+    my_player_portrait_weekly_limit: int = 10
     my_player_cosmetic_stars_prices: dict[str, int] = {}
     my_player_limited_supply: dict[str, int] = {}
     my_player_sponsor_goals: dict = {}
@@ -1462,6 +1464,8 @@ class GameConfigUpdate(BaseModel):
     my_player_duel_xp: Optional[int] = Field(default=None, ge=0, le=1000)
     my_player_role_change_coins: Optional[int] = Field(default=None, ge=0)
     my_player_role_change_stars: Optional[int] = Field(default=None, ge=0, le=100000)
+    my_player_portrait_stars: Optional[int] = Field(default=None, ge=0, le=100000)
+    my_player_portrait_weekly_limit: Optional[int] = Field(default=None, ge=0, le=1000)
     my_player_cosmetic_stars_prices: Optional[dict[str, int]] = None
     my_player_limited_supply: Optional[dict[str, int]] = None
     my_player_sponsor_goals: Optional[dict] = None

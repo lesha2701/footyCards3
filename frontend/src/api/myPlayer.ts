@@ -42,6 +42,8 @@ export interface MyPlayer {
   showcase?: string | null;
   /** «Карьера Pro» is active. */
   pro?: boolean;
+  /** A portrait drawn to order (static path), shown instead of the avatar. */
+  portrait?: string | null;
 }
 
 export type MyPlayerCosmeticKind =
@@ -350,12 +352,14 @@ export type MyPlayerStarsPurchase =
   | { purchase: "career"; code: "pro" | "agent" | "refresh" | "heal" | "save_offer" | "fast"; arg?: string }
   | { purchase: "manager"; code: string }
   | { purchase: "sponsor" }
-  | { purchase: "gift"; friendId: number; code: string };
+  | { purchase: "gift"; friendId: number; code: string }
+  | { purchase: "portrait"; orderId: number };
 
 export async function createMyPlayerStarsInvoice(order: MyPlayerStarsPurchase): Promise<MyPlayerStarsInvoice> {
   const { data } = await api.post<MyPlayerStarsInvoice>("/my-player/stars-invoice", {
     purchase: order.purchase,
-    item_id: order.purchase === "item" ? order.itemId : order.purchase === "gift" ? order.friendId : null,
+    item_id: order.purchase === "item" ? order.itemId : order.purchase === "gift" ? order.friendId
+      : order.purchase === "portrait" ? order.orderId : null,
     code: order.purchase === "cosmetic" || order.purchase === "career" || order.purchase === "manager" || order.purchase === "gift"
       ? order.code : null,
     position: order.purchase === "role" ? order.position : order.purchase === "career" ? order.arg ?? null : null,
@@ -525,5 +529,42 @@ export interface MyPlayerHallOfFame {
 
 export async function fetchMyPlayerHallOfFame(metric: MyPlayerHallMetric): Promise<MyPlayerHallOfFame> {
   const { data } = await api.get<MyPlayerHallOfFame>("/my-player/hall-of-fame", { params: { metric } });
+  return data;
+}
+
+export interface MyPlayerPortraitOrder {
+  id: number;
+  status: "paid" | "done" | "refunded";
+  wishes: string;
+  has_photo: boolean;
+  stars: number;
+  image_path: string | null;
+  paid_at: string | null;
+}
+
+export interface MyPlayerPortraitView {
+  stars: number;
+  slots_left: number;
+  portrait_path: string | null;
+  /** The latest paid order (null — never ordered). */
+  order: MyPlayerPortraitOrder | null;
+}
+
+export async function fetchMyPlayerPortrait(): Promise<MyPlayerPortraitView> {
+  const { data } = await api.get<MyPlayerPortraitView>("/my-player/portrait");
+  return data;
+}
+
+/** The wishes and an optional photo of the player himself, before paying. */
+export async function saveMyPlayerPortraitDraft(wishes: string, photo: File | null): Promise<{ order_id: number; stars: number }> {
+  const form = new FormData();
+  form.append("wishes", wishes);
+  if (photo) {
+    form.append("own_photo", "true");
+    form.append("photo", photo);
+  }
+  const { data } = await api.post<{ order_id: number; stars: number }>("/my-player/portrait", form, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
   return data;
 }

@@ -28,6 +28,7 @@ COSMETICS_DIR = STATIC_DIR / "cosmetics" / "uploads"
 MUSES_DIR = STATIC_DIR / "muses" / "uploads"
 MASCOTS_DIR = STATIC_DIR / "mascots" / "uploads"
 RESIDENTS_DIR = STATIC_DIR / "residents" / "uploads"
+PORTRAITS_DIR = STATIC_DIR / "my_player_portraits" / "uploads"
 
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
 ALLOWED_CONTENT_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
@@ -57,6 +58,8 @@ MAX_SIDE = {
     "leagues": 384,
     "badges": 256,
     "trophies": 256,
+    # «Мой игрок» portraits fill the hero card (~360 css px wide).
+    "my_player_portraits": 1024,
 }
 WEBP_QUALITY = 82
 
@@ -190,6 +193,15 @@ async def save_badge_image(upload: UploadFile, name: str) -> str:
 
 
 def delete_badge_image(relative_path: str | None) -> None:
+    _delete_static(relative_path)
+
+
+async def save_portrait_image(upload: UploadFile, name: str) -> str:
+    """A «Мой игрок» portrait drawn to order; returns the DB-stored relative path."""
+    return await _save_upload(upload, PORTRAITS_DIR, "my_player_portraits/uploads", name, "my_player_portraits")
+
+
+def delete_portrait_image(relative_path: str | None) -> None:
     _delete_static(relative_path)
 
 

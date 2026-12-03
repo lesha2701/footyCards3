@@ -1,6 +1,8 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user
@@ -29,7 +31,9 @@ from app.schemas.my_player import (
     MyPlayerViewOut,
 )
 from app.schemas.stars import StarsInvoiceStatusOut
-from app.services import my_player_extras, my_player_service, stars_payment_service
+from app.core.exceptions import ConflictError
+from app.services import my_player_extras, my_player_portrait, my_player_service, stars_payment_service
+from app.services.game_config_service import get_config
 
 router = APIRouter(prefix="/my-player", tags=["my-player"])
 
@@ -197,3 +201,27 @@ async def hall_of_fame(
     user: User = Depends(get_current_user),
 ):
     return await my_player_extras.hall_of_fame(db, user, metric)
+
+
+@router.get("/portrait")
+async def portrait_view(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """«Портрет на заказ»: the price, orders left this week, the last order."""
+    return await my_player_portrait.view(db, user, await get_config(db))
+
+
+@router.post("/portrait")
+async def portrait_draft(
+    wishes: str = Form(default="", max_length=2000),
+    own_photo: bool = Form(default=False),
+    photo: Optional[UploadFile] = File(default=None),
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+):
+    """The wishes and an optional photo of the player himself, before the
+    Stars payment (/stars-invoice purchase=portrait, item_id = order_id)."""
+    await check_rate_limit(f"my_player_portrait:{user.id}", max_calls=6, window_seconds=60)
+    picture = None
+    if photo is not None and photo.filename:
+        if not own_photo:
+            raise ConflictError("Подтверди, что на фото ты сам")
+        picture = my_player_portrait.clean_photo(await photo.read(my_player_portrait.PHOTO_MAX_BYTES + 1), photo.content_type)
+    return await my_player_portrait.save_draft(db, user, wishes, picture, await get_config(db))

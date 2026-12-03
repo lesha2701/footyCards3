@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -66,3 +66,28 @@ class MyPlayerEdition(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     number: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class MyPlayerPortraitOrder(Base):
+    """A portrait of «Мой игрок» drawn by the admins to order, paid with
+    Telegram Stars (my_player_portrait). draft (the wishes and the photo are
+    in, not paid yet) -> paid (in the admins' queue) -> done (the portrait is
+    on the card) | refunded. The player's own photo is kept here, never in
+    the public static folder, and dropped once the order is closed."""
+
+    __tablename__ = "my_player_portrait_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # draft | paid | done | refunded
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft", index=True)
+    wishes: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    photo: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
+    stars: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # ISO week of the payment (the weekly limit) and the invoice it was paid by.
+    week: Mapped[Optional[str]] = mapped_column(String(8), nullable=True, index=True)
+    payload_token: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    image_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

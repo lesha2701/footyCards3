@@ -1102,6 +1102,8 @@ export default function AdminGamesPage() {
               {field("my_player_duel_xp", "Дуэль: опыт")}
               {field("my_player_role_change_coins", "Смена амплуа, монеты (0 — нет)")}
               {field("my_player_role_change_stars", "Смена амплуа, звёзды ⭐ (0 — нет)")}
+              {field("my_player_portrait_stars", "Портрет на заказ, звёзды ⭐ (0 — не продаётся)")}
+              {field("my_player_portrait_weekly_limit", "Портрет на заказ: заказов в неделю на всех")}
               {field("my_player_sponsor_bonus_coins", "Спонсор: бонус за все цели, монеты")}
               {field("my_player_sponsor_stars", "Спонсор: премиум-контракт, звёзды ⭐ (0 — не продаётся)")}
               {field("my_player_sponsor_premium_pct", "Спонсор: премиум платит, % монет (200 = ×2)")}

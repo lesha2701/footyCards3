@@ -469,6 +469,8 @@ export interface GameConfig {
   my_player_duel_xp: number;
   my_player_role_change_coins: number;
   my_player_role_change_stars: number;
+  my_player_portrait_stars: number;
+  my_player_portrait_weekly_limit: number;
   my_player_cosmetic_stars_prices: Record<string, number>;
   /** Limited style items: {code: copies}, Stars only, numbered by sale order. */
   my_player_limited_supply: Record<string, number>;

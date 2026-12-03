@@ -22,6 +22,7 @@ import { ListSkeleton } from "@/components/common/Skeleton";
 import { IconChevronRight, IconCoin, IconEdit, IconFlag, IconFlagCheckered, IconHelp, IconProfile, IconStar } from "@/components/icons";
 import LevelUpModal from "@/components/myPlayer/LevelUpModal";
 import LifestyleTab from "@/components/myPlayer/LifestyleTab";
+import MyPlayerPortrait from "@/components/myPlayer/MyPlayerPortrait";
 import MyPlayerArtifacts from "@/components/artifacts/MyPlayerArtifacts";
 import MyPlayerMuse from "@/components/muses/MyPlayerMuse";
 import MyPlayerCard from "@/components/myPlayer/MyPlayerCard";
@@ -202,7 +203,10 @@ function Overview({
       {tab === "property" && <MyPlayerArtifacts />}
       {tab === "property" && <LifestyleTab />}
       {tab === "style" && (
-        <MyPlayerStyleShop view={view} player={player} preview={preview} onPreview={setPreview} onSaved={onSaved} />
+        <>
+          <MyPlayerPortrait />
+          <MyPlayerStyleShop view={view} player={player} preview={preview} onPreview={setPreview} onSaved={onSaved} />
+        </>
       )}
       {tab === "sponsor" && <MyPlayerSponsor />}
       {tab === "duels" && <MyPlayerDuels />}

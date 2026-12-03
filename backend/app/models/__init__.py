@@ -38,7 +38,7 @@ from app.models.manager_club import (
 from app.models.manager_filial import ManagerAlumniTrade, ManagerAlumnus, ManagerFilial, ManagerScoutTrip
 from app.models.my_player import MyPlayer, MyPlayerDuel
 from app.models.academy_prospect import AcademyProspect, ProspectDuel, ProspectLedger
-from app.models.my_player_extras import MyPlayerEdition, MyPlayerGift, MyPlayerSponsorContract
+from app.models.my_player_extras import MyPlayerEdition, MyPlayerGift, MyPlayerPortraitOrder, MyPlayerSponsorContract
 from app.models.newbie import NewbieProgress
 from app.models.comeback_gift import ComebackGift
 from app.models.stars_patron import StarsPatronAward

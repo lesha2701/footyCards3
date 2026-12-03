@@ -62,6 +62,8 @@ _TYPE_PATHS = {
     "match_day_result": "/match-day",
     "my_player_duel": "/my-player",
     "my_player_gift": "/my-player",
+    "my_player_portrait": "/my-player",
+    "my_player_portrait_order": "/admin/portraits",
     "club_league_reward": "/clubs/league",
     "club_donation": "/clubs/treasury",
     "club_join_request_accepted": "/clubs",

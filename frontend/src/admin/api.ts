@@ -1810,3 +1810,44 @@ export async function updateAdminWinter(payload: {
   const { data } = await api.put<AdminWinter>("/admin/winter", payload);
   return data;
 }
+
+// --- «Мой игрок»: портреты на заказ ---
+export interface AdminPortraitOrder {
+  id: number;
+  status: "paid" | "done" | "refunded";
+  wishes: string;
+  has_photo: boolean;
+  stars: number;
+  image_path: string | null;
+  paid_at: string | null;
+  closed_at: string | null;
+  user_id: number;
+  user_name: string;
+  username: string | null;
+  player_name: string;
+  number: number;
+  position: string;
+  /** Ready to paste into the image tool. */
+  prompt: string;
+}
+
+export async function fetchPortraitOrders(status: AdminPortraitOrder["status"]): Promise<AdminPortraitOrder[]> {
+  const { data } = await api.get<AdminPortraitOrder[]>("/admin/my-player/portraits", { params: { status } });
+  return data;
+}
+
+/** The player's photo — served only to admins, so it comes as a blob URL. */
+export async function fetchPortraitPhoto(id: number): Promise<string> {
+  const { data } = await api.get<Blob>(`/admin/my-player/portraits/${id}/photo`, { responseType: "blob" });
+  return URL.createObjectURL(data);
+}
+
+export async function uploadPortrait(id: number, file: File): Promise<void> {
+  const formData = new FormData();
+  formData.append("file", file);
+  await api.post(`/admin/my-player/portraits/${id}/image`, formData, { headers: { "Content-Type": "multipart/form-data" } });
+}
+
+export async function refundPortrait(id: number): Promise<void> {
+  await api.post(`/admin/my-player/portraits/${id}/refund`);
+}

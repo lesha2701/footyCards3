@@ -179,6 +179,7 @@ const HalloweenPage = lazy(() => import("@/pages/HalloweenPage"));
 const AdminHalloweenPage = lazy(() => import("@/admin/pages/AdminHalloweenPage"));
 const WinterPage = lazy(() => import("@/pages/WinterPage"));
 const AdminWinterPage = lazy(() => import("@/admin/pages/AdminWinterPage"));
+const AdminPortraitsPage = lazy(() => import("@/admin/pages/AdminPortraitsPage"));
 const FanBattlePage = lazy(() => import("@/pages/FanBattlePage"));
 const AdminFanBattlePage = lazy(() => import("@/admin/pages/AdminFanBattlePage"));
 const AnniversaryPage = lazy(() => import("@/pages/AnniversaryPage"));
@@ -332,6 +333,7 @@ export default function App() {
         <Route path="wheel" element={<AdminWheelPage />} />
         <Route path="halloween" element={<AdminHalloweenPage />} />
         <Route path="winter" element={<AdminWinterPage />} />
+        <Route path="portraits" element={<AdminPortraitsPage />} />
         <Route path="fan-battle" element={<AdminFanBattlePage />} />
         <Route path="anniversary" element={<AdminAnniversaryPage />} />
         <Route path="daily-rewards" element={<AdminDailyRewardsPage />} />

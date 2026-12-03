@@ -92,6 +92,8 @@ class MyPlayerOut(BaseModel):
     country: Optional[str] = None
     # «Карьера Pro» is active.
     pro: bool = False
+    # A portrait drawn to order (static path) — shown instead of the avatar.
+    portrait: Optional[str] = None
 
 
 class MyPlayerLevelUpOut(BaseModel):

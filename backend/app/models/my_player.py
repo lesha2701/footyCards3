@@ -90,6 +90,8 @@ class MyPlayer(Base):
     chest_day: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     # «Менеджер»: listed on the free-agent market (any manager may offer a contract).
     market_open: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # A portrait drawn to order (my_player_portrait), shown on the card instead of the avatar.
+    portrait_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 

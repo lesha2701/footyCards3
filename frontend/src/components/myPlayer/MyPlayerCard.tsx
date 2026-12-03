@@ -1,6 +1,7 @@
 import { motion, useMotionTemplate, useTransform } from "framer-motion";
 
 import type { MyPlayer, MyPlayerSponsorBadge } from "@/api/myPlayer";
+import { staticUrl } from "@/lib/api";
 import { ATTR_ORDER, ATTR_SHORT, TIER_FRAMES, TIER_TEXT } from "@/lib/myPlayer";
 
 import CardEffect from "./CardEffect";
@@ -35,10 +36,7 @@ export default function MyPlayerCard({ player, level, size = "md", sponsor }: Pr
             <span className={`block font-display text-micro font-bold ${TIER_TEXT[player.tier]}`}>{player.tier_label.toUpperCase()}</span>
             {level != null && <span className="block font-mono text-micro text-ink-mist">ур. {level}</span>}
           </div>
-          <PlayerAvatar
-            appearance={player.appearance} number={player.number} accessory={player.accessory} backdrop={player.background} country={player.country}
-            sponsor={sponsor} className="absolute inset-0 h-full w-full"
-          />
+          <Portrait player={player} sponsor={sponsor} />
         </div>
         <div className="border-t border-white/10 bg-black/30 px-2 py-1.5 text-center">
           <p className={`truncate font-display font-bold text-ink-chalk ${small ? "text-micro" : "text-sm"}`}>
@@ -57,6 +55,19 @@ export default function MyPlayerCard({ player, level, size = "md", sponsor }: Pr
         <CardEffect effect={player.effect} />
       </div>
     </div>
+  );
+}
+
+/** The portrait drawn to order, or the drawn avatar. */
+function Portrait({ player, sponsor }: { player: MyPlayer; sponsor?: MyPlayerSponsorBadge | null }) {
+  if (player.portrait) {
+    return <img src={staticUrl(player.portrait)} alt="" className="absolute inset-0 h-full w-full object-cover" data-testid="my-player-portrait" />;
+  }
+  return (
+    <PlayerAvatar
+      appearance={player.appearance} number={player.number} accessory={player.accessory} backdrop={player.background} country={player.country}
+      sponsor={sponsor} className="absolute inset-0 h-full w-full"
+    />
   );
 }
 
@@ -81,10 +92,7 @@ function HeroCard({ player, level, sponsor }: { player: MyPlayer; level?: number
         className={`relative aspect-[3/4] w-full touch-pan-y overflow-hidden rounded-[22px] bg-gradient-to-b p-[4px] ${TIER_FRAMES[player.tier]}`}
       >
         <div className="relative h-full w-full overflow-hidden rounded-[18px] bg-bg-surface">
-          <PlayerAvatar
-            appearance={player.appearance} number={player.number} accessory={player.accessory} backdrop={player.background} country={player.country}
-            sponsor={sponsor} className="absolute inset-0 h-full w-full"
-          />
+          <Portrait player={player} sponsor={sponsor} />
           <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
 
           <div className="absolute left-4 top-3 flex flex-col items-center leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
