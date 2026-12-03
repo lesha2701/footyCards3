@@ -48,6 +48,9 @@ async def _fresh_schema():
     from app.services import profile_service
 
     profile_service._rank_cache.clear()
+    from app.services import league_service
+
+    league_service._share_cache.clear()
     # The GameConfig copy for GETs: tests change the row and read it back at once.
     from app.services import game_config_service
 

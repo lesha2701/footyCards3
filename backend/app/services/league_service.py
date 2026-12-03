@@ -1,6 +1,7 @@
+import time
 from typing import Literal, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import CardSource, NotificationType, TransactionType
@@ -83,39 +84,61 @@ def _tier_for_rating(tiers: list[LeagueTier], rating: int) -> tuple[Optional[Lea
     return current, next_tier
 
 
+# Share of players per league is the same for everyone, so it is counted
+# once per LEAGUE_SHARE_TTL per worker, not on every home / league request
+# (it used to load every player into Python on each call and stalled the
+# event loop for all players under an ad-traffic spike, 2026-12-03).
+LEAGUE_SHARE_TTL = 300.0
+_share_cache: dict[tuple, tuple[float, dict[int, float]]] = {}
+
+
+async def _league_shares(db: AsyncSession, tiers: list[LeagueTier]) -> dict[int, float]:
+    """tier id -> % of eligible players (non-banned, non-admin — matching
+    every other leaderboard's population) whose floor-adjusted league is
+    that tier. One aggregate query: each player's effective rating is
+    max(total, highest claimed tier threshold), bucketed by the tiers'
+    min_rating bands the same way `_tier_for_rating` picks them."""
+    key = tuple((t.id, t.min_rating) for t in tiers)
+    now = time.monotonic()
+    hit = _share_cache.get(key)
+    if hit and hit[0] > now:
+        return hit[1]
+
+    total = total_rating_expr()
+    floor = func.coalesce(func.max(LeagueTier.min_rating), 0)
+    per_user = (
+        select(case((total > floor, total), else_=floor).label("eff"))
+        .select_from(User)
+        .outerjoin(UserLeagueRewardClaim, UserLeagueRewardClaim.user_id == User.id)
+        .outerjoin(LeagueTier, LeagueTier.id == UserLeagueRewardClaim.league_tier_id)
+        .where(User.is_banned.is_(False), User.is_admin.is_(False))
+        .group_by(User.id)
+        .subquery()
+    )
+    eff = per_user.c.eff
+    bands = []
+    for i, tier in enumerate(tiers):
+        cond = eff >= tier.min_rating
+        if i + 1 < len(tiers):
+            cond = and_(cond, eff < tiers[i + 1].min_rating)
+        bands.append(func.coalesce(func.sum(case((cond, 1), else_=0)), 0))
+    row = (await db.execute(select(func.count(), *bands).select_from(per_user))).one()
+    players = int(row[0])
+    shares = (
+        {t.id: round(int(n) / players * 100, 1) for t, n in zip(tiers, row[1:])} if players else {}
+    )
+    if len(_share_cache) > 50:
+        _share_cache.clear()
+    _share_cache[key] = (now + LEAGUE_SHARE_TTL, shares)
+    return shares
+
+
 async def _current_league_percent(
     db: AsyncSession, tiers: list[LeagueTier], current: Optional[LeagueTier]
 ) -> Optional[float]:
-    """Share of eligible players (non-banned, non-admin — matching every
-    other leaderboard's population) whose own floor-adjusted league equals
-    `current`. O(players x tiers) in Python rather than a correlated SQL
-    subquery — simple and plenty fast at this project's scale; revisit if
-    the player base grows large enough for this to show up in profiling."""
     if current is None or not tiers:
         return None
-
-    rows = (
-        await db.execute(
-            select(
-                total_rating_expr().label("total"),
-                func.coalesce(func.max(LeagueTier.min_rating), 0).label("floor"),
-            )
-            .select_from(User)
-            .outerjoin(UserLeagueRewardClaim, UserLeagueRewardClaim.user_id == User.id)
-            .outerjoin(LeagueTier, LeagueTier.id == UserLeagueRewardClaim.league_tier_id)
-            .where(User.is_banned.is_(False), User.is_admin.is_(False))
-            .group_by(User.id)
-        )
-    ).all()
-    if not rows:
-        return None
-
-    in_current = 0
-    for total, floor in rows:
-        bucket, _ = _tier_for_rating(tiers, max(total, floor))
-        if bucket is not None and bucket.id == current.id:
-            in_current += 1
-    return round(in_current / len(rows) * 100, 1)
+    return (await _league_shares(db, tiers)).get(current.id)
 
 
 async def league_of(db: AsyncSession, user: User) -> Optional[LeagueTier]:

@@ -609,3 +609,31 @@ async def test_backfill_commits_per_batch_and_is_resumable(client, db_session, b
         await db_session.execute(select(UserLeagueRewardClaim.user_id))
     ).scalars().all()
     assert len(claims_after_resume) == 4  # admin + 3 players, each exactly once
+
+
+async def test_current_league_percent_counts_sticky_floor_and_bands(db_session):
+    tier0 = LeagueTier(name="Дворовая лига", min_rating=0, sort_order=0)
+    tier1 = LeagueTier(name="Городская лига", min_rating=50, sort_order=1)
+    tier2 = LeagueTier(name="Областная лига", min_rating=100, sort_order=2)
+    db_session.add_all([tier0, tier1, tier2])
+    await db_session.commit()
+
+    low = await _make_user(db_session, 990031)        # 10 → tier0
+    mid = await _make_user(db_session, 990032)        # 70 → tier1
+    mid.tactics_rating = 70
+    dipped = await _make_user(db_session, 990033)     # 20 now, but claimed tier2 → stays in tier2
+    dipped.tactics_rating = 20
+    top = await _make_user(db_session, 990034)        # 150 → tier2
+    top.tactics_rating = 150
+    banned = await _make_user(db_session, 990035)     # not counted
+    banned.tactics_rating = 150
+    banned.is_banned = True
+    low.tactics_rating = 10
+    db_session.add_all([low, mid, dipped, top, banned])
+    await db_session.flush()
+    db_session.add(UserLeagueRewardClaim(user_id=dipped.id, league_tier_id=tier2.id, reward_coins=0))
+    await db_session.commit()
+
+    assert (await league_service.get_league_status(db_session, top)).current_league_percent == 50.0
+    assert (await league_service.get_league_status(db_session, mid)).current_league_percent == 25.0
+    assert (await league_service.get_league_status(db_session, low)).current_league_percent == 25.0
