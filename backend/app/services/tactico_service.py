@@ -1108,7 +1108,9 @@ async def get_stats(db: AsyncSession, user: User) -> TacticoStatsOut:
     )
 
 
-async def _hydrate_match(db: AsyncSession, match: TacticoMatch, viewer: User) -> TacticoMatchOut:
+async def _hydrate_match(
+    db: AsyncSession, match: TacticoMatch, viewer: User, badges: Optional[dict[int, Optional[dict]]] = None
+) -> TacticoMatchOut:
     state = match.server_state or {}
     side = "user" if viewer.id == match.user_id else "opponent"
 
@@ -1174,7 +1176,11 @@ async def _hydrate_match(db: AsyncSession, match: TacticoMatch, viewer: User) ->
         rating_delta = state.get("opponent_rating_delta", 0)
 
     return TacticoMatchOut(
-        **(await mascot_service.match_sides(db, viewer.id, opponent_user_id)),
+        **(
+            mascot_service.sides_from(badges, viewer.id, opponent_user_id)
+            if badges is not None
+            else await mascot_service.match_sides(db, viewer.id, opponent_user_id)
+        ),
         id=match.id,
         opponent_type=match.opponent_type,
         opponent_name=opponent_name,
@@ -1207,7 +1213,17 @@ async def list_matches(db: AsyncSession, user: User) -> list[TacticoMatchOut]:
         .order_by(TacticoMatch.created_at.desc())
     )
     matches = result.scalars().all()
-    return [await _hydrate_match(db, m, user) for m in matches]
+    # Everything the matches share is fetched once for the whole list, not
+    # per match: the challengers (into the identity map, so _hydrate_match's
+    # db.get is free) and every player's mascot badge — per-match lookups
+    # stalled the event loop for players with a long Тактико history
+    # (slow log 2026-12-03).
+    challenger_ids = {m.user_id for m in matches if m.user_id != user.id}
+    if challenger_ids:
+        await db.execute(select(User).where(User.id.in_(challenger_ids)))
+    player_ids = {uid for m in matches for uid in (m.user_id, m.opponent_user_id) if uid}
+    badges = await mascot_service.match_badges(db, [user.id, *player_ids])
+    return [await _hydrate_match(db, m, user, badges) for m in matches]
 
 
 async def get_match(db: AsyncSession, user: User, match_id: int) -> TacticoMatchOut:

@@ -478,13 +478,18 @@ async def match_badges(db: AsyncSession, user_ids: list[Optional[int]]) -> dict[
     return out
 
 
-async def match_sides(db: AsyncSession, viewer_id: int, opponent_user_id: Optional[int]) -> dict:
-    """`my_mascot` / `opponent_mascot` for a match payload (a bot has none)."""
-    badges = await match_badges(db, [viewer_id, opponent_user_id])
+def sides_from(badges: dict[int, Optional[dict]], viewer_id: int, opponent_user_id: Optional[int]) -> dict:
+    """`my_mascot` / `opponent_mascot` out of badges already fetched — a
+    list of matches asks `match_badges` once for every player in it."""
     return {
         "my_mascot": badges.get(viewer_id),
         "opponent_mascot": badges.get(opponent_user_id) if opponent_user_id else None,
     }
+
+
+async def match_sides(db: AsyncSession, viewer_id: int, opponent_user_id: Optional[int]) -> dict:
+    """`my_mascot` / `opponent_mascot` for a match payload (a bot has none)."""
+    return sides_from(await match_badges(db, [viewer_id, opponent_user_id]), viewer_id, opponent_user_id)
 
 
 # --- «Задание талисмана» -------------------------------------------------------------------
