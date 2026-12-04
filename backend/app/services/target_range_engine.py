@@ -20,7 +20,9 @@ from app.services import free_kick_3d_engine as fk
 
 R = fk.BALL_RADIUS
 BALL_Z = 14.0
-BACK_Z = -6.0
+# The goal stands at the back of the yard, the house behind it.
+GOAL_Z = -5.0
+BACK_Z = -9.0
 BACK_HEIGHT = 3.2
 SIDE_X = 15.0
 # The house wall's window (the anti-target), on z = BACK_Z.
@@ -59,11 +61,13 @@ WINDOW_POINTS = -30
 STRIKE_BONUS = 40  # all the bottles down
 DOMINO_BONUS = 20  # the whole wall of dummies down
 
-# The yard's fixed spots (x, z) for the standing targets, away from the
-# goal mouth and from each other.
-SPOTS = [(-4.8, 6.5), (4.8, 6.5), (-2.8, 9.5), (2.8, 9.5), (-5.8, 2.5), (5.8, 2.5), (-4.2, 4.0), (4.2, 4.0)]
+# A gallery, not a scatter: two stands in the near row (~10 m), two in the
+# middle row (~13 m), the bus crossing in front of the goal (~16 m), the goal
+# and the house at the back. Only what stands on each spot changes daily.
+SPOTS = [(-2.1, 4.5), (2.1, 4.5), (-4.6, 1.0), (4.6, 1.0)]
 STANDING = ["melon", "balloons", "coffee", "gong", "dummies", "pins", "bin"]
-MOVING = ["spidercam", "bus", "mascot"]
+# Besides the bus (always there): one of these.
+MOVING = ["spidercam", "mascot"]
 
 
 def _t(id_: str, kind: str, x: float, y: float, z: float, r: float, **extra) -> dict:
@@ -78,8 +82,8 @@ def _standing(group: str, x: float, z: float, rnd: random.Random) -> list[dict]:
     if group == "gong":
         return [_t("gong", "gong", x, 1.5, z, 0.55)]
     if group == "bin":
-        # The mouth; the lid opens and shuts (open while sin > 0.2).
-        return [_t("bin", "bin", x, 1.0, z, 0.3, period=2.4, phase=round(rnd.uniform(0, 6.28), 2))]
+        # The mouth; the lid opens and shuts (open half the time, sin > 0).
+        return [_t("bin", "bin", x, 1.0, z, 0.38, period=2.4, phase=round(rnd.uniform(0, 6.28), 2))]
     if group == "balloons":
         prize = rnd.randrange(4)
         out = []
@@ -89,8 +93,9 @@ def _standing(group: str, x: float, z: float, rnd: random.Random) -> list[dict]:
     if group == "dummies":
         # A row of five «wall» dummies across x: knock one, it and the ones
         # beyond it (away from the middle) go down like dominoes.
-        step = 0.62 if x < 0 else -0.62
-        return [_t(f"dummy{i}", "dummy", x + step * i, 0.0, z, 0.22, h=1.8, row=i) for i in range(5)]
+        # Centred on the spot; row 0 is the outer end — hit it and all five go.
+        step = 0.5 if x < 0 else -0.5
+        return [_t(f"dummy{i}", "dummy", x + step * (i - 2), 0.0, z, 0.22, h=1.8, row=i) for i in range(5)]
     if group == "pins":
         out, i = [], 0
         for row in range(3):
@@ -104,14 +109,16 @@ def _standing(group: str, x: float, z: float, rnd: random.Random) -> list[dict]:
 def _moving(kind: str, rnd: random.Random) -> list[dict]:
     phase = round(rnd.uniform(0, 6.28), 2)
     if kind == "spidercam":
-        return [_t("spidercam", "spidercam", 0, 4.3, 5.0, 0.4, amp=4.5, period=5.0, phase=phase)]
+        return [_t("spidercam", "spidercam", 0, 4.0, 1.5, 0.45, amp=4.0, period=6.0, phase=phase)]
     if kind == "mascot":
-        return [_t("mascot", "mascot", 0, 1.2, 2.0, 0.45, amp=2.6, period=3.2, phase=phase)]
+        # Runs between the middle-row stands.
+        return [_t("mascot", "mascot", 0, 1.2, 1.5, 0.5, amp=2.2, period=3.6, phase=phase)]
     if kind == "bus":
-        # The door (the target) and the body (it bounces) move together.
+        # «Parks» in front of the goal, door to the player: the door (the
+        # target, big and low) and the body (it bounces) move together.
         return [
-            _t("bus", "bus", 0, 0.95, -3.4, 0.5, amp=6.0, period=9.0, phase=phase),
-            _t("bus_body", "bus_body", 0, 1.3, -4.6, 1.25, amp=6.0, period=9.0, phase=phase, w=4.6, h=2.6),
+            _t("bus", "bus", 0, 1.0, -2.15, 0.65, amp=4.5, period=16.0, phase=phase),
+            _t("bus_body", "bus_body", 0, 1.3, -3.2, 1.25, amp=4.5, period=16.0, phase=phase, w=4.6, h=2.6),
         ]
     raise ValueError(kind)
 
@@ -119,18 +126,15 @@ def _moving(kind: str, rnd: random.Random) -> list[dict]:
 def day_layout(day_key: str) -> list[dict]:
     """The day's yard — the same for every player."""
     rnd = random.Random(f"target-range:{day_key}")
-    standing = rnd.sample(STANDING, 4)
-    moving = rnd.sample(MOVING, 2)
-    spots = rnd.sample(SPOTS, len(standing))
+    standing = rnd.sample(STANDING, len(SPOTS))
     targets: list[dict] = []
-    for group, (x, z) in zip(standing, spots):
+    for group, (x, z) in zip(standing, SPOTS):
         targets += _standing(group, x, z, rnd)
-    for kind in moving:
-        targets += _moving(kind, rnd)
+    targets += _moving("bus", rnd) + _moving(rnd.choice(MOVING), rnd)
     if rnd.random() < 0.6:
-        targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(1.5, 7.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
+        targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(2.5, 7.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
     if rnd.random() < 0.6:
-        targets.append(_t("pigeon", "pigeon", rnd.choice((-1, 1)) * rnd.uniform(0.8, 2.8), fk.GOAL_HEIGHT + 0.2, 0.0, 0.17))
+        targets.append(_t("pigeon", "pigeon", rnd.choice((-1, 1)) * rnd.uniform(0.8, 2.8), fk.GOAL_HEIGHT + 0.2, GOAL_Z, 0.17))
     return targets
 
 
@@ -140,11 +144,11 @@ def session_extras(seed: int) -> tuple[list[dict], int | None]:
     rnd = random.Random(seed)
     extra = []
     if rnd.random() < 0.1:
-        extra.append(_t("duck", "duck", rnd.choice((-1, 1)) * rnd.uniform(2.0, 5.0), 0.82, rnd.uniform(3.0, 8.0), 0.3))
+        extra.append(_t("duck", "duck", rnd.choice((-1, 1)) * rnd.uniform(0.8, 1.6), 0.82, 6.5, 0.3))
     drone_ball = None
     if rnd.random() < 0.35:
         drone_ball = rnd.randrange(2, 8)
-        extra.append(_t("drone", "drone", 0, 3.7, 3.0, 0.35, amp=5.0, period=4.0, phase=round(rnd.uniform(0, 6.28), 2)))
+        extra.append(_t("drone", "drone", 0, 3.4, 3.0, 0.4, amp=4.0, period=4.0, phase=round(rnd.uniform(0, 6.28), 2)))
     return extra, drone_ball
 
 
@@ -157,7 +161,7 @@ def position(target: dict, clock: float) -> tuple[float, float, float]:
 
 
 def bin_open(target: dict, clock: float) -> bool:
-    return math.sin(2 * math.pi * clock / target["period"] + target["phase"]) > 0.2
+    return math.sin(2 * math.pi * clock / target["period"] + target["phase"]) > 0.0
 
 
 @dataclass
@@ -263,7 +267,7 @@ def fly(swipe: fk.Swipe, rating: int, targets: list[dict], alive: set[str], cloc
             shot.path.append([round(px, 3), round(py, 3), round(pz, 3)])
             break
 
-        frame = fk._hit_frame(p)
+        frame = fk._hit_frame((px, py, pz - GOAL_Z))
         if frame:
             normal, push = frame
             px, py, pz = px + normal[0] * push, py + normal[1] * push, pz + normal[2] * push
@@ -275,7 +279,7 @@ def fly(swipe: fk.Swipe, rating: int, targets: list[dict], alive: set[str], cloc
             vx, vy, vz = after
 
         # Into the net: it stays there.
-        if prev_z > -R and pz <= -R and abs(px) < fk.GOAL_HALF_WIDTH - fk.POST_RADIUS and py < fk.GOAL_HEIGHT - fk.POST_RADIUS:
+        if prev_z > GOAL_Z - R and pz <= GOAL_Z - R and abs(px) < fk.GOAL_HALF_WIDTH - fk.POST_RADIUS and py < fk.GOAL_HEIGHT - fk.POST_RADIUS:
             shot.end = "net"
             shot.path.append([round(px, 3), round(py, 3), round(pz, 3)])
             break

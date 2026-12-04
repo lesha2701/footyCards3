@@ -13,7 +13,8 @@ import { playFreeKickSfx } from "@/lib/freeKick3d/sfx";
 
 export const BALL_R = 0.11;
 export const BALL_Z = 14;
-const BACK_Z = -6;
+const GOAL_Z = -5;
+const BACK_Z = -9;
 const BACK_H = 3.2;
 const GOAL_HW = 3.66;
 const GOAL_H = 2.44;
@@ -31,7 +32,7 @@ export function targetX(t: RangeTarget, clock: number): number {
 
 function binOpen(t: RangeTarget, clock: number): number {
   const s = Math.sin((2 * Math.PI * clock) / (t.period ?? 1) + (t.phase ?? 0));
-  return THREE.MathUtils.clamp((s - 0.05) / 0.3, 0, 1);
+  return THREE.MathUtils.clamp((s + 0.1) / 0.25, 0, 1);
 }
 
 export type LiveRangeShot = { id: number; data: RangeShot };
@@ -62,7 +63,7 @@ export default function TargetRangeScene(props: Props) {
     <Canvas
       dpr={[1, 1.75]}
       gl={{ antialias: true, powerPreference: "high-performance" }}
-      camera={{ position: [0, 4.6, 18.6], fov: 70, near: 0.1, far: 200 }}
+      camera={{ position: [0, 3.4, 19.4], fov: 70, near: 0.1, far: 200 }}
       style={{ position: "absolute", inset: 0 }}
     >
       <World {...props} />
@@ -75,11 +76,11 @@ function CameraRig() {
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
     const aspect = size.width / Math.max(1, size.height);
-    // Keep the yard's width in view on a tall phone: ~25° to each side.
-    const halfH = Math.atan(Math.tan(THREE.MathUtils.degToRad(25)) / aspect);
+    // Keep the gallery's width in view on a tall phone: ~19° to each side.
+    const halfH = Math.atan(Math.tan(THREE.MathUtils.degToRad(19)) / aspect);
     cam.fov = Math.max(50, Math.min(90, THREE.MathUtils.radToDeg(2 * halfH)));
-    cam.position.set(0, 4.6, 18.6);
-    cam.lookAt(0, 0.2, 2.5);
+    cam.position.set(0, 3.4, 19.4);
+    cam.lookAt(0, 1.0, 0);
     cam.updateProjectionMatrix();
   }, [camera, size]);
   return null;
@@ -125,9 +126,9 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
     switch (hit.kind) {
       case "crossbar":
         playFreeKickSfx("post");
-        addLabel(ballPos.x, GOAL_H + 0.5, 0, `Дзынь! +${pts}`, true);
+        addLabel(ballPos.x, GOAL_H + 0.5, GOAL_Z, `Дзынь! +${pts}`, true);
         if (hit.scared) f.down.set("pigeon", at);
-        f.bursts.push({ x: ballPos.x, y: GOAL_H, z: 0, color: "#ffffff", at, n: 10, spread: 1.2 });
+        f.bursts.push({ x: ballPos.x, y: GOAL_H, z: GOAL_Z, color: "#ffffff", at, n: 10, spread: 1.2 });
         return;
       case "post":
         playFreeKickSfx("post");
@@ -361,8 +362,8 @@ function Yard({ windowRect, windowBroken }: { windowRect: Props["windowRect"]; w
       <NeighbourWindow rect={windowRect} broken={windowBroken} />
       {/* Side fences. */}
       {[-15, 15].map((x) => (
-        <mesh key={x} position={[x, 0.6, 4]}>
-          <boxGeometry args={[0.15, 1.2, 20]} />
+        <mesh key={x} position={[x, 0.6, 3]}>
+          <boxGeometry args={[0.15, 1.2, 24]} />
           <meshStandardMaterial color="#d8c29b" />
         </mesh>
       ))}
@@ -405,7 +406,7 @@ function Goal() {
     return g;
   }, []);
   return (
-    <group>
+    <group position={[0, 0, GOAL_Z]}>
       {[-GOAL_HW, GOAL_HW].map((x) => (
         <mesh key={x} position={[x, GOAL_H / 2, 0]}>
           <cylinderGeometry args={[0.06, 0.06, GOAL_H, 12]} />
@@ -756,10 +757,17 @@ function Model({ t, lid, disc, rotors }: { t: RangeTarget } & Refs) {
       );
     case "bus":
       return (
-        <mesh position={[0, t.y, -0.36]}>
-          <boxGeometry args={[0.9, 1.5, 0.05]} />
-          <Std color="#1b1f2a" />
-        </mesh>
+        <group position={[0, t.y, -0.22]}>
+          {/* A lit-up open door: the target. */}
+          <mesh>
+            <boxGeometry args={[1.3, 1.7, 0.04]} />
+            <meshBasicMaterial color="#c6e63a" />
+          </mesh>
+          <mesh position={[0, 0, 0.025]}>
+            <boxGeometry args={[1.1, 1.5, 0.02]} />
+            <Std color="#141821" />
+          </mesh>
+        </group>
       );
     case "bus_body":
       return (
