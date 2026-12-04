@@ -1299,6 +1299,17 @@ export default function AdminGamesPage() {
               {field("zames_daily_limit", "Наградных замесов в день")}
             </div>
           </AdminSection>
+          <AdminSection title="Точно в цель" group="Игры и режимы">
+            <p className="mb-3 text-xs text-slate-500">
+              Футбольный тир: удары считает сервер. За заход платим очки / «очков за монету», не больше потолка; сверх
+              наградных заходов игра идёт только за таблицу дня.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              {field("range_daily_limit", "Наградных заходов в день")}
+              {field("range_points_per_coin", "Очков за 1 монету")}
+              {field("range_max_coins", "Потолок монет за заход")}
+            </div>
+          </AdminSection>
           <AdminSection title="Футбольное Стратего" group="Игры и режимы">
             <p className="mb-3 text-xs text-slate-500">
               Фишки: Кубок + стенки + Звезда + Провокатор + подкатчики + скорости + обычные игроки — все должны помещаться в

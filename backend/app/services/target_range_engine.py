@@ -1,0 +1,321 @@
+"""«Точно в цель» — a 3D shooting gallery with a football: the physics.
+
+Server-only: the client sends the swipe, this module flies the ball through
+the yard (the flight model of «Штрафной 3D» — free_kick_3d_engine.swipe_to_kick,
+the same drag / Magnus / bounces) and decides every hit; the client only
+plays back the sampled path and the hits it is handed.
+
+World: metres, y up. The ball starts at (0, r, BALL_Z) and is kicked towards
+−z. A goal stands on z = 0 (its bar is a target), the yard's back wall —
+a house with the neighbour's window — on z = BACK_Z. Targets are spheres or
+vertical capsules; moving ones slide along x by a sine of the run's clock
+(seconds since the run began — the client shows them on the same formula).
+"""
+
+import math
+import random
+from dataclasses import dataclass, field
+
+from app.services import free_kick_3d_engine as fk
+
+R = fk.BALL_RADIUS
+BALL_Z = 14.0
+BACK_Z = -6.0
+BACK_HEIGHT = 3.2
+SIDE_X = 15.0
+# The house wall's window (the anti-target), on z = BACK_Z.
+WINDOW = {"x0": 4.6, "x1": 6.4, "y0": 1.2, "y1": 2.4}
+# Wider aim than a free kick: the targets are all over the yard.
+AIM_SCALE = 2.8
+DT = fk.SIM_DT
+MAX_TIME = 3.0
+SAMPLE_EVERY = 4  # 240 Hz physics → 60 Hz path for the client
+
+BALLS = 10
+CROSSBAR_POINTS = 40
+RICOCHET_BONUS = 25
+PERFECT_BONUS = 100
+
+# kind → (points, behaviour). behaviour: "soft" the ball flies on (slowed),
+# "hard" it bounces off, "catch" it stays there, "anti" a penalty.
+KINDS: dict[str, dict] = {
+    "melon": {"points": 30, "hit": "soft", "keep": 0.7},
+    "balloon": {"points": 15, "hit": "soft", "keep": 0.95},
+    "coffee": {"points": 40, "hit": "soft", "keep": 0.9},
+    "gong": {"points": 25, "hit": "hard", "bounce": 0.35, "repeat": True},
+    "dummy": {"points": 10, "hit": "hard", "bounce": 0.3},
+    "pin": {"points": 8, "hit": "soft", "keep": 0.85},
+    "bin": {"points": 60, "hit": "catch"},
+    "spidercam": {"points": 80, "hit": "hard", "bounce": 0.3},
+    "bus": {"points": 70, "hit": "catch"},
+    "bus_body": {"points": 0, "hit": "hard", "bounce": 0.3, "repeat": True},
+    "mascot": {"points": 50, "hit": "hard", "bounce": 0.5},
+    "duck": {"points": 150, "hit": "soft", "keep": 0.8},
+    "drone": {"points": 100, "hit": "hard", "bounce": 0.3},
+    "cat": {"points": -10, "hit": "anti"},
+    "pigeon": {"points": 0, "hit": "anti"},
+}
+WINDOW_POINTS = -30
+STRIKE_BONUS = 40  # all the bottles down
+DOMINO_BONUS = 20  # the whole wall of dummies down
+
+# The yard's fixed spots (x, z) for the standing targets, away from the
+# goal mouth and from each other.
+SPOTS = [(-4.8, 6.5), (4.8, 6.5), (-2.8, 9.5), (2.8, 9.5), (-5.8, 2.5), (5.8, 2.5), (-4.2, 4.0), (4.2, 4.0)]
+STANDING = ["melon", "balloons", "coffee", "gong", "dummies", "pins", "bin"]
+MOVING = ["spidercam", "bus", "mascot"]
+
+
+def _t(id_: str, kind: str, x: float, y: float, z: float, r: float, **extra) -> dict:
+    return {"id": id_, "kind": kind, "x": round(x, 3), "y": round(y, 3), "z": round(z, 3), "r": r, **extra}
+
+
+def _standing(group: str, x: float, z: float, rnd: random.Random) -> list[dict]:
+    if group == "melon":
+        return [_t("melon", "melon", x, 0.78, z, 0.2)]
+    if group == "coffee":
+        return [_t("coffee", "coffee", x, 0.9, z, 0.1)]
+    if group == "gong":
+        return [_t("gong", "gong", x, 1.5, z, 0.55)]
+    if group == "bin":
+        # The mouth; the lid opens and shuts (open while sin > 0.2).
+        return [_t("bin", "bin", x, 1.0, z, 0.3, period=2.4, phase=round(rnd.uniform(0, 6.28), 2))]
+    if group == "balloons":
+        prize = rnd.randrange(4)
+        out = []
+        for i, (ox, oy) in enumerate(((-0.35, 2.1), (0.3, 2.3), (-0.1, 2.7), (0.4, 2.85))):
+            out.append(_t(f"balloon{i}", "balloon", x + ox, oy, z, 0.25, prize=("ball" if i == prize else None)))
+        return out
+    if group == "dummies":
+        # A row of five «wall» dummies across x: knock one, it and the ones
+        # beyond it (away from the middle) go down like dominoes.
+        step = 0.62 if x < 0 else -0.62
+        return [_t(f"dummy{i}", "dummy", x + step * i, 0.0, z, 0.22, h=1.8, row=i) for i in range(5)]
+    if group == "pins":
+        out, i = [], 0
+        for row in range(3):
+            for k in range(row + 1):
+                out.append(_t(f"pin{i}", "pin", x + (k - row / 2) * 0.24, 0.0, z - row * 0.24, 0.07, h=0.34))
+                i += 1
+        return out
+    raise ValueError(group)
+
+
+def _moving(kind: str, rnd: random.Random) -> list[dict]:
+    phase = round(rnd.uniform(0, 6.28), 2)
+    if kind == "spidercam":
+        return [_t("spidercam", "spidercam", 0, 4.3, 5.0, 0.4, amp=4.5, period=5.0, phase=phase)]
+    if kind == "mascot":
+        return [_t("mascot", "mascot", 0, 1.2, 2.0, 0.45, amp=2.6, period=3.2, phase=phase)]
+    if kind == "bus":
+        # The door (the target) and the body (it bounces) move together.
+        return [
+            _t("bus", "bus", 0, 0.95, -3.4, 0.5, amp=6.0, period=9.0, phase=phase),
+            _t("bus_body", "bus_body", 0, 1.3, -4.6, 1.25, amp=6.0, period=9.0, phase=phase, w=4.6, h=2.6),
+        ]
+    raise ValueError(kind)
+
+
+def day_layout(day_key: str) -> list[dict]:
+    """The day's yard — the same for every player."""
+    rnd = random.Random(f"target-range:{day_key}")
+    standing = rnd.sample(STANDING, 4)
+    moving = rnd.sample(MOVING, 2)
+    spots = rnd.sample(SPOTS, len(standing))
+    targets: list[dict] = []
+    for group, (x, z) in zip(standing, spots):
+        targets += _standing(group, x, z, rnd)
+    for kind in moving:
+        targets += _moving(kind, rnd)
+    if rnd.random() < 0.6:
+        targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(1.5, 7.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
+    if rnd.random() < 0.6:
+        targets.append(_t("pigeon", "pigeon", rnd.choice((-1, 1)) * rnd.uniform(0.8, 2.8), fk.GOAL_HEIGHT + 0.2, 0.0, 0.17))
+    return targets
+
+
+def session_extras(seed: int) -> tuple[list[dict], int | None]:
+    """A run's rare guests: the golden duck (one run in ten) and the drone
+    (on one ball of a run in three; index of that ball)."""
+    rnd = random.Random(seed)
+    extra = []
+    if rnd.random() < 0.1:
+        extra.append(_t("duck", "duck", rnd.choice((-1, 1)) * rnd.uniform(2.0, 5.0), 0.82, rnd.uniform(3.0, 8.0), 0.3))
+    drone_ball = None
+    if rnd.random() < 0.35:
+        drone_ball = rnd.randrange(2, 8)
+        extra.append(_t("drone", "drone", 0, 3.7, 3.0, 0.35, amp=5.0, period=4.0, phase=round(rnd.uniform(0, 6.28), 2)))
+    return extra, drone_ball
+
+
+def position(target: dict, clock: float) -> tuple[float, float, float]:
+    amp = target.get("amp")
+    if not amp:
+        return target["x"], target["y"], target["z"]
+    x = target["x"] + amp * math.sin(2 * math.pi * clock / target["period"] + target["phase"])
+    return x, target["y"], target["z"]
+
+
+def bin_open(target: dict, clock: float) -> bool:
+    return math.sin(2 * math.pi * clock / target["period"] + target["phase"]) > 0.2
+
+
+@dataclass
+class Shot:
+    path: list[list[float]]
+    hits: list[dict] = field(default_factory=list)
+    bounces: list[float] = field(default_factory=list)
+    end: str = "out"  # out | net | caught | stop
+
+
+def _touch(p, target: dict, clock: float):
+    """Contact normal, or None."""
+    cx, cy, cz = position(target, clock)
+    if target["kind"] == "bus_body":
+        # A box: w × h, 1.6 m deep.
+        hx, hy, hz = target["w"] / 2, target["h"] / 2, 0.8
+        qx = min(max(p[0], cx - hx), cx + hx)
+        qy = min(max(p[1], cy - hy), cy + hy)
+        qz = min(max(p[2], cz - hz), cz + hz)
+        dx, dy, dz = p[0] - qx, p[1] - qy, p[2] - qz
+        d2 = dx * dx + dy * dy + dz * dz
+        if d2 >= R * R:
+            return None
+        d = math.sqrt(d2) or 1
+        return (dx / d, dy / d, dz / d) if d2 > 0 else (0.0, 0.0, 1.0)
+    if "h" in target:
+        return fk._hit_vertical_capsule(p, cx, cz, cy + target["r"], cy + target["h"] - target["r"], target["r"])
+    return fk._hit_sphere(p, cx, cy, cz, target["r"])
+
+
+def fly(swipe: fk.Swipe, rating: int, targets: list[dict], alive: set[str], clock0: float) -> Shot:
+    """One kick through the yard. `alive` — ids still standing (this shot
+    knocks out the ones it hits); `clock0` — the run's clock at the kick."""
+    setup = fk.Setup(
+        seed=0, edge=fk.rating_edge(rating), ball=(0.0, R, BALL_Z), wall=[], wall_jump_at=99.0,
+        keeper_x=0.0, keeper_reaction=99.0, keeper_speed=0.0, aim_scale=AIM_SCALE,
+    )
+    (vx, vy, vz), (sx, sy, sz) = fk.swipe_to_kick(setup, swipe)
+    px, py, pz = setup.ball
+    shot = Shot(path=[[round(px, 3), round(py, 3), round(pz, 3)]])
+    last_hit: dict[str, float] = {}
+    max_steps = round(MAX_TIME / DT)
+    step = 0
+    while step < max_steps:
+        step += 1
+        t = step * DT
+        clock = clock0 + t
+        speed = math.sqrt(vx * vx + vy * vy + vz * vz)
+        mx = fk.MAGNUS_K * (sy * vz - sz * vy)
+        my = fk.MAGNUS_K * (sz * vx - sx * vz)
+        mz = fk.MAGNUS_K * (sx * vy - sy * vx)
+        vx += (-fk.DRAG_K * speed * vx + mx) * DT
+        vy += (-fk.GRAVITY - fk.DRAG_K * speed * vy + my) * DT
+        vz += (-fk.DRAG_K * speed * vz + mz) * DT
+        prev_z = pz
+        px, py, pz = px + vx * DT, py + vy * DT, pz + vz * DT
+        decay = 1 - fk.SPIN_DECAY_PER_S * DT
+        sx, sy, sz = sx * decay, sy * decay, sz * decay
+
+        if py < R:
+            py = R
+            if vy < -0.5:
+                shot.bounces.append(round(t, 3))
+                vx, vy, vz = vx * fk.GROUND_FRICTION, -vy * fk.GROUND_RESTITUTION, vz * fk.GROUND_FRICTION
+            else:
+                roll = 1 - 3 * fk.ROLL_DECAY_PER_S * DT
+                vx, vy, vz = vx * roll, 0.0, vz * roll
+
+        p = (px, py, pz)
+        stop = False
+        for target in targets:
+            tid = target["id"]
+            if tid not in alive:
+                continue
+            spec = KINDS[target["kind"]]
+            if t - last_hit.get(tid, -9) < 0.35:
+                continue
+            normal = _touch(p, target, clock)
+            if normal is None:
+                continue
+            kind = target["kind"]
+            if kind == "bin" and not bin_open(target, clock):
+                vx, vy, vz = fk._reflect((vx, vy, vz), normal, 0.4)
+                shot.hits.append({"t": round(t, 3), "id": tid, "kind": "bin_lid"})
+                last_hit[tid] = t  # the shut lid only clanks
+                continue
+            last_hit[tid] = t
+            if kind != "bus_body":
+                shot.hits.append({"t": round(t, 3), "id": tid, "kind": kind})
+            if not spec.get("repeat"):
+                alive.discard(tid)
+            behaviour = spec["hit"]
+            if behaviour == "soft":
+                k = spec["keep"]
+                vx, vy, vz = vx * k, vy * k, vz * k
+            elif behaviour in ("hard", "anti"):
+                vx, vy, vz = fk._reflect((vx, vy, vz), normal, spec.get("bounce", 0.3))
+            elif behaviour == "catch":
+                shot.end = "caught"
+                stop = True
+                break
+        if stop:
+            shot.path.append([round(px, 3), round(py, 3), round(pz, 3)])
+            break
+
+        frame = fk._hit_frame(p)
+        if frame:
+            normal, push = frame
+            px, py, pz = px + normal[0] * push, py + normal[1] * push, pz + normal[2] * push
+            after = fk._reflect((vx, vy, vz), normal, fk.POST_RESTITUTION)
+            if after != (vx, vy, vz) and t - last_hit.get("frame", -9) > 0.2:
+                last_hit["frame"] = t
+                on_bar = normal[1] != 0 and abs(normal[0]) < 1e-9
+                shot.hits.append({"t": round(t, 3), "id": "crossbar" if on_bar else "post", "kind": "crossbar" if on_bar else "post"})
+            vx, vy, vz = after
+
+        # Into the net: it stays there.
+        if prev_z > -R and pz <= -R and abs(px) < fk.GOAL_HALF_WIDTH - fk.POST_RADIUS and py < fk.GOAL_HEIGHT - fk.POST_RADIUS:
+            shot.end = "net"
+            shot.path.append([round(px, 3), round(py, 3), round(pz, 3)])
+            break
+
+        # The house wall: the window breaks, the rest bounces.
+        if pz <= BACK_Z + R and vz < 0 and py < BACK_HEIGHT and abs(px) < SIDE_X:
+            if WINDOW["x0"] <= px <= WINDOW["x1"] and WINDOW["y0"] <= py <= WINDOW["y1"] and "window" in alive:
+                alive.discard("window")
+                shot.hits.append({"t": round(t, 3), "id": "window", "kind": "window"})
+                vx, vy, vz = vx * 0.3, vy * 0.3, -vz * 0.2
+            else:
+                vx, vy, vz = fk._reflect((vx, vy, vz), (0.0, 0.0, 1.0), 0.45)
+            pz = BACK_Z + R
+
+        if step % SAMPLE_EVERY == 0:
+            shot.path.append([round(px, 3), round(py, 3), round(pz, 3)])
+        if abs(px) > SIDE_X + 3 or pz > BALL_Z + 4 or pz < BACK_Z - 3:
+            shot.end = "out"
+            break
+        if py <= R + 1e-6 and vx * vx + vz * vz < 6.0:
+            shot.end = "stop"
+            break
+    return shot
+
+
+def domino_falls(targets: list[dict], first: dict, alive: set[str]) -> list[str]:
+    """The dummies beyond the one hit (same row, higher index) fall too."""
+    return [
+        t["id"] for t in targets
+        if t["kind"] == "dummy" and t["row"] > first["row"] and t["id"] in alive
+    ]
+
+
+def pin_falls(targets: list[dict], hit_ids: list[str], alive: set[str]) -> list[str]:
+    """A falling bottle takes its neighbours (within 0.3 m) down with it — once."""
+    pins = {t["id"]: t for t in targets if t["kind"] == "pin"}
+    down = []
+    for hid in hit_ids:
+        h = pins[hid]
+        for pid, p in pins.items():
+            if pid in alive and pid not in down and math.hypot(p["x"] - h["x"], p["z"] - h["z"]) < 0.3:
+                down.append(pid)
+    return down

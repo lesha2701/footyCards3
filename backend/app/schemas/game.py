@@ -390,6 +390,7 @@ class GameLimitsOut(BaseModel):
     otvetka: int = 0
     fergie_time: int = 0
     zames: int = 0
+    target_range: int = 0
     lucky_board: int = 0
     lucky_board_hourly_limit: int = 0
     # When a game's hourly cap is used up: the moment it frees up again

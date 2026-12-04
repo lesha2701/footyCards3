@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends
+from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user
@@ -91,6 +92,7 @@ from app.services import (
     one_on_one_service,
     fergie_service,
     zames_service,
+    target_range_service,
     otvetka_service,
     pairs_service,
     penalty_service,
@@ -383,6 +385,32 @@ async def zames_finish(
 ):
     await check_rate_limit(f"zames_finish:{user.id}", max_calls=20, window_seconds=60)
     return await zames_service.finish(db, user, session_id, payload)
+
+# --- «Точно в цель» ---
+
+class TargetRangeShotIn(FreeKick3DShotRequest):
+    # The run's clock at the kick (ms since the run began) — places the moving targets.
+    clock_ms: int = Field(ge=0, le=3_600_000)
+
+
+@router.get("/target-range/info")
+async def target_range_info(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await target_range_service.info(db, user)
+
+
+@router.post("/target-range/start")
+async def target_range_start(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"target_range_start:{user.id}", max_calls=20, window_seconds=60)
+    return await target_range_service.start(db, user)
+
+
+@router.post("/target-range/{session_id}/shot")
+async def target_range_shot(
+    session_id: int, payload: TargetRangeShotIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+):
+    await check_rate_limit(f"target_range_shot:{user.id}", max_calls=60, window_seconds=60)
+    return await target_range_service.shoot(db, user, session_id, payload, payload.clock_ms)
+
 
 # --- Найди пару (card pairs memory match) ---
 

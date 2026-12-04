@@ -1,0 +1,99 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.core.exceptions import ConflictError
+from app.models.game import GameSession
+from app.models.user import User
+from app.services import free_kick_3d_engine as fk
+from app.services import game_limits_service, target_range_engine as engine, target_range_service as svc
+from app.services.game_config_service import get_config
+
+
+class _Swipe:
+    def __init__(self, dx, dy, curve=0, duration_ms=200):
+        self.dx, self.dy, self.curve, self.duration_ms = dx, dy, curve, duration_ms
+
+
+async def _user(db, telegram_id=9400) -> User:
+    user = User(telegram_id=telegram_id, username=f"u{telegram_id}", first_name="T",
+                created_at=datetime.now(timezone.utc) - timedelta(days=1))
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+async def _age(db, session_id: int, seconds: float = 5) -> None:
+    session = await db.get(GameSession, session_id)
+    state = dict(session.server_state)
+    back = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+    state["issued_at"] = back
+    state["started_at"] = (datetime.now(timezone.utc) - timedelta(seconds=seconds + 60)).isoformat()
+    session.server_state = state
+    await db.commit()
+
+
+def test_the_day_layout_is_the_same_for_everyone_and_changes_daily():
+    a = engine.day_layout("2026-12-04")
+    assert a == engine.day_layout("2026-12-04")
+    assert a != engine.day_layout("2026-12-05")
+    assert {t["kind"] for t in a} & {"melon", "balloon", "coffee", "gong", "dummy", "pin", "bin"}
+
+
+def test_a_shot_into_the_goal_ends_in_the_net_and_the_bar_is_a_target():
+    shot = engine.fly(fk.Swipe(0, -200, 0, 150), 80, [], set(), 0)
+    assert shot.end == "net" and not shot.hits
+    bar = engine.fly(fk.Swipe(0, -280, 0, 150), 80, [], set(), 0)
+    assert any(h["kind"] == "crossbar" for h in bar.hits)
+
+
+def test_dummies_fall_like_dominoes():
+    targets = engine._standing("dummies", -6.0, 1.0, __import__("random").Random(1))
+    alive = {t["id"] for t in targets}
+    falls = engine.domino_falls(targets, targets[2], alive)
+    assert falls == ["dummy3", "dummy4"]
+
+
+@pytest.mark.asyncio
+async def test_a_full_run_pays_by_score_within_the_cap(db_session):
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    out = await svc.start(db_session, user)
+    assert out["balls"] == engine.BALLS and out["targets"]
+    with pytest.raises(ConflictError):
+        await svc.shoot(db_session, user, out["session_id"], _Swipe(0, -300), 1000)
+    result = None
+    for i in range(30):
+        await _age(db_session, out["session_id"])
+        result = await svc.shoot(db_session, user, out["session_id"], _Swipe(0, -280, 0, 150), 2000 + i * 3000)
+        assert result["path"] and result["ball"] == i + 1
+        if result["finished"]:
+            break
+    assert result["finished"]
+    assert result["reward_coins"] == min(config.range_max_coins, result["score"] // config.range_points_per_coin)
+    assert result["top"][0]["is_me"]
+    info = await svc.info(db_session, user)
+    assert info["rewarded_left"] == config.range_daily_limit - 1
+    assert info["best_score"] == result["score"]
+    with pytest.raises(ConflictError):
+        await svc.shoot(db_session, user, out["session_id"], _Swipe(0, -300), 99000)
+    limits = game_limits_service.get_remaining_plays(user, config)
+    assert limits.target_range == config.hourly_game_limit - 1
+
+
+@pytest.mark.asyncio
+async def test_the_neighbours_window_costs_points_and_the_streak(db_session):
+    user = await _user(db_session, 9401)
+    state = {"targets": [], "bar_x2": False, "streak": 2, "scoring_shots": 2, "balls": 10, "strike": False}
+    shot = engine.Shot(path=[], hits=[{"t": 0.5, "id": "window", "kind": "window"}])
+    result = svc._score_hits(state, shot, {"window"})
+    assert result["points"] == engine.WINDOW_POINTS and result["anti"]
+    assert state["streak"] == 0
+    # Two targets with one ball, third scoring shot in a row: ricochet bonus, ×2.
+    state = {"targets": [{"id": "melon", "kind": "melon"}, {"id": "gong", "kind": "gong"}], "bar_x2": False,
+             "streak": 2, "scoring_shots": 2, "balls": 10, "strike": False}
+    shot = engine.Shot(path=[], hits=[{"t": 0.3, "id": "melon", "kind": "melon"}, {"t": 0.5, "id": "gong", "kind": "gong"}])
+    result = svc._score_hits(state, shot, {"melon", "gong"})
+    assert result["points"] == (30 + 25 + engine.RICOCHET_BONUS) * 2
+    assert user.id
