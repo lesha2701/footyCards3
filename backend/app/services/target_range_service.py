@@ -211,6 +211,8 @@ def _score_hits(state: dict, shot: engine.Shot, alive: set[str]) -> dict:
         elif kind in ("cat", "pigeon"):
             pts = engine.KINDS[kind]["points"]
             anti = True
+        elif kind == "chicken":
+            pts = engine.chicken_points(hit.get("distance", 0))
         else:
             pts = engine.KINDS[kind]["points"]
             if kind == "balloon" and by_id[hit["id"]].get("prize") == "ball":

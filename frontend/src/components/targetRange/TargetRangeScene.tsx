@@ -26,6 +26,15 @@ export function clockNow(c: RunClock, now = performance.now()): number {
   return c.base + (c.at === null ? 0 : (now - c.at) / 1000);
 }
 
+/** Where a moving target is on the run clock (x, z). */
+export function targetPos(t: RangeTarget, clock: number): [number, number] {
+  if (t.ax) {
+    const a = (2 * Math.PI * clock) / (t.period ?? 1) + (t.phase ?? 0);
+    return [t.x + t.ax * Math.sin(a), t.z + (t.az ?? 0) * Math.sin(2 * a)];
+  }
+  return [targetX(t, clock), t.z];
+}
+
 export function targetX(t: RangeTarget, clock: number): number {
   return t.amp ? t.x + t.amp * Math.sin((2 * Math.PI * clock) / (t.period ?? 1) + (t.phase ?? 0)) : t.x;
 }
@@ -54,6 +63,8 @@ type Fx = {
   struck: Map<string, number>;
   bursts: { x: number; y: number; z: number; color: string; at: number; n: number; spread: number }[];
   ballHidden: boolean;
+  /** Knocked-flying targets (the chicken): the flight path from its hit time. */
+  flights: Map<string, { at: number; path: [number, number, number][] }>;
 };
 
 type Label = { key: number; x: number; y: number; z: number; text: string; good: boolean };
@@ -87,7 +98,7 @@ function CameraRig() {
 }
 
 function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive, onShotDone }: Props) {
-  const fx = useRef<Fx>({ down: new Map(initiallyDown.map((id) => [id, -1e6])), struck: new Map(), bursts: [], ballHidden: false });
+  const fx = useRef<Fx>({ down: new Map(initiallyDown.map((id) => [id, -1e6])), struck: new Map(), bursts: [], ballHidden: false, flights: new Map() });
   const [labels, setLabels] = useState<Label[]>([]);
   const [windowBroken, setWindowBroken] = useState(initiallyDown.includes("window"));
   const labelKey = useRef(0);
@@ -119,9 +130,8 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
     const f = fx.current;
     const t = byId.get(hit.id);
     const clock = clockNow(clockRef.current, at);
-    const tx = t ? targetX(t, clock) : ballPos.x;
+    const [tx, tz] = t ? targetPos(t, clock) : [ballPos.x, ballPos.z];
     const ty = t ? t.y + (t.h ? t.h * 0.6 : 0) : ballPos.y;
-    const tz = t ? t.z : ballPos.z;
     const pts = hit.points ?? 0;
     switch (hit.kind) {
       case "crossbar":
@@ -205,6 +215,23 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
         burst("#ffd23f", 30, 2.2);
         addLabel(tx, 1.4, tz, `ЗОЛОТАЯ УТКА! +${pts}`, true);
         break;
+      case "rubber_duck":
+        playFreeKickSfx("post");
+        burst("#6fc6ff", 22, 1.8);
+        addLabel(tx, 1.1, tz, `Пи-и-ик! +${pts}`, true);
+        break;
+      case "chicken": {
+        playFreeKickSfx("laugh");
+        burst("#ffffff", 26, 1.6);
+        if (hit.flight) f.flights.set(t.id, { at, path: hit.flight });
+        const land = hit.flight?.[hit.flight.length - 1];
+        const flyMs = ((hit.flight?.length ?? 1) / SAMPLE_HZ) * 1000;
+        window.setTimeout(
+          () => addLabel(land?.[0] ?? tx, 1.4, land?.[2] ?? tz, `Ко-ко! ${hit.distance ?? 0} м · +${pts}`, true),
+          flyMs,
+        );
+        break;
+      }
       case "cat":
         playFreeKickSfx("laugh");
         addLabel(tx, t.y + 0.8, tz, `Мяу!! ${pts}, комбо сгорело`, false);
@@ -480,6 +507,8 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
   const lid = useRef<THREE.Group>(null);
   const disc = useRef<THREE.Group>(null);
   const rotors = useRef<THREE.Group>(null);
+  const wings = useRef<THREE.Group>(null);
+  const head = useRef<THREE.Group>(null);
 
   useFrame((_, dt) => {
     const g = root.current;
@@ -490,7 +519,27 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
     const downAt = fx.current.down.get(t.id);
     const since = downAt === undefined ? -1 : (now - downAt) / 1000;
     const down = since >= 0;
-    g.position.x = targetX(t, clock);
+    const flight = fx.current.flights.get(t.id);
+    if (flight && since >= 0) {
+      // Knocked flying: follow the server's path, flapping and spinning, then lie there dazed.
+      const i = Math.min(flight.path.length - 1, Math.floor(since * SAMPLE_HZ));
+      const p = flight.path[i];
+      g.position.set(p[0], p[1] - t.y, p[2]);
+      const landed = i >= flight.path.length - 1;
+      b.rotation.set(landed ? 0 : since * 9, landed ? 0.6 : since * 5, landed ? Math.PI / 2 : 0);
+      if (wings.current) wings.current.rotation.z = landed ? 0 : Math.sin(now / 40) * 0.9;
+      return;
+    }
+    const [px, pz] = targetPos(t, clock);
+    if (t.ax) {
+      // Walk: face the way it goes, bob and peck.
+      const [nx, nz] = targetPos(t, clock + 0.05);
+      g.rotation.y = Math.atan2(nx - px, nz - pz);
+      b.position.y = Math.abs(Math.sin(now / 130)) * 0.05;
+      if (head.current) head.current.rotation.x = Math.max(0, Math.sin(now / 260)) * 0.6;
+    }
+    g.position.x = px;
+    g.position.z = pz;
     if (t.kind === "bin" && lid.current) lid.current.rotation.x = -binOpen(t, clock) * 1.9;
     if (rotors.current) rotors.current.rotation.y += dt * 40;
     if (t.kind === "gong" && disc.current) {
@@ -556,7 +605,7 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
   return (
     <group ref={root} position={[t.x, 0, t.z]}>
       <group ref={body}>
-        <Model t={t} lid={lid} disc={disc} rotors={rotors} />
+        <Model t={t} lid={lid} disc={disc} rotors={rotors} wings={wings} head={head} />
       </group>
       {t.kind !== "spidercam" && t.kind !== "drone" && t.kind !== "pigeon" && t.kind !== "cat" && t.kind !== "bus" && (
         <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, 0]}>
@@ -572,14 +621,100 @@ type Refs = {
   lid: MutableRefObject<THREE.Group | null>;
   disc: MutableRefObject<THREE.Group | null>;
   rotors: MutableRefObject<THREE.Group | null>;
+  wings: MutableRefObject<THREE.Group | null>;
+  head: MutableRefObject<THREE.Group | null>;
 };
 
 function Std({ color, ...rest }: { color: string; metalness?: number; roughness?: number; emissive?: string }) {
   return <meshStandardMaterial color={color} {...rest} />;
 }
 
-function Model({ t, lid, disc, rotors }: { t: RangeTarget } & Refs) {
+function Model({ t, lid, disc, rotors, wings, head }: { t: RangeTarget } & Refs) {
   switch (t.kind) {
+    case "rubber_duck":
+      return (
+        <group>
+          {/* A kids' paddling pool. */}
+          <mesh position={[0, 0.09, 0]} rotation-x={Math.PI / 2}>
+            <torusGeometry args={[0.62, 0.09, 10, 28]} />
+            <Std color="#ff5a8a" />
+          </mesh>
+          <mesh rotation-x={-Math.PI / 2} position={[0, 0.07, 0]}>
+            <circleGeometry args={[0.6, 28]} />
+            <Std color="#5cc8ff" roughness={0.1} metalness={0.2} />
+          </mesh>
+          <mesh position={[0, t.y, 0]} scale={[1.25, 0.8, 1]}>
+            <sphereGeometry args={[t.r, 20, 16]} />
+            <Std color="#ffd21f" roughness={0.35} />
+          </mesh>
+          <mesh position={[0, t.y + t.r * 0.95, t.r * 0.3]}>
+            <sphereGeometry args={[t.r * 0.6, 18, 14]} />
+            <Std color="#ffd21f" roughness={0.35} />
+          </mesh>
+          <mesh position={[0, t.y + t.r * 0.88, t.r * 0.95]} rotation-x={Math.PI / 2}>
+            <coneGeometry args={[t.r * 0.25, t.r * 0.6, 10]} />
+            <Std color="#ff7a1a" />
+          </mesh>
+          {[-1, 1].map((sx) => (
+            <mesh key={sx} position={[sx * t.r * 0.25, t.y + t.r * 1.1, t.r * 0.78]}>
+              <sphereGeometry args={[t.r * 0.08, 8, 8]} />
+              <meshBasicMaterial color="#111" />
+            </mesh>
+          ))}
+        </group>
+      );
+    case "chicken":
+      return (
+        <group>
+          {[-0.08, 0.08].map((x) => (
+            <mesh key={x} position={[x, 0.1, 0]}>
+              <cylinderGeometry args={[0.018, 0.018, 0.2, 6]} />
+              <Std color="#f0a020" />
+            </mesh>
+          ))}
+          <mesh position={[0, t.y, 0]} scale={[0.85, 0.8, 1.1]}>
+            <sphereGeometry args={[t.r, 18, 14]} />
+            <Std color="#fbfbf5" roughness={0.9} />
+          </mesh>
+          {/* Tail. */}
+          <mesh position={[0, t.y + 0.12, -t.r * 0.95]} rotation-x={-0.6}>
+            <coneGeometry args={[0.12, 0.25, 8]} />
+            <Std color="#f1f1ea" roughness={0.9} />
+          </mesh>
+          <group ref={wings} position={[0, t.y + 0.02, 0]}>
+            {[-1, 1].map((sx) => (
+              <mesh key={sx} position={[sx * t.r * 0.82, 0, -0.02]} scale={[0.25, 0.6, 0.9]}>
+                <sphereGeometry args={[t.r * 0.7, 12, 10]} />
+                <Std color="#ecece4" roughness={0.9} />
+              </mesh>
+            ))}
+          </group>
+          <group ref={head} position={[0, t.y + t.r * 0.75, t.r * 0.75]}>
+            <mesh position={[0, 0.06, 0.02]}>
+              <sphereGeometry args={[0.12, 14, 12]} />
+              <Std color="#fbfbf5" roughness={0.9} />
+            </mesh>
+            <mesh position={[0, 0.2, 0]}>
+              <boxGeometry args={[0.03, 0.09, 0.14]} />
+              <Std color="#e3262b" />
+            </mesh>
+            <mesh position={[0, 0.05, 0.14]} rotation-x={Math.PI / 2}>
+              <coneGeometry args={[0.035, 0.08, 8]} />
+              <Std color="#f0a020" />
+            </mesh>
+            <mesh position={[0, -0.02, 0.11]}>
+              <sphereGeometry args={[0.03, 8, 8]} />
+              <Std color="#e3262b" />
+            </mesh>
+            {[-1, 1].map((sx) => (
+              <mesh key={sx} position={[sx * 0.07, 0.09, 0.08]}>
+                <sphereGeometry args={[0.018, 6, 6]} />
+                <meshBasicMaterial color="#111" />
+              </mesh>
+            ))}
+          </group>
+        </group>
+      );
     case "melon":
       return (
         <group>

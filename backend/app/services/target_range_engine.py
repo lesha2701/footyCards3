@@ -54,6 +54,9 @@ KINDS: dict[str, dict] = {
     "mascot": {"points": 50, "hit": "hard", "bounce": 0.5},
     "duck": {"points": 150, "hit": "soft", "keep": 0.8},
     "drone": {"points": 100, "hit": "hard", "bounce": 0.3},
+    "rubber_duck": {"points": 25, "hit": "soft", "keep": 0.85},
+    # Knocked flying: points by how far it lands (chicken_points).
+    "chicken": {"points": 0, "hit": "launch", "bounce": 0.25},
     "cat": {"points": -10, "hit": "anti"},
     "pigeon": {"points": 0, "hit": "anti"},
 }
@@ -123,6 +126,42 @@ def _moving(kind: str, rnd: random.Random) -> list[dict]:
     raise ValueError(kind)
 
 
+def chicken_points(distance: float) -> int:
+    """The farther the chicken flies, the more: 10 + 8 a metre, up to 200."""
+    return min(200, 10 + round(8 * distance))
+
+
+def fly_chicken(start: tuple[float, float, float], ball_v: tuple[float, float, float]) -> tuple[list[list[float]], float]:
+    """The chicken's flight after the ball hits it: most of the ball's
+    momentum plus a hop, then gravity and a lot of air drag (feathers).
+    Samples at 60 Hz and the distance (m, on the ground) it covered."""
+    x, y, z = start
+    vx, vy, vz = ball_v[0] * 0.75, abs(ball_v[1]) * 0.5 + 3.5 + 0.12 * math.hypot(ball_v[0], ball_v[2]), ball_v[2] * 0.75
+    path = [[round(x, 3), round(y, 3), round(z, 3)]]
+    drag = 0.08
+    step = 0
+    while step < 240 * 4:
+        step += 1
+        speed = math.sqrt(vx * vx + vy * vy + vz * vz)
+        vx -= drag * speed * vx * DT
+        vy -= (fk.GRAVITY + drag * speed * vy) * DT
+        vz -= drag * speed * vz * DT
+        x, y, z = x + vx * DT, y + vy * DT, z + vz * DT
+        if z < BACK_Z + 0.3:  # the house wall
+            z, vz = BACK_Z + 0.3, -vz * 0.3
+        if abs(x) > SIDE_X - 0.3:
+            x, vx = math.copysign(SIDE_X - 0.3, x), -vx * 0.3
+        if y <= 0.3:
+            y = 0.3
+            if step % SAMPLE_EVERY:
+                path.append([round(x, 3), round(y, 3), round(z, 3)])
+            break
+        if step % SAMPLE_EVERY == 0:
+            path.append([round(x, 3), round(y, 3), round(z, 3)])
+    path[-1][1] = 0.3
+    return path, math.hypot(x - start[0], z - start[2])
+
+
 def day_layout(day_key: str) -> list[dict]:
     """The day's yard — the same for every player."""
     rnd = random.Random(f"target-range:{day_key}")
@@ -131,6 +170,10 @@ def day_layout(day_key: str) -> list[dict]:
     for group, (x, z) in zip(standing, SPOTS):
         targets += _standing(group, x, z, rnd)
     targets += _moving("bus", rnd) + _moving(rnd.choice(MOVING), rnd)
+    # Always there: the rubber duck in its paddling pool right in front, and
+    # the chicken strolling a figure eight between the rows.
+    targets.append(_t("rubber_duck", "rubber_duck", rnd.choice((-1, 1)) * 1.1, 0.28, 8.6, 0.24))
+    targets.append(_t("chicken", "chicken", 0, 0.32, 2.8, 0.3, ax=3.4, az=0.9, period=14.0, phase=round(rnd.uniform(0, 6.28), 2)))
     if rnd.random() < 0.6:
         targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(2.5, 7.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
     if rnd.random() < 0.6:
@@ -153,6 +196,10 @@ def session_extras(seed: int) -> tuple[list[dict], int | None]:
 
 
 def position(target: dict, clock: float) -> tuple[float, float, float]:
+    if target.get("ax"):
+        # A figure eight: x swings once, z twice per lap.
+        a = 2 * math.pi * clock / target["period"] + target["phase"]
+        return target["x"] + target["ax"] * math.sin(a), target["y"], target["z"] + target["az"] * math.sin(2 * a)
     amp = target.get("amp")
     if not amp:
         return target["x"], target["y"], target["z"]
@@ -259,6 +306,10 @@ def fly(swipe: fk.Swipe, rating: int, targets: list[dict], alive: set[str], cloc
                 vx, vy, vz = vx * k, vy * k, vz * k
             elif behaviour in ("hard", "anti"):
                 vx, vy, vz = fk._reflect((vx, vy, vz), normal, spec.get("bounce", 0.3))
+            elif behaviour == "launch":
+                flight, distance = fly_chicken(position(target, clock), (vx, vy, vz))
+                shot.hits[-1].update(flight=flight, distance=round(distance, 1))
+                vx, vy, vz = fk._reflect((vx * 0.6, vy * 0.6, vz * 0.6), normal, spec["bounce"])
             elif behaviour == "catch":
                 shot.end = "caught"
                 stop = True

@@ -2,7 +2,7 @@ import { api } from "@/lib/api";
 
 export type RangeTargetKind =
   | "melon" | "balloon" | "coffee" | "gong" | "dummy" | "pin" | "bin" | "spidercam" | "bus" | "bus_body"
-  | "mascot" | "duck" | "drone" | "cat" | "pigeon";
+  | "mascot" | "duck" | "drone" | "cat" | "pigeon" | "rubber_duck" | "chicken";
 
 export type RangeTarget = {
   id: string;
@@ -13,6 +13,9 @@ export type RangeTarget = {
   r: number;
   /** Moving targets: x + amp·sin(2π·clock/period + phase). The bin's lid uses period/phase too. */
   amp?: number;
+  /** The chicken's figure eight: x ± ax·sin(a), z ± az·sin(2a). */
+  ax?: number;
+  az?: number;
   period?: number;
   phase?: number;
   h?: number;
@@ -30,6 +33,9 @@ export type RangeHit = {
   prize?: "ball";
   strike?: boolean;
   scared?: "pigeon";
+  /** The chicken's flight (60 Hz samples) and how far it landed, m. */
+  flight?: [number, number, number][];
+  distance?: number;
 };
 
 export type RangeTop = { rank: number; name: string; score: number; is_me: boolean };

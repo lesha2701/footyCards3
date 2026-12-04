@@ -97,3 +97,13 @@ async def test_the_neighbours_window_costs_points_and_the_streak(db_session):
     result = svc._score_hits(state, shot, {"melon", "gong"})
     assert result["points"] == (30 + 25 + engine.RICOCHET_BONUS) * 2
     assert user.id
+
+
+def test_chicken_flies_further_for_more_points():
+    from app.services import target_range_engine as engine
+
+    _, short = engine.fly_chicken((0.0, 0.32, 3.0), (0.0, 2.0, -8.0))
+    _, far = engine.fly_chicken((0.0, 0.32, 3.0), (0.0, 4.0, -22.0))
+    assert far > short > 0
+    assert engine.chicken_points(far) > engine.chicken_points(short)
+    assert engine.chicken_points(1000) == 200
