@@ -1278,7 +1278,7 @@ export default function AdminGamesPage() {
               {field("tactico_max_diamond_cards", "Макс. диамантовых карт в составе")}
             </div>
           </AdminSection>
-          <AdminSection title="Ферги Тайм" group="Игры и режимы">
+          <AdminSection title="Хрюкбол" group="Игры и режимы">
             <p className="mb-3 text-xs text-slate-500">
               Матч идёт на телефоне, счёт сервер не видит: плата одна и та же за любой матч, сыгранный до конца.
             </p>

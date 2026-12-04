@@ -182,8 +182,8 @@ export default function PlayPage() {
       description: "Матч из 10 случайных эпизодов: ты забил — соперник отвечает", limitKey: "otvetka",
     },
     {
-      path: "/play/fergie-time", art: artOf("fergie-time"), Icon: IconBall, tint: "bg-red-600", title: "Ферги Тайм", group: "quick", time: "4 мин", bot: true,
-      description: "Матч 11 на 11 в 3D: концовка при 0:0, вырви победу в добавленное время", limitKey: "fergie_time",
+      path: "/play/pigball", art: artOf("pigball"), Icon: IconBall, tint: "bg-pink-500", title: "Хрюкбол", group: "quick", time: "2 мин", bot: true,
+      description: "Пляжный футбол 4 на 4: поросята против кабанов, борта вместо аутов и суперудар", limitKey: "fergie_time",
     },
     {
       path: "/play/zames", art: artOf("zames"), Icon: IconBall, tint: "bg-orange-600", title: "Замес", group: "quick", time: "3 мин", bot: true,

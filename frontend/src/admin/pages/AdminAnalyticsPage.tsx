@@ -241,6 +241,7 @@ const SECTION_LABELS: Record<string, string> = {
   "play/one-on-one": "Атака 1 на 1",
   "play/otvetka": "Ответка",
   "play/fergie-time": "Ферги Тайм",
+  "play/pigball": "Хрюкбол",
   "play/zames": "Замес",
   "play/hangman": "Футбольные буквы",
   "play/blackjack": "21: Добавленное время",

@@ -1,4 +1,4 @@
-"""«Ферги Тайм» (docs/match-3d.md): the match runs on the phone. The server
+"""«Хрюкбол» (code still `fergie`; it took «Ферги Тайм»'s place, docs/match-3d.md): the match runs on the phone. The server
 records that it was played to the end and pays a flat fee for it
 (GameConfig.fergie_match_coins, up to fergie_daily_limit a day), the same for a
 win and a defeat.
@@ -26,7 +26,7 @@ from app.services.game_config_service import get_config
 from app.services.wallet_service import credit_coins, lock_user_for_update
 
 # lib/match3d MATCH_SECONDS is 200 of game time, which the screen plays at 0.85.
-MIN_SECONDS = 150
+MIN_SECONDS = 60
 
 
 def _now() -> datetime:
@@ -107,7 +107,7 @@ async def finish(db: AsyncSession, user: User, session_id: int) -> FergieFinishO
     if reward > 0:
         await credit_coins(
             db, locked, reward, TransactionType.game_reward,
-            "Награда за Ферги Тайм", related_object_type="game_session", related_object_id=session.id,
+            "Награда за Хрюкбол", related_object_type="game_session", related_object_id=session.id,
         )
     # «won» is the only finished status a played match has here: it says the
     # game was played out, not who won it.

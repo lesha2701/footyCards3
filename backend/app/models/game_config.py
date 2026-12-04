@@ -16,7 +16,7 @@ NEWBIE_DEFAULT_TASKS = [
     {"code": "wheel", "label": "Крутани Колесо фортуны", "mode": "wheel", "path": "/wheel", "coins": 1000},
     {"code": "one_on_one", "label": "Разыграй «Атаку 1 на 1»", "mode": "game:one_on_one", "path": "/play/one-on-one", "coins": 1000},
     {"code": "otvetka", "label": "Сыграй «Ответку»", "mode": "game:otvetka", "path": "/play/otvetka", "coins": 1000},
-    {"code": "fergie_time", "label": "Вырви победу в «Ферги Тайм»", "mode": "game:fergie_time", "path": "/play/fergie-time", "coins": 1000},
+    {"code": "fergie_time", "label": "Сыграй в «Хрюкбол» до конца", "mode": "game:fergie_time", "path": "/play/pigball", "coins": 1000},
 ]
 
 # «Табло удачи» default table (lucky_board_service.py; the 0312 migration

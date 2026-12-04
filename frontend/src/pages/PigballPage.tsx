@@ -3,13 +3,14 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { finishFergieTime, startFergieTime } from "@/api/games";
-import Match3DGame from "@/components/match3d/Match3DGame";
+import PigballGame from "@/components/pigball/PigballGame";
 import { useAuthStore } from "@/store/authStore";
 
-/** «Ферги Тайм»: a short 11-a-side match in landscape. The server records a
- * match played to the end and pays its flat fee; those calls never get in the
- * way of the match itself. */
-export default function Match3DPage() {
+/** «Хрюкбол»: beach football four a side, in landscape. It took «Ферги
+ * Тайм»'s place and its server side (`/games/fergie-time`): the server records
+ * a match played to the end and pays its flat fee; those calls never get in
+ * the way of the match itself. */
+export default function PigballPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const updateBalance = useAuthStore((s) => s.updateBalance);
@@ -39,5 +40,5 @@ export default function Match3DPage() {
     });
   };
 
-  return <Match3DGame onExit={() => navigate("/play")} onKickOff={kickOff} onFullTime={fullTime} reward={reward} />;
+  return <PigballGame onExit={() => navigate("/play")} onKickOff={kickOff} onFullTime={fullTime} reward={reward} />;
 }
