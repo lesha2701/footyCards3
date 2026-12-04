@@ -412,10 +412,14 @@ class GameConfig(TimestampMixin, Base):
     otvetka_loss_coins: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     otvetka_bot_goal_pct: Mapped[int] = mapped_column(Integer, default=35, nullable=False)
     otvetka_bot_penalty_pct: Mapped[int] = mapped_column(Integer, default=70, nullable=False)
-    # «Ферги Тайм» (fergie_service): a flat fee for a match played to the end,
-    # whatever the score (the server can't see it), up to the daily cap.
+    # «Хрюкбол» (fergie_service, code still «fergie»): a flat fee for a match
+    # played to the end, whatever the score (the server can't see it), up to the
+    # daily and the hourly cap of rewarded matches; past them a rewarded match
+    # is bought for fergie_extra_stars ⭐, as many as one likes.
     fergie_match_coins: Mapped[int] = mapped_column(Integer, default=150, nullable=False)
     fergie_daily_limit: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    fergie_hourly_limit: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
+    fergie_extra_stars: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     # «Замес» (zames_service): the brawl runs on the phone; a finished run pays
     # a base fee plus a fee per cleared wave (waves capped by zames_max_waves).
     zames_base_coins: Mapped[int] = mapped_column(Integer, default=40, nullable=False)

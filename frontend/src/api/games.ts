@@ -290,7 +290,24 @@ export async function startFergieTime(): Promise<{ session_id: number }> {
   return data;
 }
 
-export type FergieFinish = { reward_coins: number; new_balance: number; daily_cap_reached: boolean };
+export type FergieFinish = { reward_coins: number; new_balance: number; daily_cap_reached: boolean; bonus_matches: number };
+
+/** «Хрюкбол»: rewarded matches left today / this hour, bought ones, the price of one more. */
+export type FergieStatus = {
+  daily_limit: number; daily_left: number; hourly_limit: number; hourly_left: number;
+  retry_after_seconds: number; bonus_matches: number; extra_stars: number; match_coins: number;
+};
+
+export async function fetchFergieStatus(): Promise<FergieStatus> {
+  const { data } = await api.get<FergieStatus>("/games/fergie-time/status");
+  return data;
+}
+
+/** One more rewarded match: a Telegram Stars invoice (pay via payShopWithStars). */
+export async function createFergieStarsInvoice(): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>("/games/fergie-time/stars-invoice");
+  return data;
+}
 
 export async function finishFergieTime(sessionId: number): Promise<FergieFinish> {
   const { data } = await api.post<FergieFinish>(`/games/fergie-time/${sessionId}/finish`);

@@ -1285,6 +1285,8 @@ export default function AdminGamesPage() {
             <div className="grid grid-cols-2 gap-3">
               {field("fergie_match_coins", "Монет за матч")}
               {field("fergie_daily_limit", "Наградных матчей в день")}
+              {field("fergie_hourly_limit", "Наградных матчей в час")}
+              {field("fergie_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
             </div>
           </AdminSection>
           <AdminSection title="Замес" group="Игры и режимы">

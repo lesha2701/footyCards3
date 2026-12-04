@@ -32,7 +32,24 @@ const measure = (): Box => {
 /** A touch in the box's own axes: rotated 90° clockwise, its x runs down the screen. */
 const toBox = (box: Box, x: number, y: number) => (box.rotated ? { x: y, y: window.innerWidth - x } : { x, y: y });
 
-function Final({ end, reward, onAgain, onExit }: { end: GameEnd; reward?: string | null; onAgain: () => void; onExit: () => void }) {
+/** What the rewarded matches look like for the player, and the button to buy one more. */
+export type Rewards = { text: string; buy: string | null; onBuy: () => void; busy: boolean };
+
+function RewardsLine({ rewards, dark }: { rewards?: Rewards; dark?: boolean }) {
+  if (!rewards) return null;
+  return (
+    <div style={{ marginTop: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexWrap: "wrap", fontSize: 12, fontWeight: 700 }}>
+      <span style={{ opacity: 0.85 }}>{rewards.text}</span>
+      {rewards.buy && (
+        <button type="button" disabled={rewards.busy} onClick={rewards.onBuy} style={{ padding: "6px 10px", borderRadius: 9, border: 0, fontSize: 12, fontWeight: 800, background: dark ? "rgba(255,255,255,.2)" : "#ff5c8a", color: "#fff", opacity: rewards.busy ? 0.6 : 1 }}>
+          {rewards.busy ? "Покупка…" : rewards.buy}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Final({ end, reward, rewards, onAgain, onExit }: { end: GameEnd; reward?: string | null; rewards?: Rewards; onAgain: () => void; onExit: () => void }) {
   const t = end.s.teams;
   const won = end.g0 > end.g1, draw = end.g0 === end.g1;
   const row = (name: string, a: string | number, b: string | number) => (
@@ -52,6 +69,7 @@ function Final({ end, reward, onAgain, onExit }: { end: GameEnd; reward?: string
         {row("Владение", `${Math.round((t[0].possTicks / poss) * 100)}%`, `${Math.round((t[1].possTicks / poss) * 100)}%`)}
         {row("Отборы", t[0].tackles, t[1].tackles)}
         {reward && <div style={{ marginTop: 8, fontSize: 13, fontWeight: 700, color: "#ffd23f" }}>{reward}</div>}
+        <RewardsLine rewards={rewards} dark />
         <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
           <button type="button" onClick={onExit} style={{ flex: 1, padding: 11, borderRadius: 10, border: 0, background: "rgba(255,255,255,.18)", color: "#fff", fontWeight: 700 }}>Выйти</button>
           <button type="button" onClick={onAgain} style={{ flex: 1, padding: 11, borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>Ещё матч</button>
@@ -61,9 +79,9 @@ function Final({ end, reward, onAgain, onExit }: { end: GameEnd; reward?: string
   );
 }
 
-type Props = { onExit: () => void; demo?: boolean; onGame?: (g: MatchGame) => void; onKickOff?: () => void; onFullTime?: () => void; reward?: string | null };
+type Props = { onExit: () => void; demo?: boolean; onGame?: (g: MatchGame) => void; onKickOff?: () => void; onFullTime?: () => void; reward?: string | null; rewards?: Rewards };
 
-export default function PigballGame({ onExit, demo = false, onGame, onKickOff, onFullTime, reward }: Props) {
+export default function PigballGame({ onExit, demo = false, onGame, onKickOff, onFullTime, reward, rewards }: Props) {
   const [box, setBox] = useState<Box>(measure);
   const [stage, setStage] = useState<"intro" | "loading" | "play" | "end">(demo ? "loading" : "intro");
   const [share, setShare] = useState(0);
@@ -227,6 +245,7 @@ export default function PigballGame({ onExit, demo = false, onGame, onKickOff, o
                 <button type="button" onClick={onExit} style={{ padding: "11px 18px", borderRadius: 10, border: 0, background: "rgba(0,0,0,.08)", color: "#1b2a3a", fontWeight: 700 }}>Назад</button>
                 <button type="button" onClick={start} style={{ padding: "11px 26px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>На пляж!</button>
               </div>
+              <RewardsLine rewards={rewards} />
             </div>
           </div>
         )}
@@ -254,7 +273,7 @@ export default function PigballGame({ onExit, demo = false, onGame, onKickOff, o
             <button type="button" onClick={() => pause(false)} style={{ padding: "12px 26px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>Продолжить</button>
           </div>
         )}
-        {stage === "end" && end && <Final end={end} reward={reward} onAgain={again} onExit={onExit} />}
+        {stage === "end" && end && <Final end={end} reward={reward} rewards={rewards} onAgain={again} onExit={onExit} />}
       </div>
     </div>
   );
