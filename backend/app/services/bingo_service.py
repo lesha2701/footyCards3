@@ -64,7 +64,7 @@ DEFAULT_POOL: list[dict] = [
     {"metric": "game:saboteur", "label": "Игры «Саботёр»", "path": "/play/saboteur", "min": 2, "max": 4},
     {"metric": "game:one_on_one", "label": "Атаки 1 на 1", "path": "/play/one-on-one", "min": 2, "max": 4},
     {"metric": "game:otvetka", "label": "Матчи «Ответки»", "path": "/play/otvetka", "min": 1, "max": 3},
-    {"metric": "game:fergie_time", "label": "Матчи «Ферги Тайм»", "path": "/play/fergie-time", "min": 1, "max": 2},
+    {"metric": "game:fergie_time", "label": "Матчи «Хрюкбол»", "path": "/play/pigball", "min": 1, "max": 2},
     {"metric": PACKS, "label": "Открытые паки", "path": "/packs", "min": 2, "max": 4},
 ]
 FREE_CELL = {"metric": FREE, "label": "Бесплатная клетка", "target": 1}

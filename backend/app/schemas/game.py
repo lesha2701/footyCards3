@@ -580,16 +580,31 @@ class OtvetkaClaimOut(BaseModel):
     prospect_xp: Optional[int] = None
 
 
-# --- «Ферги Тайм» ---
+# --- «Хрюкбол» (code «fergie») ---
+
+class FergieStatusOut(BaseModel):
+    """Rewarded matches left: today, this hour, bought; and the price of one more."""
+    daily_limit: int
+    daily_left: int
+    hourly_limit: int
+    hourly_left: int
+    retry_after_seconds: int
+    bonus_matches: int
+    extra_stars: int
+    match_coins: int
+
 
 class FergieStartOut(BaseModel):
     session_id: int
+    # This match is paid for out of the bought ones.
+    bonus: bool = False
 
 
 class FergieFinishOut(BaseModel):
     reward_coins: int
     new_balance: int
     daily_cap_reached: bool
+    bonus_matches: int = 0
 
 
 # --- «Замес» ---

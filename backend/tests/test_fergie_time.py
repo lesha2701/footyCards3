@@ -8,7 +8,7 @@ from app.models.game import GameSession
 from app.models.game_config import NEWBIE_DEFAULT_TASKS
 from app.models.task import TaskDefinition
 from app.models.user import User
-from app.services import fergie_service, newbie_service, task_service
+from app.services import fergie_service, newbie_service, shop_product_service, task_service
 from app.services.game_config_service import get_config
 
 
@@ -64,7 +64,7 @@ async def test_finishing_is_retryable_and_counts_once(db_session):
 async def test_a_match_pays_the_flat_fee_up_to_the_daily_cap(db_session):
     user = await _user(db_session)
     config = await get_config(db_session)
-    config.fergie_match_coins, config.fergie_daily_limit = 150, 2
+    config.fergie_match_coins, config.fergie_daily_limit, config.fergie_hourly_limit = 150, 2, 10
     await db_session.commit()
     start = (await db_session.get(User, user.id)).balance
 
@@ -100,7 +100,7 @@ async def test_a_blocked_player_gets_nothing(db_session):
 async def test_the_hourly_cap_stops_a_start(db_session):
     user = await _user(db_session)
     config = await get_config(db_session)
-    config.hourly_game_limit = 1
+    config.fergie_hourly_limit = 1
     await db_session.commit()
     await fergie_service.start(db_session, user)
     with pytest.raises(ConflictError):
@@ -133,6 +133,7 @@ async def test_a_played_task_counts_games_from_its_assignment(db_session):
     await _task(db_session, "played:game:fergie_time", 2)
     config = await get_config(db_session)
     config.task_daily_slots, config.task_weekly_slots = 1, 0
+    config.fergie_hourly_limit = 10
     await db_session.commit()
 
     def only(listing):
@@ -162,3 +163,93 @@ def test_the_debut_path_tries_the_new_modes():
     assert all(t["mode"] in modes for t in NEWBIE_DEFAULT_TASKS)
     assert {"game:fergie_time", "game:otvetka", "game:one_on_one"} <= {t["mode"] for t in NEWBIE_DEFAULT_TASKS}
     assert GameType.fergie_time.value == "fergie_time"
+
+
+async def _back_dated(db, user):
+    out = await fergie_service.start(db, user)
+    session = await db.get(GameSession, out.session_id)
+    session.created_at = session.created_at - timedelta(seconds=fergie_service.MIN_SECONDS + 1)
+    await db.commit()
+    return out
+
+
+@pytest.mark.asyncio
+async def test_its_own_hourly_cap_is_two_by_default(db_session):
+    user = await _user(db_session)
+    assert (await get_config(db_session)).fergie_hourly_limit == 2
+    st = await fergie_service.status(db_session, user)
+    assert (st.daily_left, st.hourly_left, st.bonus_matches, st.extra_stars) == (5, 2, 0, 1)
+    await fergie_service.start(db_session, user)
+    await fergie_service.start(db_session, user)
+    with pytest.raises(ConflictError):
+        await fergie_service.start(db_session, user)
+    assert (await fergie_service.status(db_session, user)).hourly_left == 0
+
+
+@pytest.mark.asyncio
+async def test_a_bought_match_plays_past_the_hour_and_pays(db_session):
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_hourly_limit, config.fergie_match_coins = 1, 200
+    await db_session.commit()
+    first = await _back_dated(db_session, user)
+    await fergie_service.finish(db_session, user, first.session_id)
+    with pytest.raises(ConflictError):
+        await fergie_service.start(db_session, user)
+    # One bought, then played at once: it pays, and doesn't take a daily one.
+    assert (await fergie_service.deliver_extra_stars(db_session, user))["bonus_matches"] == 1
+    await db_session.commit()
+    second = await _back_dated(db_session, user)
+    assert second.bonus
+    done = await fergie_service.finish(db_session, user, second.session_id)
+    assert done.reward_coins == 200 and done.bonus_matches == 0
+    assert (await db_session.get(User, user.id)).fergie_rewarded_attempts_today == 1
+
+
+@pytest.mark.asyncio
+async def test_a_bought_match_pays_past_the_day(db_session):
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_daily_limit, config.fergie_hourly_limit = 1, 10
+    await db_session.commit()
+    first = await _back_dated(db_session, user)
+    await fergie_service.finish(db_session, user, first.session_id)
+    second = await _back_dated(db_session, user)
+    assert (await fergie_service.finish(db_session, user, second.session_id)).reward_coins == 0
+    await fergie_service.deliver_extra_stars(db_session, user)
+    await fergie_service.deliver_extra_stars(db_session, user)
+    await db_session.commit()
+    third = await _back_dated(db_session, user)
+    done = await fergie_service.finish(db_session, user, third.session_id)
+    assert done.reward_coins == config.fergie_match_coins and not done.daily_cap_reached and done.bonus_matches == 1
+
+
+@pytest.mark.asyncio
+async def test_a_bought_match_walked_out_of_goes_back(db_session):
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_hourly_limit = 0
+    await db_session.commit()
+    await fergie_service.deliver_extra_stars(db_session, user)
+    await db_session.commit()
+    first = await fergie_service.start(db_session, user)
+    assert first.bonus
+    assert (await db_session.get(User, user.id)).fergie_bonus_matches == 0
+    # Walked out of: the next kick-off gets it back and plays it, not a second one.
+    await fergie_service.deliver_extra_stars(db_session, user)
+    await db_session.commit()
+    second = await fergie_service.start(db_session, user)
+    assert second.bonus
+    assert (await db_session.get(GameSession, first.session_id)).status == GameSessionStatus.expired
+    assert (await db_session.get(User, user.id)).fergie_bonus_matches == 1
+
+
+@pytest.mark.asyncio
+async def test_the_stars_product_has_no_cap_and_checks_the_price(db_session):
+    user = await _user(db_session)
+    product, stars, _, description = await fergie_service.extra_stars_order(db_session, user)
+    assert (product, stars) == ("pigball_match:1", 1) and "монет" in description
+    for _ in range(30):
+        assert await fergie_service.validate_extra_stars(db_session, 1) == (True, "")
+    assert (await fergie_service.validate_extra_stars(db_session, 2))[0] is False
+    assert shop_product_service.LABELS["pigball_match"] == "Хрюкбол: ещё матч"

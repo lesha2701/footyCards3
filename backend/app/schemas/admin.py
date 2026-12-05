@@ -656,6 +656,8 @@ class GameConfigOut(BaseModel):
     otvetka_bot_penalty_pct: int = 70
     fergie_match_coins: int = 150
     fergie_daily_limit: int = 5
+    fergie_hourly_limit: int = 2
+    fergie_extra_stars: int = 1
     zames_base_coins: int = 40
     zames_wave_coins: int = 20
     zames_max_waves: int = 6
@@ -1628,6 +1630,8 @@ class GameConfigUpdate(BaseModel):
     otvetka_bot_penalty_pct: Optional[int] = Field(default=None, ge=0, le=100)
     fergie_match_coins: Optional[int] = Field(default=None, ge=0)
     fergie_daily_limit: Optional[int] = Field(default=None, ge=0)
+    fergie_hourly_limit: Optional[int] = Field(default=None, ge=0)
+    fergie_extra_stars: Optional[int] = Field(default=None, ge=1)
     zames_base_coins: Optional[int] = Field(default=None, ge=0)
     zames_wave_coins: Optional[int] = Field(default=None, ge=0)
     zames_max_waves: Optional[int] = Field(default=None, ge=1, le=50)

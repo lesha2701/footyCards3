@@ -1,18 +1,22 @@
-"""«Ферги Тайм» (docs/match-3d.md): the match runs on the phone. The server
+"""«Хрюкбол» (code still `fergie`; it took «Ферги Тайм»'s place, docs/match-3d.md): the match runs on the phone. The server
 records that it was played to the end and pays a flat fee for it
 (GameConfig.fergie_match_coins, up to fergie_daily_limit a day), the same for a
 win and a defeat.
 
 The score stays on the client: nothing here replays the match, so nothing may
 depend on it. What the server does know is the clock: a match can't be over
-sooner than `MIN_SECONDS` after its start. The usual counters: the shared hourly
-cap of matches and a daily cap of rewarded ones; past it the match still counts
-for tasks, it just pays nothing.
+sooner than `MIN_SECONDS` after its start. Two caps on rewarded matches, its
+own hourly one (GameConfig.fergie_hourly_limit) and a daily one; past either
+the match is still played and counts for tasks, it just pays nothing — unless
+the player has bought rewarded matches for Stars (`fergie_extra_stars` ⭐ each,
+shop_product "pigball_match:1", no cap on how many): a bought match is taken
+at the kick-off when the hour's are used up, or at the final whistle when the
+day's are, and pays like any other. A bought match walked out of goes back.
 """
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
@@ -20,13 +24,13 @@ from app.core.timeutil import ensure_aware, local_today
 from app.models.enums import GameSessionStatus, GameType, TransactionType
 from app.models.game import GameSession
 from app.models.user import User
-from app.schemas.game import FergieFinishOut, FergieStartOut
+from app.schemas.game import FergieFinishOut, FergieStartOut, FergieStatusOut
 from app.services.club_pass_service import extra_rewarded_attempts
 from app.services.game_config_service import get_config
 from app.services.wallet_service import credit_coins, lock_user_for_update
 
 # lib/match3d MATCH_SECONDS is 200 of game time, which the screen plays at 0.85.
-MIN_SECONDS = 150
+MIN_SECONDS = 60
 
 
 def _now() -> datetime:
@@ -40,6 +44,15 @@ def _ensure_daily_reset(db: AsyncSession, user: User) -> None:
         user.fergie_rewarded_attempts_today = 0
         user.fergie_attempts_reset_at = _now()
         db.add(user)
+
+
+def _hour(user: User) -> tuple[int, int]:
+    """(rewarded matches started this hour, seconds until the hour is over)."""
+    now = _now()
+    started = user.fergie_hour_started_at
+    if started is None or now - ensure_aware(started) >= timedelta(hours=1):
+        return 0, 0
+    return user.fergie_hourly_attempts, max(0, int((timedelta(hours=1) - (now - ensure_aware(started))).total_seconds()))
 
 
 def _take_hourly_attempt(db: AsyncSession, user: User, limit: int) -> None:
@@ -58,24 +71,60 @@ def _take_hourly_attempt(db: AsyncSession, user: User, limit: int) -> None:
     db.add(user)
 
 
+async def _daily_cap(db: AsyncSession, user: User, config) -> int:
+    return config.fergie_daily_limit + await extra_rewarded_attempts(
+        db, user.id, config, game="fergie", used=user.fergie_rewarded_attempts_today, base=config.fergie_daily_limit)
+
+
+async def status(db: AsyncSession, user: User) -> FergieStatusOut:
+    config = await get_config(db)
+    used_hour, wait = _hour(user)
+    today = local_today()
+    reset_day = local_today(user.fergie_attempts_reset_at) if user.fergie_attempts_reset_at else None
+    used_day = user.fergie_rewarded_attempts_today if reset_day == today else 0
+    cap = await _daily_cap(db, user, config)
+    return FergieStatusOut(
+        daily_limit=cap, daily_left=max(0, cap - used_day),
+        hourly_limit=config.fergie_hourly_limit, hourly_left=max(0, config.fergie_hourly_limit - used_hour),
+        retry_after_seconds=wait, bonus_matches=user.fergie_bonus_matches,
+        extra_stars=config.fergie_extra_stars, match_coins=config.fergie_match_coins,
+    )
+
+
 async def start(db: AsyncSession, user: User) -> FergieStartOut:
     config = await get_config(db)
     locked = await lock_user_for_update(db, user.id)
-    _take_hourly_attempt(db, locked, config.hourly_game_limit)
     _ensure_daily_reset(db, locked)
-    # Walked out of the last one: it stays unplayed.
-    await db.execute(
-        update(GameSession)
-        .where(
+    # Walked out of the last one: it stays unplayed (and a bought one goes back).
+    stale = (await db.execute(
+        select(GameSession).where(
             GameSession.user_id == locked.id, GameSession.game_type == GameType.fergie_time,
             GameSession.status == GameSessionStatus.in_progress,
-        )
-        .values(status=GameSessionStatus.expired)
+        ).with_for_update()
+    )).scalars().all()
+    for old in stale:
+        if isinstance(old.server_state, dict) and old.server_state.get("bonus"):
+            locked.fergie_bonus_matches += 1
+        old.status = GameSessionStatus.expired
+        db.add(old)
+    bonus = False
+    try:
+        _take_hourly_attempt(db, locked, config.fergie_hourly_limit)
+    except ConflictError:
+        # The hour's are used up: a bought match plays now, or none pays.
+        if locked.fergie_bonus_matches <= 0:
+            await db.commit()
+            raise
+        locked.fergie_bonus_matches -= 1
+        bonus = True
+    session = GameSession(
+        user_id=locked.id, game_type=GameType.fergie_time, status=GameSessionStatus.in_progress,
+        server_state={"bonus": True} if bonus else None,
     )
-    session = GameSession(user_id=locked.id, game_type=GameType.fergie_time, status=GameSessionStatus.in_progress)
     db.add(session)
+    db.add(locked)
     await db.commit()
-    return FergieStartOut(session_id=session.id)
+    return FergieStartOut(session_id=session.id, bonus=bonus)
 
 
 async def finish(db: AsyncSession, user: User, session_id: int) -> FergieFinishOut:
@@ -98,16 +147,21 @@ async def finish(db: AsyncSession, user: User, session_id: int) -> FergieFinishO
         raise ConflictError("Матч ещё не мог закончиться")
 
     _ensure_daily_reset(db, locked)
-    cap = config.fergie_daily_limit + await extra_rewarded_attempts(
-        db, locked.id, config, game="fergie", used=locked.fergie_rewarded_attempts_today, base=config.fergie_daily_limit)
-    capped = locked.fergie_rewarded_attempts_today >= cap
+    bought = isinstance(session.server_state, dict) and bool(session.server_state.get("bonus"))
+    capped = False
+    if not bought:
+        capped = locked.fergie_rewarded_attempts_today >= await _daily_cap(db, locked, config)
+        if capped and locked.fergie_bonus_matches > 0:
+            # The day's are used up: a bought one pays for this match.
+            locked.fergie_bonus_matches -= 1
+            capped = False
+        elif not capped:
+            locked.fergie_rewarded_attempts_today += 1
     reward = 0 if capped or locked.game_rewards_blocked else config.fergie_match_coins
-    if not capped:
-        locked.fergie_rewarded_attempts_today += 1
     if reward > 0:
         await credit_coins(
             db, locked, reward, TransactionType.game_reward,
-            "Награда за Ферги Тайм", related_object_type="game_session", related_object_id=session.id,
+            "Награда за Хрюкбол", related_object_type="game_session", related_object_id=session.id,
         )
     # «won» is the only finished status a played match has here: it says the
     # game was played out, not who won it.
@@ -119,4 +173,34 @@ async def finish(db: AsyncSession, user: User, session_id: int) -> FergieFinishO
     db.add(locked)
     await db.commit()
     await db.refresh(locked)
-    return FergieFinishOut(reward_coins=reward, new_balance=locked.balance, daily_cap_reached=capped)
+    return FergieFinishOut(reward_coins=reward, new_balance=locked.balance, daily_cap_reached=capped, bonus_matches=locked.fergie_bonus_matches)
+
+
+# --- a rewarded match for Stars (shop_product "pigball_match:1") ---
+
+async def extra_stars_order(db: AsyncSession, user: User) -> tuple[str, int, str, str]:
+    """(product, stars, title, description) for shop_product_service.create_invoice."""
+    config = await get_config(db)
+    if config.fergie_extra_stars <= 0:
+        raise ConflictError("Сейчас купить матч за звёзды нельзя")
+    return (
+        "pigball_match:1", config.fergie_extra_stars, "Хрюкбол: ещё матч",
+        f"«Хрюкбол»: ещё один матч с наградой {config.fergie_match_coins} монет, можно сыграть сразу.",
+    )
+
+
+async def validate_extra_stars(db: AsyncSession, stars_amount: int) -> tuple[bool, str]:
+    """Pre-checkout: only the price (there's no cap on bought matches)."""
+    config = await get_config(db)
+    if config.fergie_extra_stars <= 0 or config.fergie_extra_stars != stars_amount:
+        return False, "Цена изменилась — открой покупку заново"
+    return True, ""
+
+
+async def deliver_extra_stars(db: AsyncSession, user: User) -> dict:
+    """Paid: banks one rewarded match (never refuses — the payment is taken).
+    The caller holds the invoice's row lock and commits."""
+    locked = await lock_user_for_update(db, user.id)
+    locked.fergie_bonus_matches += 1
+    db.add(locked)
+    return {"kind": "pigball_match", "bonus_matches": locked.fergie_bonus_matches}

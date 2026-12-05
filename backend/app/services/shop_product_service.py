@@ -12,7 +12,7 @@ Keys: "calendar_catchup:<YYYY-MM-DD>", "cosmetic:<id>", "club_pass",
 "free_kick_refill:<YYYY-MM-DD>", "agent_license", "streak_save:<saved days>",
 "magic_run:<mode>:<YYYY-MM-DD>", "magic_retry:<run_id>", "magic_pack:1", "magic_heal:1",
 "lucky_board:1", "mascot_species:<id>", "mascot_food:<id>", "mascot_outfit:<id>",
-"mascot_background:<id>", "card_unbind:<user_card_id>"."""
+"mascot_background:<id>", "card_unbind:<user_card_id>", "pigball_match:1"."""
 import secrets
 from datetime import date
 from typing import Optional
@@ -52,6 +52,7 @@ LABELS = {
     "agent_license": "Агентская лицензия",
     "card_unbind": "Отвязка карточки",
     "magic_run": "Мяч и Магия: ещё поход",
+    "pigball_match": "Хрюкбол: ещё матч",
     "magic_retry": "Мяч и Магия: второй шанс",
     "magic_pack": "Мяч и Магия: магический пак",
     "magic_heal": "Мяч и Магия: лечение раненых",
@@ -187,6 +188,10 @@ async def validate(db: AsyncSession, invoice: StarsInvoice) -> tuple[bool, str]:
         from app.services import magic_service
 
         return await magic_service.validate_extra_run_stars(db, invoice.user_id, arg, invoice.stars_amount)
+    if kind == "pigball_match":
+        from app.services import fergie_service
+
+        return await fergie_service.validate_extra_stars(db, invoice.stars_amount)
     if kind == "magic_retry":
         from app.services import magic_service
 
@@ -302,6 +307,10 @@ async def deliver(
         from app.services import magic_service
 
         return await magic_service.deliver_extra_run_stars(db, user, arg)
+    if kind == "pigball_match":
+        from app.services import fergie_service
+
+        return await fergie_service.deliver_extra_stars(db, user)
     if kind == "magic_retry":
         from app.services import magic_service
 

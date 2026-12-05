@@ -131,7 +131,7 @@ const PenaltySearchPage = lazy(() => import("@/pages/PenaltySearchPage"));
 const FreeKickGamePage = lazy(() => import("@/pages/FreeKickGamePage"));
 // 3D prototype (three.js + Rapier): its own lazy chunk, full screen.
 const FreeKick3DPage = lazy(() => import("@/pages/FreeKick3DPage"));
-const Match3DPage = lazy(() => import("@/pages/Match3DPage"));
+const PigballPage = lazy(() => import("@/pages/PigballPage"));
 const ZamesPage = lazy(() => import("@/pages/ZamesPage"));
 const TargetRangePage = lazy(() => import("@/pages/TargetRangePage"));
 const OneOnOnePage = lazy(() => import("@/pages/OneOnOnePage"));
@@ -421,7 +421,8 @@ export default function App() {
         <Route path="/play/free-kick" element={<FreeKick3DPage />} />
         <Route path="/play/one-on-one" element={<OneOnOnePage />} />
         <Route path="/play/otvetka" element={<OtvetkaPage />} />
-        <Route path="/play/fergie-time" element={<Match3DPage />} />
+        <Route path="/play/fergie-time" element={<Navigate to="/play/pigball" replace />} />
+        <Route path="/play/pigball" element={<PigballPage />} />
         <Route path="/play/zames" element={<ZamesPage />} />
         <Route path="/play/target-range" element={<TargetRangePage />} />
         {import.meta.env.DEV && <Route path="/play/team-lab" element={<TeamEpisodesLabPage />} />}

@@ -633,6 +633,8 @@ export interface GameConfig {
   otvetka_bot_penalty_pct: number;
   fergie_match_coins: number;
   fergie_daily_limit: number;
+  fergie_hourly_limit: number;
+  fergie_extra_stars: number;
   zames_base_coins: number;
   zames_wave_coins: number;
   zames_max_waves: number;

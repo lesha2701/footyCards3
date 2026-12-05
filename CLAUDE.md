@@ -86,11 +86,18 @@ Main features:
   docs/otvetka.md): a match of ten signed episodes of every kind at match
   minutes, the opponent (a bot, for now) answers each, a draw → sudden-death
   penalties; the bot's answers stay in `server_state` until an episode is played;
-- «Ферги Тайм» (docs/match-3d.md, code `match3d`): a short real 11-a-side match in landscape on a
-  pure 60 Hz engine `lib/match3d` (+ − × ÷ and Math.sqrt only, its own seeded
-  generator, so a server can replay it in V8), drawn by instanced baked clips
-  in `components/match3d`; `fergie_service.py` records a match played to the end and
-  pays a flat fee (the server can't see the score, so nothing may depend on it);
+- «Хрюкбол» (`/play/pigball`, took «Ферги Тайм»'s place and its server side — code
+  `fergie`, `/games/fergie-time`, `fergie_*` config; `/play/fergie-time` redirects): arcade
+  beach football 4 a side, piglets vs boars, a one-minute match (level → golden goal), boards
+  instead of outs, no rules, a charged super strike per slot (cannon / zigzag / meteor), a
+  watermelon / duck to run over and a crab; a pure 60 Hz engine `lib/pigball` (+ − × ÷ and
+  Math.sqrt only, its own seeded generator, so a server can replay it in V8), drawn by
+  instanced baked clips in `components/pigball` (the pigs are built onto the footballer
+  model in `pig.ts`), sounds and music synthesised in `sfx.ts`; `fergie_service.py` records a
+  match played to the end and pays a flat fee (the server can't see the score, so nothing
+  may depend on it). The 11-a-side «Ферги Тайм» (`lib/match3d`, `components/match3d`) is
+  unlinked; its code stays for the arena's set-piece scene, the full game is in the branch
+  `archive/fergie-time-2026-12-04`;
 - clubs: squad/tournaments/league plus emblem constructor (`club_emblem_service`,
   paid layers for budget coins or Stars), «Казна за Stars» (`club_treasury_service`),
   spare-card sale/exchange (`club_market_service`), roles (vice-captain, treasurer),

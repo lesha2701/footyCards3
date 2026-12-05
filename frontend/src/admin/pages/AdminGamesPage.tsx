@@ -1278,13 +1278,15 @@ export default function AdminGamesPage() {
               {field("tactico_max_diamond_cards", "Макс. диамантовых карт в составе")}
             </div>
           </AdminSection>
-          <AdminSection title="Ферги Тайм" group="Игры и режимы">
+          <AdminSection title="Хрюкбол" group="Игры и режимы">
             <p className="mb-3 text-xs text-slate-500">
               Матч идёт на телефоне, счёт сервер не видит: плата одна и та же за любой матч, сыгранный до конца.
             </p>
             <div className="grid grid-cols-2 gap-3">
               {field("fergie_match_coins", "Монет за матч")}
               {field("fergie_daily_limit", "Наградных матчей в день")}
+              {field("fergie_hourly_limit", "Наградных матчей в час")}
+              {field("fergie_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
             </div>
           </AdminSection>
           <AdminSection title="Замес" group="Игры и режимы">
