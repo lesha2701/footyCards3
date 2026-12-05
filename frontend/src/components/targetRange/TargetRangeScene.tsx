@@ -388,7 +388,8 @@ const ART = {
   pigeon_fly: 1.1361,
   pin: 0.375,
   fence_bottle: 0.3939,
-  rubber_duck: 1.3438,
+  rubber_duck_pool: 1.3438,
+  rubber_duck_toy: 0.9041,
   spidercam: 1.0364,
   window: 1,
   window_broken: 1,
@@ -427,6 +428,9 @@ function useArt(): Art {
 
 /** A drawing standing in the yard, facing the player: by default its bottom
  * edge on `y`, `center` puts its middle there. `w` or `h` sizes it (metres). */
+/** Centre height of the toy duck in its pool sprite, m. */
+const DUCK_LIFT = 0.5;
+
 function Sprite({
   art,
   w,
@@ -683,15 +687,28 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
         // Down with no flight to replay (a resumed run): it has left.
         b.visible = false;
         break;
-      case "rubber_duck":
-        // Squeak: a hop and a wobble, then it floats on.
-        b.position.y = since < 0.5 ? Math.sin((since / 0.5) * Math.PI) * 0.35 : 0;
-        b.rotation.z = since < 0.9 ? Math.sin(since * 30) * 0.12 * (1 - since / 0.9) : 0;
+      case "rubber_duck": {
+        // Knocked out of the pool (the pool stays): up and back over the rim,
+        // tumbling, then it lies in the grass behind.
+        const toy = b.getObjectByName("toy");
+        if (!toy) break;
+        const air = Math.min(since, 0.7);
+        toy.position.y = Math.max(DUCK_LIFT - 0.32, DUCK_LIFT + 3.0 * air - 4.9 * air * air);
+        toy.position.z = -Math.min(since, 0.8) * 2.2;
+        toy.position.x = Math.sign(t.x) * Math.min(since, 0.8) * 0.6;
+        toy.rotation.z = -Math.sign(t.x) * Math.min(since, 0.7) * 10;
         break;
-      case "coffee":
-        b.rotation.z = since < 0.6 ? Math.sin(since * 40) * 0.07 * (1 - since / 0.6) : 0;
-        b.position.y = since < 0.35 ? Math.sin((since / 0.35) * Math.PI) * 0.15 : 0;
+      }
+      case "coffee": {
+        // Knocked over: the table tips onto its side, away from the middle,
+        // and slides a little back.
+        const tip = Math.min(1, since / 0.45);
+        const side = t.x < 0 ? 1 : -1;
+        b.rotation.z = side * (Math.PI / 2) * tip * tip;
+        b.position.x = -side * 0.35 * tip;
+        b.position.z = -0.4 * tip;
         break;
+      }
       case "spidercam":
       case "drone":
         b.position.y = Math.max(-t.y + 0.4, -4.9 * since * since);
@@ -749,8 +766,16 @@ const WALL: { idle: ArtName; hit?: ArtName; h: number }[] = [
 function Model({ t }: { t: RangeTarget }) {
   switch (t.kind) {
     case "rubber_duck":
-      // The duck (y 0.45 on the server) sits in the middle of its pool.
-      return <Sprite art="rubber_duck" w={0.95} />;
+      // The duck (y 0.48 on the server) sits in the middle of its pool; it is
+      // its own sprite so a hit can knock it out while the pool stays.
+      return (
+        <>
+          <Sprite art="rubber_duck_pool" w={0.95} />
+          <group name="toy" position={[0.007, DUCK_LIFT, 0.02]}>
+            <Sprite art="rubber_duck_toy" w={0.367} center />
+          </group>
+        </>
+      );
     case "chicken":
       return (
         <>
@@ -762,8 +787,8 @@ function Model({ t }: { t: RangeTarget }) {
     case "melon":
       return <Sprite art="melon" h={1.05} />;
     case "coffee":
-      // The cup (the target) is at the table's left corner.
-      return <Sprite art="coffee" h={1.29} x={0.39} />;
+      // The whole table is the target (a box on the server); the cup is on its left.
+      return <Sprite art="coffee" h={1.29} />;
     case "gong":
       return <Sprite art="gong" w={1.97} />;
     case "dummy": {

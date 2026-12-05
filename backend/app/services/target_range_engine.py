@@ -57,7 +57,8 @@ PERFECT_BONUS = 100
 # "hard" it bounces off, "catch" it stays there, "anti" a penalty.
 KINDS: dict[str, dict] = {
     "melon": {"points": 30, "hit": "soft", "keep": 0.7},
-    "coffee": {"points": 40, "hit": "soft", "keep": 0.9},
+    # The whole folding table with the coach's cup: the ball knocks it over.
+    "coffee": {"points": 40, "hit": "hard", "bounce": 0.35},
     "gong": {"points": 25, "hit": "hard", "bounce": 0.35, "repeat": True},
     "dummy": {"points": 10, "hit": "hard", "bounce": 0.3},
     "pin": {"points": 8, "hit": "soft", "keep": 0.85},
@@ -68,7 +69,8 @@ KINDS: dict[str, dict] = {
     "mascot": {"points": 50, "hit": "hard", "bounce": 0.5},
     "duck": {"points": 150, "hit": "soft", "keep": 0.8},
     "drone": {"points": 100, "hit": "hard", "bounce": 0.3},
-    "rubber_duck": {"points": 25, "hit": "soft", "keep": 0.85},
+    # Knocked out of its pool: the ball bounces off it, not through.
+    "rubber_duck": {"points": 25, "hit": "hard", "bounce": 0.45},
     # Knocked flying: points by how far it lands (chicken_points).
     "chicken": {"points": 0, "hit": "launch", "bounce": 0.25},
     # On the backdrop: far and small, so they pay well.
@@ -98,7 +100,8 @@ def _standing(group: str, x: float, z: float, rnd: random.Random) -> list[dict]:
     if group == "melon":
         return [_t("melon", "melon", x, 0.76, z, 0.26)]
     if group == "coffee":
-        return [_t("coffee", "coffee", x, 0.9, z, 0.13)]
+        # A box over the table (1 m wide, up to the top of the cup).
+        return [_t("coffee", "coffee", x, 0.55, z, 0.5, w=1.0, h=1.1, d=0.6)]
     if group == "gong":
         return [_t("gong", "gong", x, 0.95, z, 0.58)]
     if group == "bin":
@@ -184,7 +187,7 @@ def day_layout(day_key: str) -> list[dict]:
     targets += _moving("bus", rnd) + _moving(rnd.choice(MOVING), rnd)
     # Always there: the rubber duck in its paddling pool right in front, and
     # the chicken strolling a figure eight between the rows.
-    targets.append(_t("rubber_duck", "rubber_duck", rnd.choice((-1, 1)) * 1.1, 0.45, 8.6, 0.25))
+    targets.append(_t("rubber_duck", "rubber_duck", rnd.choice((-1, 1)) * 1.1, 0.48, 8.6, 0.3))
     targets.append(_t("chicken", "chicken", 0, 0.32, 2.8, 0.3, ax=3.4, az=0.9, period=14.0, phase=round(rnd.uniform(0, 6.28), 2)))
     # Always there at the back: bottles on the fence and a pigeon on the ridge.
     for side in (-1, 1):
@@ -239,9 +242,9 @@ class Shot:
 def _touch(p, target: dict, clock: float):
     """Contact normal, or None."""
     cx, cy, cz = position(target, clock)
-    if target["kind"] == "bus_body":
-        # A box: w × h, 1.6 m deep.
-        hx, hy, hz = target["w"] / 2, target["h"] / 2, 0.8
+    if target["kind"] in ("bus_body", "coffee"):
+        # A box: w × h, d deep (the bus 1.6 m).
+        hx, hy, hz = target["w"] / 2, target["h"] / 2, target.get("d", 1.6) / 2
         qx = min(max(p[0], cx - hx), cx + hx)
         qy = min(max(p[1], cy - hy), cy + hy)
         qz = min(max(p[2], cz - hz), cz + hz)
