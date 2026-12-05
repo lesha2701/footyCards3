@@ -178,14 +178,17 @@ def _score_hits(state: dict, shot: engine.Shot, alive: set[str]) -> dict:
     for hit in shot.hits:
         kind = hit["kind"]
         pts = 0
-        if kind == "crossbar":
-            pts = engine.CROSSBAR_POINTS * (2 if state["bar_x2"] else 1)
+        if kind in ("crossbar", "corner"):
+            base = engine.CORNER_POINTS if kind == "corner" else engine.CROSSBAR_POINTS
+            pts = base * (2 if state["bar_x2"] else 1)
             if "pigeon" in alive:
                 alive.discard("pigeon")
                 state["bar_x2"] = True
                 pts += 20
                 hit["scared"] = "pigeon"
-        elif kind in ("post", "bin_lid"):
+        elif kind == "post":
+            pts = engine.POST_POINTS * (2 if state["bar_x2"] else 1)
+        elif kind == "bin_lid":
             pts = 0
         elif kind == "dummy":
             falls = engine.domino_falls(state["targets"], by_id[hit["id"]], alive)

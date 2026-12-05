@@ -150,6 +150,14 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
         return;
       case "post":
         playFreeKickSfx("post");
+        addLabel(ballPos.x, ballPos.y + 0.6, GOAL_Z, `Штанга! +${pts}`, true);
+        f.bursts.push({ x: ballPos.x, y: ballPos.y, z: GOAL_Z, color: "#ffffff", at, n: 8, spread: 1 });
+        return;
+      case "corner":
+        playFreeKickSfx("post");
+        addLabel(ballPos.x, GOAL_H + 0.5, GOAL_Z, `В крестовину! +${pts}`, true);
+        if (hit.scared) f.down.set("pigeon", at);
+        f.bursts.push({ x: ballPos.x, y: GOAL_H, z: GOAL_Z, color: "#ffe066", at, n: 16, spread: 1.6 });
         return;
       case "bin_lid":
         playFreeKickSfx("wall");
@@ -454,9 +462,9 @@ function show(root: THREE.Object3D, tag: string, on: boolean) {
 
 /** The painted yard: how tall the picture is in the yard and where the house
  * wall meets the lawn (a fraction of the picture, from the top). The wall is
- * the middle 46% of the picture, ±5 m, and 3.8 m up to the gutter, as the
+ * the middle 46% of the picture, ±5.5 m, and 4.15 m up to the gutter, as the
  * server has it (BACK_HEIGHT). */
-const YARD_H = 11;
+const YARD_H = 12;
 const YARD_FOOT = 0.733;
 
 function Yard({ windowRect, windowBroken }: { windowRect: Props["windowRect"]; windowBroken: boolean }) {
@@ -481,22 +489,45 @@ function Yard({ windowRect, windowBroken }: { windowRect: Props["windowRect"]; w
   );
 }
 
+/** The net: a diamond mesh drawn once on a canvas, ~24 cm cells, thick strings so they survive mipmapping at distance. */
+const NET_CELL = 0.24;
+const NET_D = 1.6;
+let netImage: HTMLCanvasElement | null = null;
+function netTexture(w: number, h: number): THREE.Texture {
+  if (!netImage) {
+    netImage = document.createElement("canvas");
+    netImage.width = netImage.height = 64;
+    const g = netImage.getContext("2d")!;
+    g.strokeStyle = "rgba(255,255,255,0.95)";
+    g.lineWidth = 9;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(64, 64);
+    g.moveTo(64, 0);
+    g.lineTo(0, 64);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(netImage);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(w / NET_CELL, h / NET_CELL);
+  t.anisotropy = 8;
+  return t;
+}
+
+function NetPanel({ w, h, ...rest }: { w: number; h: number; position: [number, number, number]; rotation?: [number, number, number] }) {
+  const tex = useMemo(() => netTexture(w, h), [w, h]);
+  return (
+    <mesh {...rest}>
+      <planeGeometry args={[w, h]} />
+      <meshBasicMaterial map={tex} transparent opacity={0.95} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
+    </mesh>
+  );
+}
+
 function Goal() {
   const white = <meshStandardMaterial color="#ffffff" roughness={0.3} />;
-  const net = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    const pts: number[] = [];
-    const d = 1.6;
-    for (let x = -GOAL_HW; x <= GOAL_HW + 1e-6; x += 0.3) {
-      pts.push(x, GOAL_H, 0, x, GOAL_H, -d, x, GOAL_H, -d, x, 0, -d);
-    }
-    for (let y = 0; y <= GOAL_H + 1e-6; y += 0.3) {
-      pts.push(-GOAL_HW, y, -d, GOAL_HW, y, -d);
-      pts.push(-GOAL_HW, y, 0, -GOAL_HW, y, -d, GOAL_HW, y, 0, GOAL_HW, y, -d);
-    }
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-    return g;
-  }, []);
+  const grey = <meshStandardMaterial color="#c9ced3" roughness={0.5} />;
   return (
     <group position={[0, 0, GOAL_Z]}>
       {[-GOAL_HW, GOAL_HW].map((x) => (
@@ -509,9 +540,28 @@ function Goal() {
         <cylinderGeometry args={[0.06, 0.06, GOAL_HW * 2 + 0.12, 12]} />
         {white}
       </mesh>
-      <lineSegments geometry={net}>
-        <lineBasicMaterial color="#e8eef2" transparent opacity={0.55} />
-      </lineSegments>
+      {/* The frame holding the net at the back. */}
+      {[-GOAL_HW, GOAL_HW].map((x) => (
+        <group key={x}>
+          <mesh position={[x, GOAL_H / 2, -NET_D]}>
+            <cylinderGeometry args={[0.025, 0.025, GOAL_H, 8]} />
+            {grey}
+          </mesh>
+          <mesh position={[x, GOAL_H, -NET_D / 2]} rotation-x={Math.PI / 2}>
+            <cylinderGeometry args={[0.025, 0.025, NET_D, 8]} />
+            {grey}
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, GOAL_H, -NET_D]} rotation-z={Math.PI / 2}>
+        <cylinderGeometry args={[0.025, 0.025, GOAL_HW * 2, 8]} />
+        {grey}
+      </mesh>
+      <NetPanel w={GOAL_HW * 2} h={GOAL_H} position={[0, GOAL_H / 2, -NET_D]} />
+      <NetPanel w={GOAL_HW * 2} h={NET_D} position={[0, GOAL_H, -NET_D / 2]} rotation={[-Math.PI / 2, 0, 0]} />
+      {[-GOAL_HW, GOAL_HW].map((x) => (
+        <NetPanel key={x} w={NET_D} h={GOAL_H} position={[x, GOAL_H / 2, -NET_D / 2]} rotation={[0, Math.PI / 2, 0]} />
+      ))}
     </group>
   );
 }
@@ -604,9 +654,10 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
           show(b, "idle", false);
           show(b, "hit", true);
         }
+        // Like dominoes: sideways, towards the middle of the yard, onto the next one.
         const f = Math.min(1, Math.max(0, since - 0.25) / 0.45);
-        b.rotation.z = since < 0.25 ? Math.sin(since * 50) * 0.08 : 0;
-        b.rotation.x = -f * f * (Math.PI / 2);
+        const inward = t.x < 0 ? -1 : 1;
+        b.rotation.z = since < 0.25 ? Math.sin(since * 50) * 0.08 : inward * f * f * 1.35;
         break;
       }
       case "pin":

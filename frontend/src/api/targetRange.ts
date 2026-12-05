@@ -26,7 +26,7 @@ export type RangeTarget = {
 export type RangeHit = {
   t: number;
   id: string;
-  kind: RangeTargetKind | "crossbar" | "post" | "bin_lid" | "window";
+  kind: RangeTargetKind | "crossbar" | "post" | "corner" | "bin_lid" | "window";
   points?: number;
   falls?: string[];
   strike?: boolean;

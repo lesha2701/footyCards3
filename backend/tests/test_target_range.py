@@ -46,6 +46,10 @@ def test_a_shot_into_the_goal_ends_in_the_net_and_the_bar_is_a_target():
     assert shot.end == "net" and not shot.hits
     bar = engine.fly(fk.Swipe(0, -280, 0, 150), 80, [], set(), 0)
     assert any(h["kind"] == "crossbar" for h in bar.hits)
+    post = engine.fly(fk.Swipe(-52, -254, 0, 150), 80, [], set(), 0)
+    assert [h["kind"] for h in post.hits][:1] == ["post"]
+    corner = engine.fly(fk.Swipe(-56, -290, 0, 150), 80, [], set(), 0)
+    assert [h["kind"] for h in corner.hits][:1] == ["corner"]
 
 
 def test_dummies_fall_like_dominoes():

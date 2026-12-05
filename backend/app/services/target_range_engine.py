@@ -23,11 +23,11 @@ BALL_Z = 14.0
 # The goal stands at the back of the yard, the house behind it.
 GOAL_Z = -5.0
 BACK_Z = -9.0
-BACK_HEIGHT = 3.8  # the painted house wall, up to the gutter
+BACK_HEIGHT = 4.15  # the painted house wall, up to the gutter
 SIDE_X = 15.0
 # The house wall's window (the anti-target), on z = BACK_Z.
 # On the house wall right of the goal, just above the crossbar as the player sees it.
-WINDOW = {"x0": 3.0, "x1": 4.3, "y0": 2.5, "y1": 3.4}
+WINDOW = {"x0": 2.8, "x1": 4.6, "y0": 2.45, "y1": 3.65}
 # Wider aim than a free kick: the targets are all over the yard.
 AIM_SCALE = 2.8
 DT = fk.SIM_DT
@@ -36,6 +36,10 @@ SAMPLE_EVERY = 4  # 240 Hz physics → 60 Hz path for the client
 
 BALLS = 10
 CROSSBAR_POINTS = 40
+POST_POINTS = 30
+# «В крестовину»: where the post meets the bar, within CORNER m of the joint.
+CORNER_POINTS = 80
+CORNER = 0.3
 RICOCHET_BONUS = 25
 PERFECT_BONUS = 100
 
@@ -170,7 +174,7 @@ def day_layout(day_key: str) -> list[dict]:
     targets.append(_t("rubber_duck", "rubber_duck", rnd.choice((-1, 1)) * 1.1, 0.45, 8.6, 0.25))
     targets.append(_t("chicken", "chicken", 0, 0.32, 2.8, 0.3, ax=3.4, az=0.9, period=14.0, phase=round(rnd.uniform(0, 6.28), 2)))
     if rnd.random() < 0.6:
-        targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(1.0, 4.6), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
+        targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(1.0, 5.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
     if rnd.random() < 0.6:
         targets.append(_t("pigeon", "pigeon", rnd.choice((-1, 1)) * rnd.uniform(0.8, 2.8), fk.GOAL_HEIGHT + 0.2, GOAL_Z, 0.17))
     return targets
@@ -321,7 +325,9 @@ def fly(swipe: fk.Swipe, rating: int, targets: list[dict], alive: set[str], cloc
             if after != (vx, vy, vz) and t - last_hit.get("frame", -9) > 0.2:
                 last_hit["frame"] = t
                 on_bar = normal[1] != 0 and abs(normal[0]) < 1e-9
-                shot.hits.append({"t": round(t, 3), "id": "crossbar" if on_bar else "post", "kind": "crossbar" if on_bar else "post"})
+                corner = py > fk.GOAL_HEIGHT - CORNER and abs(px) > fk.GOAL_HALF_WIDTH - CORNER
+                part = "corner" if corner else "crossbar" if on_bar else "post"
+                shot.hits.append({"t": round(t, 3), "id": part, "kind": part})
             vx, vy, vz = after
 
         # Into the net: it stays there.
