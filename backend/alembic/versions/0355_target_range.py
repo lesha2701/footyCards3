@@ -1,8 +1,8 @@
 """«Точно в цель»: the game type, users' hourly/daily counters and best score,
 and the GameConfig settings (daily rewarded runs, points per coin, coin cap).
 
-Revision ID: 0354
-Revises: 0353
+Revision ID: 0355
+Revises: 0354
 Create Date: 2026-12-04
 """
 from typing import Sequence, Union
@@ -10,8 +10,8 @@ from typing import Sequence, Union
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0354"
-down_revision: Union[str, None] = "0353"
+revision: str = "0355"
+down_revision: Union[str, None] = "0354"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
