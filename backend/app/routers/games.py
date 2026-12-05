@@ -386,7 +386,7 @@ async def zames_finish(
     await check_rate_limit(f"zames_finish:{user.id}", max_calls=20, window_seconds=60)
     return await zames_service.finish(db, user, session_id, payload)
 
-# --- «Точно в цель» ---
+# --- «Мимолёт» ---
 
 class TargetRangeShotIn(FreeKick3DShotRequest):
     # The run's clock at the kick (ms since the run began) — places the moving targets.

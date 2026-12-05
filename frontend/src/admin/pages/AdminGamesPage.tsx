@@ -1299,7 +1299,7 @@ export default function AdminGamesPage() {
               {field("zames_daily_limit", "Наградных замесов в день")}
             </div>
           </AdminSection>
-          <AdminSection title="Точно в цель" group="Игры и режимы">
+          <AdminSection title="Мимолёт" group="Игры и режимы">
             <p className="mb-3 text-xs text-slate-500">
               Футбольный тир: удары считает сервер. За заход платим очки / «очков за монету», не больше потолка; сверх
               наградных заходов игра идёт только за таблицу дня.

@@ -1,4 +1,4 @@
-"""«Точно в цель» — a 3D shooting gallery with a football: the physics.
+"""«Мимолёт» — a 3D shooting gallery with a football: the physics.
 
 Server-only: the client sends the swipe, this module flies the ball through
 the yard (the flight model of «Штрафной 3D» — free_kick_3d_engine.swipe_to_kick,
@@ -26,7 +26,7 @@ BACK_Z = -9.0
 BACK_HEIGHT = 3.2
 SIDE_X = 15.0
 # The house wall's window (the anti-target), on z = BACK_Z.
-WINDOW = {"x0": 4.6, "x1": 6.4, "y0": 1.2, "y1": 2.4}
+WINDOW = {"x0": 4.6, "x1": 6.4, "y0": 1.4, "y1": 2.6}
 # Wider aim than a free kick: the targets are all over the yard.
 AIM_SCALE = 2.8
 DT = fk.SIM_DT
@@ -42,7 +42,6 @@ PERFECT_BONUS = 100
 # "hard" it bounces off, "catch" it stays there, "anti" a penalty.
 KINDS: dict[str, dict] = {
     "melon": {"points": 30, "hit": "soft", "keep": 0.7},
-    "balloon": {"points": 15, "hit": "soft", "keep": 0.95},
     "coffee": {"points": 40, "hit": "soft", "keep": 0.9},
     "gong": {"points": 25, "hit": "hard", "bounce": 0.35, "repeat": True},
     "dummy": {"points": 10, "hit": "hard", "bounce": 0.3},
@@ -68,7 +67,7 @@ DOMINO_BONUS = 20  # the whole wall of dummies down
 # middle row (~13 m), the bus crossing in front of the goal (~16 m), the goal
 # and the house at the back. Only what stands on each spot changes daily.
 SPOTS = [(-2.1, 4.5), (2.1, 4.5), (-4.6, 1.0), (4.6, 1.0)]
-STANDING = ["melon", "balloons", "coffee", "gong", "dummies", "pins", "bin"]
+STANDING = ["melon", "coffee", "gong", "dummies", "pins", "bin"]
 # Besides the bus (always there): one of these.
 MOVING = ["spidercam", "mascot"]
 
@@ -79,20 +78,14 @@ def _t(id_: str, kind: str, x: float, y: float, z: float, r: float, **extra) -> 
 
 def _standing(group: str, x: float, z: float, rnd: random.Random) -> list[dict]:
     if group == "melon":
-        return [_t("melon", "melon", x, 0.78, z, 0.2)]
+        return [_t("melon", "melon", x, 0.76, z, 0.26)]
     if group == "coffee":
-        return [_t("coffee", "coffee", x, 0.9, z, 0.1)]
+        return [_t("coffee", "coffee", x, 0.9, z, 0.13)]
     if group == "gong":
-        return [_t("gong", "gong", x, 1.5, z, 0.55)]
+        return [_t("gong", "gong", x, 0.95, z, 0.58)]
     if group == "bin":
         # The mouth; the lid opens and shuts (open half the time, sin > 0).
         return [_t("bin", "bin", x, 1.0, z, 0.38, period=2.4, phase=round(rnd.uniform(0, 6.28), 2))]
-    if group == "balloons":
-        prize = rnd.randrange(4)
-        out = []
-        for i, (ox, oy) in enumerate(((-0.35, 2.1), (0.3, 2.3), (-0.1, 2.7), (0.4, 2.85))):
-            out.append(_t(f"balloon{i}", "balloon", x + ox, oy, z, 0.25, prize=("ball" if i == prize else None)))
-        return out
     if group == "dummies":
         # A row of five «wall» dummies across x: knock one, it and the ones
         # beyond it (away from the middle) go down like dominoes.
@@ -121,7 +114,8 @@ def _moving(kind: str, rnd: random.Random) -> list[dict]:
         # target, big and low) and the body (it bounces) move together.
         return [
             _t("bus", "bus", 0, 1.0, -2.15, 0.65, amp=4.5, period=16.0, phase=phase),
-            _t("bus_body", "bus_body", 0, 1.3, -3.2, 1.25, amp=4.5, period=16.0, phase=phase, w=4.6, h=2.6),
+            # The drawn bus has its door near the front: the body reaches back from it.
+            _t("bus_body", "bus_body", -1.6, 1.3, -3.2, 1.25, amp=4.5, period=16.0, phase=phase, w=6.0, h=2.6),
         ]
     raise ValueError(kind)
 
@@ -172,7 +166,7 @@ def day_layout(day_key: str) -> list[dict]:
     targets += _moving("bus", rnd) + _moving(rnd.choice(MOVING), rnd)
     # Always there: the rubber duck in its paddling pool right in front, and
     # the chicken strolling a figure eight between the rows.
-    targets.append(_t("rubber_duck", "rubber_duck", rnd.choice((-1, 1)) * 1.1, 0.28, 8.6, 0.24))
+    targets.append(_t("rubber_duck", "rubber_duck", rnd.choice((-1, 1)) * 1.1, 0.45, 8.6, 0.25))
     targets.append(_t("chicken", "chicken", 0, 0.32, 2.8, 0.3, ax=3.4, az=0.9, period=14.0, phase=round(rnd.uniform(0, 6.28), 2)))
     if rnd.random() < 0.6:
         targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(2.5, 7.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
@@ -187,7 +181,7 @@ def session_extras(seed: int) -> tuple[list[dict], int | None]:
     rnd = random.Random(seed)
     extra = []
     if rnd.random() < 0.1:
-        extra.append(_t("duck", "duck", rnd.choice((-1, 1)) * rnd.uniform(0.8, 1.6), 0.82, 6.5, 0.3))
+        extra.append(_t("duck", "duck", rnd.choice((-1, 1)) * rnd.uniform(0.8, 1.6), 0.82, 6.5, 0.38))
     drone_ball = None
     if rnd.random() < 0.35:
         drone_ball = rnd.randrange(2, 8)

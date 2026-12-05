@@ -38,7 +38,7 @@ def test_the_day_layout_is_the_same_for_everyone_and_changes_daily():
     a = engine.day_layout("2026-12-04")
     assert a == engine.day_layout("2026-12-04")
     assert a != engine.day_layout("2026-12-05")
-    assert {t["kind"] for t in a} & {"melon", "balloon", "coffee", "gong", "dummy", "pin", "bin"}
+    assert {t["kind"] for t in a} & {"melon", "coffee", "gong", "dummy", "pin", "bin"}
 
 
 def test_a_shot_into_the_goal_ends_in_the_net_and_the_bar_is_a_target():

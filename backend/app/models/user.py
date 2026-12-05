@@ -193,7 +193,7 @@ class User(TimestampMixin, Base):
     zames_hourly_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     zames_hour_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     zames_best_knockouts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    # «Точно в цель» (target_range_service)
+    # «Мимолёт» (target_range_service)
     range_rewarded_attempts_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     range_attempts_reset_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     range_hourly_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

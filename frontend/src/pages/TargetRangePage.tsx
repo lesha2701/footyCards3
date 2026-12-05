@@ -14,13 +14,12 @@ import { audio } from "@/lib/sound";
 import { haptic, hapticNotify } from "@/lib/telegram";
 import { useAuthStore } from "@/store/authStore";
 
-/** «Точно в цель» — the football shooting gallery. */
+/** «Мимолёт» — the football shooting gallery. */
 
 const LEGEND: [string, string, string][] = [
   ["🐥", "Резиновая утка", "в бассейне прямо перед тобой"],
   ["🐔", "Курица", "гуляет по полю: чем дальше улетит, тем больше очков"],
   ["🍉", "Арбуз на фишке", "лопается в брызги"],
-  ["🎈", "Связка шаров", "в одном спрятан +1 мяч"],
   ["☕", "Кофе тренера", "тренер подпрыгнет"],
   ["🔔", "Гонг", "бей сколько хочешь"],
   ["🧍", "Стенка манекенов", "бей крайнего — ляжет домино"],
@@ -112,7 +111,7 @@ export default function TargetRangePage() {
 
   return (
     <div className="flex flex-col gap-4 px-4 pb-8 pt-3">
-      <GameHero game="target-range" title="Точно в цель">
+      <GameHero game="target-range" title="Мимолёт">
         {info && info.best_score > 0 && (
           <span className="rounded-full bg-white/5 px-2.5 py-1 text-caption text-ink-mist ring-1 ring-white/10">
             Рекорд: <b className="text-yellow-300">{info.best_score}</b>
@@ -121,7 +120,7 @@ export default function TargetRangePage() {
       </GameHero>
 
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-sky-500 via-sky-600 to-emerald-600 p-4 ring-1 ring-white/10">
-        <p className="font-display text-2xl font-black leading-tight text-white">Футбольный тир 🎯</p>
+        <p className="font-display text-2xl font-black leading-tight text-white">Сноси всё во дворе 🐔</p>
         <p className="mt-1 text-caption text-white/85">
           {info?.balls ?? 10} мячей, двор полон мишеней. Свайпом бей по ним: быстрее — сильнее, длиннее — выше, дугой — закрутка.
           Каждый день новая расстановка.

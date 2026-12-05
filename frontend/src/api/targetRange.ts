@@ -1,7 +1,7 @@
 import { api } from "@/lib/api";
 
 export type RangeTargetKind =
-  | "melon" | "balloon" | "coffee" | "gong" | "dummy" | "pin" | "bin" | "spidercam" | "bus" | "bus_body"
+  | "melon" | "coffee" | "gong" | "dummy" | "pin" | "bin" | "spidercam" | "bus" | "bus_body"
   | "mascot" | "duck" | "drone" | "cat" | "pigeon" | "rubber_duck" | "chicken";
 
 export type RangeTarget = {
@@ -21,7 +21,6 @@ export type RangeTarget = {
   h?: number;
   w?: number;
   row?: number;
-  prize?: "ball" | null;
 };
 
 export type RangeHit = {
@@ -30,7 +29,6 @@ export type RangeHit = {
   kind: RangeTargetKind | "crossbar" | "post" | "bin_lid" | "window";
   points?: number;
   falls?: string[];
-  prize?: "ball";
   strike?: boolean;
   scared?: "pigeon";
   /** The chicken's flight (60 Hz samples) and how far it landed, m. */

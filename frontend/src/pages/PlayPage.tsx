@@ -191,8 +191,8 @@ export default function PlayPage() {
       limitKey: "zames",
     },
     {
-      path: "/play/target-range", art: artOf("target-range"), Icon: IconTarget, tint: "bg-sky-600", title: "Точно в цель", group: "quick", time: "2 мин",
-      description: "Футбольный тир в 3D: арбузы, гонг, автобус и золотая утка — только не разбей окно соседа",
+      path: "/play/target-range", art: artOf("target-range"), Icon: IconTarget, tint: "bg-sky-600", title: "Мимолёт", group: "quick", time: "2 мин",
+      description: "Двор полон мишеней: снеси курицу подальше, закати мяч в автобус — только не разбей окно соседа",
       limitKey: "target_range",
     },
     {

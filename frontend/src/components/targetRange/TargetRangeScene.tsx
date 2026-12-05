@@ -1,21 +1,21 @@
 import { Html } from "@react-three/drei";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
+import { Suspense, createContext, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import * as THREE from "three";
 
 import type { RangeHit, RangeShot, RangeTarget } from "@/api/targetRange";
 import { ballGeometry } from "@/components/freeKick3d/textures";
 import { playFreeKickSfx } from "@/lib/freeKick3d/sfx";
 
-/** «Точно в цель»: the yard. Everything is built from plain shapes; the
- * physics and the hits come from the server (target_range_engine) — this
- * only plays the sampled path back and makes the hits look juicy. */
+/** «Мимолёт»: the yard. The house and the targets are the owner's drawings
+ * standing in 3D (the ball, the goal and the net are real 3D); the physics and
+ * the hits come from the server (target_range_engine) — this only plays the
+ * sampled path back and makes the hits look juicy. */
 
 export const BALL_R = 0.11;
 export const BALL_Z = 14;
 const GOAL_Z = -5;
 const BACK_Z = -9;
-const BACK_H = 3.2;
 const GOAL_HW = 3.66;
 const GOAL_H = 2.44;
 const SAMPLE_HZ = 60;
@@ -77,7 +77,9 @@ export default function TargetRangeScene(props: Props) {
       camera={{ position: [0, 3.4, 19.4], fov: 70, near: 0.1, far: 200 }}
       style={{ position: "absolute", inset: 0 }}
     >
-      <World {...props} />
+      <Suspense fallback={null}>
+        <World {...props} />
+      </Suspense>
     </Canvas>
   );
 }
@@ -106,6 +108,8 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
 
   const addLabel = (x: number, y: number, z: number, text: string, good: boolean) => {
     const key = ++labelKey.current;
+    // Keep it off the screen edges (the yard's sides are ±5 m).
+    x = THREE.MathUtils.clamp(x, -3.2, 3.2);
     setLabels((ls) => [...ls.slice(-5), { key, x, y, z, text, good }]);
     window.setTimeout(() => setLabels((ls) => ls.filter((l) => l.key !== key)), 1300);
   };
@@ -125,6 +129,8 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
   const ballRef = useRef<THREE.Mesh>(null);
   const shadowRef = useRef<THREE.Mesh>(null);
   const ballGeo = useMemo(() => ballGeometry("#f4f4f6", "#121216"), []);
+
+  const art = useArt();
 
   const triggerHit = (hit: RangeHit, at: number, ballPos: THREE.Vector3) => {
     const f = fx.current;
@@ -170,11 +176,6 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
         burst("#e8344a", 26, 2.4);
         burst("#2f8f3a", 10, 1.8);
         addLabel(tx, t.y + 0.8, tz, `Шмяк! +${pts}`, true);
-        break;
-      case "balloon":
-        playFreeKickSfx("post");
-        burst(balloonColor(t), 12, 1.4);
-        addLabel(tx, t.y + 0.5, tz, hit.prize === "ball" ? `+1 мяч! +${pts}` : `Бах! +${pts}`, true);
         break;
       case "coffee":
         playFreeKickSfx("wall");
@@ -294,16 +295,18 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
   return (
     <>
       <CameraRig />
-      <color attach="background" args={["#8ec9f0"]} />
-      <fog attach="fog" args={["#bfe0f5", 35, 80]} />
+      {/* The painted sky's top colour, above the picture. */}
+      <color attach="background" args={["#108efc"]} />
       <hemisphereLight args={["#e9f5ff", "#4f7a3a", 0.9]} />
       <directionalLight position={[6, 12, 10]} intensity={1.6} />
+      <ArtCtx.Provider value={art}>
       <Yard windowRect={windowRect} windowBroken={windowBroken} />
       {targets.map((t) =>
         t.kind === "drone" && !droneActive && !fx.current.down.has(t.id) ? null : (
           <TargetModel key={t.id} target={t} fx={fx} clockRef={clockRef} />
         ),
       )}
+      </ArtCtx.Provider>
       <Bursts fx={fx} />
       <mesh ref={ballRef} geometry={ballGeo} position={[0, BALL_R, BALL_Z]}>
         <meshStandardMaterial vertexColors roughness={0.45} />
@@ -340,78 +343,132 @@ function FloatingLabel({ label }: { label: Label }) {
   );
 }
 
+/* ------------------------------------------------------------------- art */
+
+/** The owner's drawings (public/target-range, cut out of the PNGs): width / height of each. */
+const ART = {
+  yard: 1.5,
+  chicken: 0.9082,
+  chicken_fly: 1.0199,
+  chicken_dazed: 0.9766,
+  coffee: 0.9121,
+  drone: 1.5299,
+  duck_gold: 0.9766,
+  dummy: 0.3385,
+  gong: 0.959,
+  mascot: 0.8887,
+  melon: 0.5098,
+  pigeon: 1.1395,
+  pigeon_fly: 1.1361,
+  pin: 0.375,
+  rubber_duck: 1.3438,
+  spidercam: 1.0364,
+  window: 0.9121,
+  bus: 2.3326,
+  bin_open: 0.6641,
+  bin_shut: 0.6641,
+  cat: 0.9323,
+} as const;
+type ArtName = keyof typeof ART;
+type Art = Record<ArtName | "grass", THREE.Texture>;
+const ART_NAMES = [...(Object.keys(ART) as ArtName[]), "grass" as const];
+const ArtCtx = createContext<Art | null>(null);
+const PLANE = new THREE.PlaneGeometry(1, 1);
+
+function useArt(): Art {
+  const texs = useLoader(
+    THREE.TextureLoader,
+    ART_NAMES.map((n) => `${import.meta.env.BASE_URL}target-range/${n}.webp`),
+  );
+  return useMemo(() => {
+    const out = {} as Art;
+    ART_NAMES.forEach((n, i) => {
+      const t = texs[i];
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 4;
+      out[n] = t;
+    });
+    // The lawn: a 5.2 m tile of two mowing stripes, running across the yard.
+    const g = out.grass;
+    g.wrapS = g.wrapT = THREE.RepeatWrapping;
+    g.repeat.set(80 / 5.2, 60 / 5.2);
+    g.center.set(0.5, 0.5);
+    g.rotation = Math.PI / 2;
+    g.needsUpdate = true;
+    return out;
+  }, [texs]);
+}
+
+/** A drawing standing in the yard, facing the player: by default its bottom
+ * edge on `y`, `center` puts its middle there. `w` or `h` sizes it (metres). */
+function Sprite({
+  art,
+  w,
+  h,
+  x = 0,
+  y = 0,
+  z = 0,
+  center = false,
+  tag,
+  visible = true,
+}: {
+  art: ArtName;
+  w?: number;
+  h?: number;
+  x?: number;
+  y?: number;
+  z?: number;
+  center?: boolean;
+  tag?: string;
+  visible?: boolean;
+}) {
+  const tex = useContext(ArtCtx)![art];
+  const height = h ?? (w ?? 1) / ART[art];
+  const width = w ?? height * ART[art];
+  return (
+    <mesh
+      name={tag}
+      visible={visible}
+      geometry={PLANE}
+      position={[x, y + (center ? 0 : height / 2), z]}
+      scale={[width, height, 1]}
+    >
+      <meshBasicMaterial map={tex} transparent depthWrite={false} toneMapped={false} side={THREE.DoubleSide} />
+    </mesh>
+  );
+}
+
+function show(root: THREE.Object3D, tag: string, on: boolean) {
+  const o = root.getObjectByName(tag);
+  if (o) o.visible = on;
+}
+
 /* ------------------------------------------------------------------ yard */
 
+/** The painted house: how tall it is in the yard and where its wall meets the
+ * lawn (a fraction of the picture, from the top). The plain lower wall is
+ * 3.2 m high, as the server has the wall (BACK_HEIGHT). */
+const YARD_H = 13.5;
+const YARD_FOOT = 0.738;
+
 function Yard({ windowRect, windowBroken }: { windowRect: Props["windowRect"]; windowBroken: boolean }) {
-  const stripes = useMemo(() => Array.from({ length: 12 }, (_, i) => i), []);
+  const art = useContext(ArtCtx)!;
   return (
     <group>
-      {/* Grass in mowed stripes. */}
       <mesh rotation-x={-Math.PI / 2} position={[0, 0, 4]}>
         <planeGeometry args={[80, 60]} />
-        <meshStandardMaterial color="#4f9a3c" />
+        <meshBasicMaterial map={art.grass} toneMapped={false} />
       </mesh>
-      {stripes.map((i) => (
-        <mesh key={i} rotation-x={-Math.PI / 2} position={[0, 0.003, BACK_Z + 1.5 + i * 2.6]}>
-          <planeGeometry args={[34, 1.3]} />
-          <meshStandardMaterial color="#5aa846" />
-        </mesh>
-      ))}
       {/* The spot. */}
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.006, BALL_Z]}>
         <circleGeometry args={[0.18, 20]} />
         <meshBasicMaterial color="#f5f5f5" />
       </mesh>
       <Goal />
-      {/* The house: brick wall, roof edge, the neighbour's window. */}
-      <mesh position={[0, BACK_H / 2, BACK_Z - 0.3]}>
-        <boxGeometry args={[34, BACK_H, 0.6]} />
-        <meshStandardMaterial color="#b5643f" roughness={0.9} />
+      <mesh position={[0, YARD_H * (YARD_FOOT - 0.5), BACK_Z - 0.05]} scale={[YARD_H * ART.yard, YARD_H, 1]} geometry={PLANE}>
+        <meshBasicMaterial map={art.yard} toneMapped={false} />
       </mesh>
-      <mesh position={[0, BACK_H + 0.08, BACK_Z - 0.3]}>
-        <boxGeometry args={[34.4, 0.16, 0.8]} />
-        <meshStandardMaterial color="#d9cbb4" />
-      </mesh>
-      <mesh position={[0, BACK_H + 2.2, BACK_Z - 3]}>
-        <boxGeometry args={[34, 4.4, 5]} />
-        <meshStandardMaterial color="#e6d9c3" />
-      </mesh>
-      <mesh position={[0, BACK_H + 4.6, BACK_Z - 3]} rotation-x={0.0}>
-        <boxGeometry args={[35, 0.5, 6]} />
-        <meshStandardMaterial color="#7a3b2a" />
-      </mesh>
-      {[-11, -7, 9, 12].map((x) => (
-        <mesh key={x} position={[x, BACK_H + 2.2, BACK_Z - 0.45]}>
-          <boxGeometry args={[1.4, 1.2, 0.05]} />
-          <meshStandardMaterial color="#9fd3f2" metalness={0.3} roughness={0.2} />
-        </mesh>
-      ))}
       <NeighbourWindow rect={windowRect} broken={windowBroken} />
-      {/* Side fences. */}
-      {[-15, 15].map((x) => (
-        <mesh key={x} position={[x, 0.6, 3]}>
-          <boxGeometry args={[0.15, 1.2, 24]} />
-          <meshStandardMaterial color="#d8c29b" />
-        </mesh>
-      ))}
-      {/* A few trees for depth. */}
-      {[
-        [-13, 9],
-        [13, 7],
-        [-12, -1],
-        [12.5, 0],
-      ].map(([x, z]) => (
-        <group key={`${x}:${z}`} position={[x, 0, z]}>
-          <mesh position={[0, 1, 0]}>
-            <cylinderGeometry args={[0.18, 0.25, 2, 8]} />
-            <meshStandardMaterial color="#6b4a2b" />
-          </mesh>
-          <mesh position={[0, 2.8, 0]}>
-            <icosahedronGeometry args={[1.5, 0]} />
-            <meshStandardMaterial color="#3d7d35" flatShading />
-          </mesh>
-        </group>
-      ))}
     </group>
   );
 }
@@ -456,39 +513,25 @@ function NeighbourWindow({ rect, broken }: { rect: Props["windowRect"]; broken: 
   const h = rect.y1 - rect.y0;
   const cx = (rect.x0 + rect.x1) / 2;
   const cy = (rect.y0 + rect.y1) / 2;
+  // The glass is the middle 66% of the drawing's width, centred 34% down it.
+  const sw = w / 0.66;
+  const sh = sw / ART.window;
   return (
-    <group position={[cx, cy, BACK_Z + 0.02]}>
-      <mesh>
-        <boxGeometry args={[w + 0.2, h + 0.2, 0.06]} />
-        <meshStandardMaterial color="#f3efe6" />
-      </mesh>
-      <mesh position={[0, 0, 0.04]}>
-        <planeGeometry args={[w, h]} />
-        <meshStandardMaterial color={broken ? "#1d2430" : "#a8dcff"} metalness={0.2} roughness={broken ? 0.9 : 0.1} />
-      </mesh>
-      {broken ? (
-        <mesh position={[0.1, 0.05, 0.05]} rotation-z={0.4}>
-          <planeGeometry args={[w * 0.5, 0.05]} />
-          <meshBasicMaterial color="#cfe9ff" />
-        </mesh>
-      ) : (
-        <>
-          <mesh position={[0, 0, 0.05]}>
-            <boxGeometry args={[0.06, h, 0.02]} />
-            <meshStandardMaterial color="#f3efe6" />
+    <group position={[cx, 0, BACK_Z + 0.03]}>
+      <Sprite art="window" w={sw} y={cy + (0.5 - 0.34) * sh * -1} center />
+      {broken && (
+        <group position={[0, cy, 0.02]}>
+          <mesh>
+            <planeGeometry args={[w * 0.95, h * 0.95]} />
+            <meshBasicMaterial color="#1d2430" transparent opacity={0.75} />
           </mesh>
-          {/* Flowers on the sill — the neighbour cares. */}
-          <mesh position={[0, -h / 2 - 0.18, 0.15]}>
-            <boxGeometry args={[w, 0.2, 0.25]} />
-            <meshStandardMaterial color="#8a5a3a" />
-          </mesh>
-          {[-0.6, -0.2, 0.2, 0.6].map((x) => (
-            <mesh key={x} position={[x * w * 0.8, -h / 2 - 0.02, 0.15]}>
-              <sphereGeometry args={[0.1, 8, 8]} />
-              <meshStandardMaterial color={x < 0 ? "#ff5a8a" : "#ffd23f"} />
+          {[0.4, -0.7, 1.4].map((a) => (
+            <mesh key={a} position={[0.05, 0.03, 0.01]} rotation-z={a}>
+              <planeGeometry args={[w * 0.55, 0.04]} />
+              <meshBasicMaterial color="#d8efff" />
             </mesh>
           ))}
-        </>
+        </group>
       )}
     </group>
   );
@@ -496,21 +539,11 @@ function NeighbourWindow({ rect, broken }: { rect: Props["windowRect"]; broken: 
 
 /* --------------------------------------------------------------- targets */
 
-const BALLOON_COLORS = ["#ff4d5e", "#3fa9ff", "#ffcf3f", "#b76bff"];
-function balloonColor(t: RangeTarget): string {
-  return t.prize === "ball" ? "#ffd23f" : BALLOON_COLORS[Number(t.id.replace(/\D/g, "")) % BALLOON_COLORS.length];
-}
-
 function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: MutableRefObject<Fx>; clockRef: MutableRefObject<RunClock> }) {
   const root = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
-  const lid = useRef<THREE.Group>(null);
-  const disc = useRef<THREE.Group>(null);
-  const rotors = useRef<THREE.Group>(null);
-  const wings = useRef<THREE.Group>(null);
-  const head = useRef<THREE.Group>(null);
 
-  useFrame((_, dt) => {
+  useFrame(() => {
     const g = root.current;
     const b = body.current;
     if (!g || !b) return;
@@ -520,40 +553,50 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
     const since = downAt === undefined ? -1 : (now - downAt) / 1000;
     const down = since >= 0;
     const flight = fx.current.flights.get(t.id);
-    if (flight && since >= 0) {
-      // Knocked flying: follow the server's path, flapping and spinning, then lie there dazed.
+    if (flight && down) {
+      // Knocked flying: follow the server's path tumbling, then lie there dazed.
       const i = Math.min(flight.path.length - 1, Math.floor(since * SAMPLE_HZ));
       const p = flight.path[i];
-      g.position.set(p[0], p[1] - t.y, p[2]);
       const landed = i >= flight.path.length - 1;
-      b.rotation.set(landed ? 0 : since * 9, landed ? 0.6 : since * 5, landed ? Math.PI / 2 : 0);
-      if (wings.current) wings.current.rotation.z = landed ? 0 : Math.sin(now / 40) * 0.9;
+      g.position.set(p[0], 0, p[2]);
+      b.position.y = 0;
+      show(b, "walk", false);
+      show(b, "fly", !landed);
+      show(b, "dazed", landed);
+      const fly = b.getObjectByName("fly");
+      if (fly) {
+        fly.position.y = p[1];
+        fly.rotation.z = since * 9;
+      }
       return;
     }
     const [px, pz] = targetPos(t, clock);
-    if (t.ax) {
-      // Walk: face the way it goes, bob and peck.
-      const [nx, nz] = targetPos(t, clock + 0.05);
-      g.rotation.y = Math.atan2(nx - px, nz - pz);
-      b.position.y = Math.abs(Math.sin(now / 130)) * 0.05;
-      if (head.current) head.current.rotation.x = Math.max(0, Math.sin(now / 260)) * 0.6;
-    }
     g.position.x = px;
     g.position.z = pz;
-    if (t.kind === "bin" && lid.current) lid.current.rotation.x = -binOpen(t, clock) * 1.9;
-    if (rotors.current) rotors.current.rotation.y += dt * 40;
-    if (t.kind === "gong" && disc.current) {
+    if (t.ax && !down) {
+      // Walk: face the way it goes, bob.
+      const [nx] = targetPos(t, clock + 0.05);
+      const walk = b.getObjectByName("walk");
+      if (walk) walk.scale.x = Math.abs(walk.scale.x) * (nx >= px ? 1 : -1);
+      b.position.y = Math.abs(Math.sin(now / 130)) * 0.04;
+    }
+    if (t.kind === "bin") {
+      const open = binOpen(t, clock) > 0.5;
+      show(b, "open", open);
+      show(b, "shut", !open);
+    }
+    if (t.kind === "gong") {
       const s = fx.current.struck.get(t.id);
       const k = s === undefined ? 1e9 : (now - s) / 1000;
-      disc.current.rotation.x = k < 1.6 ? Math.sin(k * 22) * 0.35 * Math.exp(-k * 2.2) : 0;
+      b.rotation.z = k < 1.6 ? Math.sin(k * 22) * 0.06 * Math.exp(-k * 2.2) : 0;
+      b.scale.setScalar(k < 0.3 ? 1 + Math.sin((k / 0.3) * Math.PI) * 0.05 : 1);
     }
     // Idle life.
     if (!down) {
-      if (t.kind === "balloon") b.position.y = Math.sin(now / 600 + t.x * 3) * 0.06;
-      if (t.kind === "duck") b.rotation.y = Math.sin(now / 900) * 0.4;
+      if (t.kind === "duck") b.rotation.z = Math.sin(now / 700) * 0.06;
       if (t.kind === "mascot") b.position.y = Math.abs(Math.sin(now / 180)) * 0.12;
-      if (t.kind === "cat") b.rotation.y = Math.sin(now / 1500) * 0.3;
       if (t.kind === "pigeon") b.position.y = Math.abs(Math.sin(now / 350)) * 0.03;
+      if (t.kind === "drone" || t.kind === "spidercam") b.position.y = Math.sin(now / 400) * 0.08;
       return;
     }
     const k = Math.min(1, since / 0.45);
@@ -564,52 +607,52 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
         b.rotation.x = -k * k * (Math.PI / 2);
         break;
       case "melon":
-      case "balloon":
       case "duck":
         b.scale.setScalar(Math.max(0.001, 1 - since * 8));
         break;
+      case "chicken":
+        // Down with no flight to replay (a resumed run): it has left.
+        b.visible = false;
+        break;
+      case "rubber_duck":
+        // Squeak: a hop and a wobble, then it floats on.
+        b.position.y = since < 0.5 ? Math.sin((since / 0.5) * Math.PI) * 0.35 : 0;
+        b.rotation.z = since < 0.9 ? Math.sin(since * 30) * 0.12 * (1 - since / 0.9) : 0;
+        break;
       case "coffee":
-        // The cup flies off, the table stays.
-        if (b.children[1]) {
-          b.children[1].position.set(since * 1.2, 0.95 + since * 3 - 9.8 * since * since * 0.5, -since * 2);
-          b.children[1].rotation.z = since * 12;
-          if (b.children[1].position.y < 0.05) b.children[1].visible = false;
-        }
-        // The coach jumps.
-        if (b.children[2]) b.children[2].position.y = since < 0.6 ? Math.sin((since / 0.6) * Math.PI) * 0.5 : 0;
+        b.rotation.z = since < 0.6 ? Math.sin(since * 40) * 0.07 * (1 - since / 0.6) : 0;
+        b.position.y = since < 0.35 ? Math.sin((since / 0.35) * Math.PI) * 0.15 : 0;
         break;
       case "spidercam":
-      case "drone": {
-        const y = Math.max(-t.y + 0.25, -4.9 * since * since);
-        b.position.y = y;
+      case "drone":
+        b.position.y = Math.max(-t.y + 0.4, -4.9 * since * since);
         b.rotation.z = since * 6;
         break;
-      }
       case "cat":
         b.position.y = since < 0.8 ? Math.sin((since / 0.8) * Math.PI) * 0.8 : -3;
         b.position.z = -since * 1.5;
         break;
       case "pigeon":
+        show(b, "sit", false);
+        show(b, "fly", true);
         b.position.y = since * 2.5;
         b.position.x = since * 3;
         b.visible = since < 2.5;
         break;
-      case "bin":
-      case "bus":
-      case "bus_body":
-      case "gong":
-        break;
     }
   });
 
+  const shadow =
+    !["spidercam", "drone", "pigeon", "cat", "bus"].includes(t.kind) &&
+    (t.kind === "bus_body" ? 2.4 : Math.max(0.25, t.r * 1.4));
   return (
     <group ref={root} position={[t.x, 0, t.z]}>
       <group ref={body}>
-        <Model t={t} lid={lid} disc={disc} rotors={rotors} wings={wings} head={head} />
+        <Model t={t} />
       </group>
-      {t.kind !== "spidercam" && t.kind !== "drone" && t.kind !== "pigeon" && t.kind !== "cat" && t.kind !== "bus" && (
-        <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, 0]}>
-          <circleGeometry args={[t.kind === "bus_body" ? 2.4 : Math.max(0.25, t.r * 1.4), 20]} />
+      {shadow !== false && (
+        <mesh rotation-x={-Math.PI / 2} position={[t.kind === "bus_body" ? 0 : 0, 0.01, 0]}>
+          <circleGeometry args={[shadow, 20]} />
           <meshBasicMaterial color="#000" transparent opacity={0.22} depthWrite={false} />
         </mesh>
       )}
@@ -617,268 +660,41 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
   );
 }
 
-type Refs = {
-  lid: MutableRefObject<THREE.Group | null>;
-  disc: MutableRefObject<THREE.Group | null>;
-  rotors: MutableRefObject<THREE.Group | null>;
-  wings: MutableRefObject<THREE.Group | null>;
-  head: MutableRefObject<THREE.Group | null>;
-};
-
-function Std({ color, ...rest }: { color: string; metalness?: number; roughness?: number; emissive?: string }) {
-  return <meshStandardMaterial color={color} {...rest} />;
-}
-
-function Model({ t, lid, disc, rotors, wings, head }: { t: RangeTarget } & Refs) {
+function Model({ t }: { t: RangeTarget }) {
   switch (t.kind) {
     case "rubber_duck":
-      return (
-        <group>
-          {/* A kids' paddling pool. */}
-          <mesh position={[0, 0.09, 0]} rotation-x={Math.PI / 2}>
-            <torusGeometry args={[0.62, 0.09, 10, 28]} />
-            <Std color="#ff5a8a" />
-          </mesh>
-          <mesh rotation-x={-Math.PI / 2} position={[0, 0.07, 0]}>
-            <circleGeometry args={[0.6, 28]} />
-            <Std color="#5cc8ff" roughness={0.1} metalness={0.2} />
-          </mesh>
-          <mesh position={[0, t.y, 0]} scale={[1.25, 0.8, 1]}>
-            <sphereGeometry args={[t.r, 20, 16]} />
-            <Std color="#ffd21f" roughness={0.35} />
-          </mesh>
-          <mesh position={[0, t.y + t.r * 0.95, t.r * 0.3]}>
-            <sphereGeometry args={[t.r * 0.6, 18, 14]} />
-            <Std color="#ffd21f" roughness={0.35} />
-          </mesh>
-          <mesh position={[0, t.y + t.r * 0.88, t.r * 0.95]} rotation-x={Math.PI / 2}>
-            <coneGeometry args={[t.r * 0.25, t.r * 0.6, 10]} />
-            <Std color="#ff7a1a" />
-          </mesh>
-          {[-1, 1].map((sx) => (
-            <mesh key={sx} position={[sx * t.r * 0.25, t.y + t.r * 1.1, t.r * 0.78]}>
-              <sphereGeometry args={[t.r * 0.08, 8, 8]} />
-              <meshBasicMaterial color="#111" />
-            </mesh>
-          ))}
-        </group>
-      );
+      // The duck (y 0.45 on the server) sits in the middle of its pool.
+      return <Sprite art="rubber_duck" w={0.95} />;
     case "chicken":
       return (
-        <group>
-          {[-0.08, 0.08].map((x) => (
-            <mesh key={x} position={[x, 0.1, 0]}>
-              <cylinderGeometry args={[0.018, 0.018, 0.2, 6]} />
-              <Std color="#f0a020" />
-            </mesh>
-          ))}
-          <mesh position={[0, t.y, 0]} scale={[0.85, 0.8, 1.1]}>
-            <sphereGeometry args={[t.r, 18, 14]} />
-            <Std color="#fbfbf5" roughness={0.9} />
-          </mesh>
-          {/* Tail. */}
-          <mesh position={[0, t.y + 0.12, -t.r * 0.95]} rotation-x={-0.6}>
-            <coneGeometry args={[0.12, 0.25, 8]} />
-            <Std color="#f1f1ea" roughness={0.9} />
-          </mesh>
-          <group ref={wings} position={[0, t.y + 0.02, 0]}>
-            {[-1, 1].map((sx) => (
-              <mesh key={sx} position={[sx * t.r * 0.82, 0, -0.02]} scale={[0.25, 0.6, 0.9]}>
-                <sphereGeometry args={[t.r * 0.7, 12, 10]} />
-                <Std color="#ecece4" roughness={0.9} />
-              </mesh>
-            ))}
-          </group>
-          <group ref={head} position={[0, t.y + t.r * 0.75, t.r * 0.75]}>
-            <mesh position={[0, 0.06, 0.02]}>
-              <sphereGeometry args={[0.12, 14, 12]} />
-              <Std color="#fbfbf5" roughness={0.9} />
-            </mesh>
-            <mesh position={[0, 0.2, 0]}>
-              <boxGeometry args={[0.03, 0.09, 0.14]} />
-              <Std color="#e3262b" />
-            </mesh>
-            <mesh position={[0, 0.05, 0.14]} rotation-x={Math.PI / 2}>
-              <coneGeometry args={[0.035, 0.08, 8]} />
-              <Std color="#f0a020" />
-            </mesh>
-            <mesh position={[0, -0.02, 0.11]}>
-              <sphereGeometry args={[0.03, 8, 8]} />
-              <Std color="#e3262b" />
-            </mesh>
-            {[-1, 1].map((sx) => (
-              <mesh key={sx} position={[sx * 0.07, 0.09, 0.08]}>
-                <sphereGeometry args={[0.018, 6, 6]} />
-                <meshBasicMaterial color="#111" />
-              </mesh>
-            ))}
-          </group>
-        </group>
+        <>
+          <Sprite art="chicken" h={0.8} tag="walk" />
+          <Sprite art="chicken_fly" h={0.85} y={t.y} center tag="fly" visible={false} />
+          <Sprite art="chicken_dazed" h={0.6} tag="dazed" visible={false} />
+        </>
       );
     case "melon":
-      return (
-        <group>
-          <mesh position={[0, 0.28, 0]}>
-            <coneGeometry args={[0.22, 0.56, 16]} />
-            <Std color="#ff7a1a" />
-          </mesh>
-          <mesh position={[0, t.y, 0]} scale={[1.15, 1, 1]}>
-            <sphereGeometry args={[t.r, 20, 16]} />
-            <Std color="#2f8a3a" roughness={0.5} />
-          </mesh>
-          <mesh position={[0, t.y, 0]} scale={[1.16, 1.01, 0.4]}>
-            <sphereGeometry args={[t.r, 20, 16]} />
-            <Std color="#1f5e27" />
-          </mesh>
-        </group>
-      );
-    case "balloon": {
-      const color = balloonColor(t);
-      return (
-        <group>
-          <mesh position={[0, t.y, 0]} scale={[1, 1.18, 1]}>
-            <sphereGeometry args={[t.r, 20, 16]} />
-            <Std color={color} roughness={0.25} metalness={t.prize ? 0.6 : 0.05} emissive={t.prize ? "#5a4200" : "#000000"} />
-          </mesh>
-          <mesh position={[0, t.y / 2, 0]}>
-            <cylinderGeometry args={[0.006, 0.006, t.y - t.r, 4]} />
-            <Std color="#eeeeee" />
-          </mesh>
-          {t.prize && (
-            <Html center position={[0, t.y, 0]} style={{ pointerEvents: "none" }} zIndexRange={[10, 0]}>
-              <div className="font-display text-xs font-black text-amber-900">+1⚽</div>
-            </Html>
-          )}
-        </group>
-      );
-    }
+      return <Sprite art="melon" h={1.05} />;
     case "coffee":
-      return (
-        <group>
-          <mesh position={[0, 0.42, 0]}>
-            <boxGeometry args={[0.7, 0.84, 0.5]} />
-            <Std color="#3a3f4a" />
-          </mesh>
-          <group position={[0, 0.95, 0]}>
-            <mesh>
-              <cylinderGeometry args={[0.07, 0.055, 0.16, 14]} />
-              <Std color="#ffffff" />
-            </mesh>
-            <mesh position={[0, 0.081, 0]}>
-              <cylinderGeometry args={[0.065, 0.065, 0.01, 14]} />
-              <Std color="#5a2f14" />
-            </mesh>
-          </group>
-          {/* The coach, beside his coffee. */}
-          <group position={[0.75, 0, -0.1]}>
-            <mesh position={[0, 0.85, 0]}>
-              <capsuleGeometry args={[0.2, 0.9, 4, 10]} />
-              <Std color="#1d2a44" />
-            </mesh>
-            <mesh position={[0, 1.6, 0]}>
-              <sphereGeometry args={[0.16, 14, 12]} />
-              <Std color="#f0c19c" />
-            </mesh>
-            <mesh position={[0, 1.7, 0]}>
-              <cylinderGeometry args={[0.17, 0.17, 0.08, 14]} />
-              <Std color="#222" />
-            </mesh>
-          </group>
-        </group>
-      );
+      // The cup (the target) is at the table's left corner.
+      return <Sprite art="coffee" h={1.29} x={0.39} />;
     case "gong":
-      return (
-        <group>
-          {[-0.75, 0.75].map((x) => (
-            <mesh key={x} position={[x, 1.1, 0]}>
-              <boxGeometry args={[0.1, 2.2, 0.1]} />
-              <Std color="#5b3a1e" />
-            </mesh>
-          ))}
-          <mesh position={[0, 2.2, 0]}>
-            <boxGeometry args={[1.7, 0.12, 0.12]} />
-            <Std color="#5b3a1e" />
-          </mesh>
-          <group ref={disc} position={[0, 2.15, 0]}>
-            <mesh position={[0, t.y - 2.15, 0]} rotation-x={Math.PI / 2}>
-              <cylinderGeometry args={[t.r, t.r, 0.05, 28]} />
-              <Std color="#d9a63a" metalness={0.85} roughness={0.25} />
-            </mesh>
-            <mesh position={[0, t.y - 2.15, 0.03]} rotation-x={Math.PI / 2}>
-              <cylinderGeometry args={[t.r * 0.35, t.r * 0.35, 0.03, 20]} />
-              <Std color="#b17d1a" metalness={0.9} roughness={0.3} />
-            </mesh>
-          </group>
-        </group>
-      );
+      return <Sprite art="gong" w={1.97} />;
     case "dummy":
-      return (
-        <group>
-          <mesh position={[0, 0.85, 0]}>
-            <capsuleGeometry args={[t.r, 1.3, 4, 12]} />
-            <Std color="#ffd400" />
-          </mesh>
-          <mesh position={[0, 1.15, t.r * 0.9]}>
-            <boxGeometry args={[t.r * 1.6, 0.12, 0.02]} />
-            <Std color="#1b3a8a" />
-          </mesh>
-          <mesh position={[0, 1.72, 0]}>
-            <sphereGeometry args={[0.15, 14, 12]} />
-            <Std color="#ffd400" />
-          </mesh>
-        </group>
-      );
+      return <Sprite art="dummy" h={1.8} />;
     case "pin":
-      return (
-        <group>
-          <mesh position={[0, 0.14, 0]}>
-            <cylinderGeometry args={[t.r, t.r, 0.28, 12]} />
-            <meshStandardMaterial color="#4aa8ff" transparent opacity={0.75} roughness={0.1} />
-          </mesh>
-          <mesh position={[0, 0.31, 0]}>
-            <cylinderGeometry args={[0.025, t.r * 0.8, 0.07, 10]} />
-            <meshStandardMaterial color="#4aa8ff" transparent opacity={0.75} />
-          </mesh>
-          <mesh position={[0, 0.355, 0]}>
-            <cylinderGeometry args={[0.028, 0.028, 0.03, 8]} />
-            <Std color="#e0312b" />
-          </mesh>
-        </group>
-      );
+      return <Sprite art="pin" h={0.34} />;
     case "bin":
       return (
-        <group>
-          <mesh position={[0, 0.5, 0]}>
-            <cylinderGeometry args={[0.36, 0.3, 1.0, 18]} />
-            <Std color="#2f8f4a" />
-          </mesh>
-          <mesh position={[0, 0.5, 0.31]}>
-            <planeGeometry args={[0.3, 0.3]} />
-            <meshBasicMaterial color="#ffffff" />
-          </mesh>
-          <group ref={lid} position={[0, 1.0, -0.36]}>
-            <mesh position={[0, 0.03, 0.36]}>
-              <cylinderGeometry args={[0.38, 0.38, 0.06, 18]} />
-              <Std color="#246f39" />
-            </mesh>
-          </group>
-        </group>
+        <>
+          <Sprite art="bin_open" h={1.28} tag="open" />
+          <Sprite art="bin_shut" h={1.28} tag="shut" visible={false} />
+        </>
       );
     case "spidercam":
       return (
         <group position={[0, t.y, 0]}>
-          <mesh>
-            <boxGeometry args={[0.5, 0.35, 0.5]} />
-            <Std color="#2c3138" metalness={0.5} />
-          </mesh>
-          <mesh position={[0, -0.25, 0.1]}>
-            <sphereGeometry args={[0.13, 12, 10]} />
-            <Std color="#0b0d10" metalness={0.8} roughness={0.2} />
-          </mesh>
-          <mesh position={[0, -0.25, 0.22]}>
-            <circleGeometry args={[0.06, 12]} />
-            <meshBasicMaterial color="#ff3344" />
-          </mesh>
+          <Sprite art="spidercam" h={1.1} center />
           {/* Its cables, up into the sky. */}
           {[
             [-1, 1],
@@ -891,188 +707,30 @@ function Model({ t, lid, disc, rotors, wings, head }: { t: RangeTarget } & Refs)
         </group>
       );
     case "bus":
-      return (
-        <group position={[0, t.y, -0.22]}>
-          {/* A lit-up open door: the target. */}
-          <mesh>
-            <boxGeometry args={[1.3, 1.7, 0.04]} />
-            <meshBasicMaterial color="#c6e63a" />
-          </mesh>
-          <mesh position={[0, 0, 0.025]}>
-            <boxGeometry args={[1.1, 1.5, 0.02]} />
-            <Std color="#141821" />
-          </mesh>
-        </group>
-      );
+      // The door is drawn on the bus (bus_body).
+      return null;
     case "bus_body":
-      return (
-        <group>
-          <mesh position={[0, 1.45, 0]}>
-            <boxGeometry args={[t.w ?? 4.6, 2.3, 1.6]} />
-            <Std color="#ffcc1a" />
-          </mesh>
-          <mesh position={[0, 1.85, 0.81]}>
-            <boxGeometry args={[(t.w ?? 4.6) - 0.4, 0.6, 0.02]} />
-            <Std color="#8fc7ef" metalness={0.3} roughness={0.15} />
-          </mesh>
-          <mesh position={[0, 0.85, 0.81]}>
-            <boxGeometry args={[t.w ?? 4.6, 0.18, 0.02]} />
-            <Std color="#1b5fd0" />
-          </mesh>
-          {[-1.5, 1.5].map((x) => (
-            <mesh key={x} position={[x, 0.32, 0.7]} rotation-x={Math.PI / 2}>
-              <cylinderGeometry args={[0.32, 0.32, 0.25, 16]} />
-              <Std color="#15171c" />
-            </mesh>
-          ))}
-          <Html center position={[0, 2.85, 0.8]} style={{ pointerEvents: "none" }} zIndexRange={[10, 0]}>
-            <div className="whitespace-nowrap rounded bg-black/60 px-1.5 text-[10px] font-bold text-yellow-300">🚌 Закати в дверь</div>
-          </Html>
-        </group>
-      );
+      // On the body's front face.
+      return <Sprite art="bus" w={t.w ?? 6} z={0.8} />;
     case "mascot":
-      return (
-        <group>
-          <mesh position={[0, 0.8, -0.15]}>
-            <sphereGeometry args={[0.55, 18, 14]} />
-            <Std color="#ff8a1f" roughness={0.95} />
-          </mesh>
-          <mesh position={[0, 1.6, -0.15]}>
-            <sphereGeometry args={[0.38, 18, 14]} />
-            <Std color="#ff8a1f" roughness={0.95} />
-          </mesh>
-          {[-0.14, 0.14].map((x) => (
-            <mesh key={x} position={[x, 1.7, 0.2]}>
-              <sphereGeometry args={[0.08, 10, 8]} />
-              <Std color="#ffffff" />
-            </mesh>
-          ))}
-          {[-0.28, 0.28].map((x) => (
-            <mesh key={`e${x}`} position={[x, 1.95, -0.15]}>
-              <coneGeometry args={[0.1, 0.25, 8]} />
-              <Std color="#ff8a1f" />
-            </mesh>
-          ))}
-          {/* The shield with rings (the target). */}
-          <group position={[0, t.y, 0.25]} rotation-x={Math.PI / 2}>
-            {[
-              [t.r, "#ffffff"],
-              [t.r * 0.7, "#e0312b"],
-              [t.r * 0.4, "#ffffff"],
-              [t.r * 0.15, "#e0312b"],
-            ].map(([r, c], i) => (
-              <mesh key={i} position={[0, i * 0.012, 0]}>
-                <cylinderGeometry args={[r as number, r as number, 0.04, 24]} />
-                <Std color={c as string} />
-              </mesh>
-            ))}
-          </group>
-        </group>
-      );
+      return <Sprite art="mascot" h={2.1} />;
     case "duck":
-      return (
-        <group>
-          <mesh position={[0, (t.y - t.r * 0.8) / 2, 0]}>
-            <cylinderGeometry args={[0.3, 0.36, t.y - t.r * 0.8, 18]} />
-            <Std color="#ece6da" />
-          </mesh>
-          <mesh position={[0, t.y, 0]} scale={[1.25, 0.85, 1]}>
-            <sphereGeometry args={[t.r, 20, 16]} />
-            <Std color="#ffcf2e" metalness={0.85} roughness={0.2} emissive="#4a3500" />
-          </mesh>
-          <mesh position={[0, t.y + t.r * 0.95, t.r * 0.3]}>
-            <sphereGeometry args={[t.r * 0.6, 18, 14]} />
-            <Std color="#ffcf2e" metalness={0.85} roughness={0.2} emissive="#4a3500" />
-          </mesh>
-          <mesh position={[0, t.y + t.r * 0.9, t.r * 0.95]} rotation-x={Math.PI / 2}>
-            <coneGeometry args={[t.r * 0.25, t.r * 0.6, 10]} />
-            <Std color="#ff7a1a" />
-          </mesh>
-          {[-1, 1].map((sx) => (
-            <mesh key={sx} position={[sx * t.r * 0.25, t.y + t.r * 1.1, t.r * 0.78]}>
-              <sphereGeometry args={[t.r * 0.08, 8, 8]} />
-              <meshBasicMaterial color="#111" />
-            </mesh>
-          ))}
-        </group>
-      );
+      return <Sprite art="duck_gold" h={1.26} />;
     case "drone":
-      return (
-        <group position={[0, t.y, 0]}>
-          <mesh>
-            <boxGeometry args={[0.36, 0.1, 0.36]} />
-            <Std color="#f2f2f2" />
-          </mesh>
-          <group ref={rotors}>
-            {[
-              [-0.3, -0.3],
-              [0.3, -0.3],
-              [-0.3, 0.3],
-              [0.3, 0.3],
-            ].map(([x, z]) => (
-              <mesh key={`${x}${z}`} position={[x, 0.08, z]}>
-                <boxGeometry args={[0.32, 0.01, 0.04]} />
-                <Std color="#222" />
-              </mesh>
-            ))}
-          </group>
-          {/* The pennant. */}
-          <mesh position={[0, -0.45, 0]}>
-            <planeGeometry args={[0.5, 0.6]} />
-            <meshStandardMaterial color="#c6e63a" side={THREE.DoubleSide} />
-          </mesh>
-        </group>
-      );
+      return <Sprite art="drone" w={1.1} y={t.y} center />;
     case "cat":
-      return (
-        <group position={[0, t.y - 0.1, 0]}>
-          <mesh position={[0, 0, 0]} scale={[1.3, 0.8, 0.9]}>
-            <sphereGeometry args={[0.2, 14, 10]} />
-            <Std color="#222226" />
-          </mesh>
-          <mesh position={[0.24, 0.18, 0.05]}>
-            <sphereGeometry args={[0.13, 14, 10]} />
-            <Std color="#222226" />
-          </mesh>
-          {[-0.06, 0.06].map((z) => (
-            <mesh key={z} position={[0.27, 0.32, 0.05 + z]}>
-              <coneGeometry args={[0.04, 0.1, 6]} />
-              <Std color="#222226" />
-            </mesh>
-          ))}
-          {[-0.04, 0.04].map((z) => (
-            <mesh key={`eye${z}`} position={[0.33, 0.2, 0.13 + z]}>
-              <sphereGeometry args={[0.02, 6, 6]} />
-              <meshBasicMaterial color="#c6f03a" />
-            </mesh>
-          ))}
-          <mesh position={[-0.3, 0.12, 0]} rotation-z={0.7}>
-            <cylinderGeometry args={[0.025, 0.03, 0.4, 6]} />
-            <Std color="#222226" />
-          </mesh>
-        </group>
-      );
+      // On the top of the lower wall.
+      return <Sprite art="cat" h={0.62} y={t.y - 0.31} />;
     case "pigeon":
       return (
-        <group position={[0, t.y - 0.05, 0]}>
-          <mesh scale={[1.3, 0.9, 0.9]}>
-            <sphereGeometry args={[0.1, 12, 10]} />
-            <Std color="#8d929c" />
-          </mesh>
-          <mesh position={[0.1, 0.09, 0]}>
-            <sphereGeometry args={[0.06, 10, 8]} />
-            <Std color="#5d6b7a" />
-          </mesh>
-          <mesh position={[0.16, 0.08, 0]} rotation-z={-Math.PI / 2}>
-            <coneGeometry args={[0.015, 0.05, 6]} />
-            <Std color="#e0a030" />
-          </mesh>
-        </group>
+        <>
+          <Sprite art="pigeon" h={0.38} y={t.y - 0.17} tag="sit" />
+          <Sprite art="pigeon_fly" h={0.45} y={t.y - 0.17} tag="fly" visible={false} />
+        </>
       );
   }
   return null;
 }
-
 function Cable({ to }: { to: [number, number, number] }) {
   const { mid, quat, len } = useMemo(() => {
     const v = new THREE.Vector3(...to);

@@ -1,4 +1,4 @@
-"""«Точно в цель» — the football shooting gallery (physics: target_range_engine).
+"""«Мимолёт» — the football shooting gallery (physics: target_range_engine).
 
 A run is `BALLS` kicks at the day's yard (the same targets for everyone,
 target_range_engine.day_layout) plus a run's own rare guests (the golden
@@ -215,9 +215,6 @@ def _score_hits(state: dict, shot: engine.Shot, alive: set[str]) -> dict:
             pts = engine.chicken_points(hit.get("distance", 0))
         else:
             pts = engine.KINDS[kind]["points"]
-            if kind == "balloon" and by_id[hit["id"]].get("prize") == "ball":
-                state["balls"] += 1
-                hit["prize"] = "ball"
         hit["points"] = pts
         if pts > 0:
             positive += pts
@@ -286,7 +283,7 @@ async def shoot(db: AsyncSession, user: User, session_id: int, swipe, clock_ms: 
                 reward = min(config.range_max_coins, state["score"] // max(1, config.range_points_per_coin))
         if reward > 0:
             await credit_coins(
-                db, locked, reward, TransactionType.game_reward, "Награда за «Точно в цель»",
+                db, locked, reward, TransactionType.game_reward, "Награда за «Мимолёт»",
                 related_object_type="game_session", related_object_id=session.id,
             )
         if state["score"] > locked.range_best_score:

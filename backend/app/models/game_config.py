@@ -422,7 +422,7 @@ class GameConfig(TimestampMixin, Base):
     zames_wave_coins: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
     zames_max_waves: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
     zames_daily_limit: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
-    # «Точно в цель» (target_range_service): a run pays score // points_per_coin,
+    # «Мимолёт» (target_range_service): a run pays score // points_per_coin,
     # up to max_coins, for the first daily_limit runs of the day.
     range_daily_limit: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     range_points_per_coin: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
