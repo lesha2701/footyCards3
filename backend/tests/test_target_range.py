@@ -217,5 +217,5 @@ def test_a_spider_web_hangs_in_a_top_corner_of_the_goal():
     for day in ("2026-12-05", "2026-12-06", "2026-12-07"):
         spider = next(t for t in engine.day_layout(day) if t["kind"] == "spider")
         assert 2.0 < abs(spider["x"]) < fk.GOAL_HALF_WIDTH and spider["y"] < fk.GOAL_HEIGHT
-    shot = engine.fly(fk.Swipe(47, -258, 0, 150), 94, [spider], {"spider"}, 0)
+    shot = engine.fly(fk.Swipe(40, -250, 0, 150), 94, [spider], {"spider"}, 0)
     assert [h["kind"] for h in shot.hits][:1] == ["spider"] or spider["x"] < 0

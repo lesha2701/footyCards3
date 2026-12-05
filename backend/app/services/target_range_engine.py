@@ -32,10 +32,10 @@ FENCE_TOP = 3.3
 FENCE_BOTTLES_X = (6.6, 8.3)
 RIDGE_Y = 6.27
 RIDGE_X = (-3.0, 1.8)  # clear of the chimney
-# The spider hangs 1 m in from the post, 1.52 m under the bar (as drawn,
-# the web 2 m across).
-SPIDER_X = fk.GOAL_HALF_WIDTH - 0.06 - 1.0
-SPIDER_Y = fk.GOAL_HEIGHT - 1.52
+# The spider hangs 1.3 m in from the post, 1.66 m under the bar (as drawn,
+# the web 2.6 m across — big, so it reads from the penalty spot).
+SPIDER_X = fk.GOAL_HALF_WIDTH - 0.06 - 1.31
+SPIDER_Y = fk.GOAL_HEIGHT - 1.66
 WINDOW = {"x0": 2.8, "x1": 4.6, "y0": 2.45, "y1": 3.65}
 # Swipe lean → aim, fitted to the camera: a swipe pointed at a target on the
 # screen sends the ball to it. The yard's camera sees the ground from above, so a
@@ -207,8 +207,8 @@ def day_layout(day_key: str) -> list[dict]:
     # the target is the spider; `wx/wy/wr` — the web above, toward the corner.
     side = rnd.choice((-1, 1))
     targets.append(_t(
-        "spider", "spider", side * SPIDER_X, SPIDER_Y, GOAL_Z + 0.05, 0.32,
-        wx=side * 0.48, wy=1.02, wr=0.5,
+        "spider", "spider", side * SPIDER_X, SPIDER_Y, GOAL_Z + 0.05, 0.42,
+        wx=side * 0.62, wy=1.0, wr=0.62,
     ))
     if rnd.random() < 0.6:
         targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(1.0, 5.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
