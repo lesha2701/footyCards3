@@ -27,6 +27,11 @@ BACK_HEIGHT = 4.15  # the painted house wall, up to the gutter
 SIDE_X = 15.0
 # The house wall's window (the anti-target), on z = BACK_Z.
 # On the house wall right of the goal, just above the crossbar as the player sees it.
+# The painted backdrop: the fence top on both sides of the house and the roof ridge.
+FENCE_TOP = 3.3
+FENCE_BOTTLES_X = (6.6, 8.3)
+RIDGE_Y = 6.27
+RIDGE_X = (-3.0, 1.8)  # clear of the chimney
 WINDOW = {"x0": 2.8, "x1": 4.6, "y0": 2.45, "y1": 3.65}
 # Wider aim than a free kick: the targets are all over the yard.
 AIM_SCALE = 2.8
@@ -61,6 +66,9 @@ KINDS: dict[str, dict] = {
     "rubber_duck": {"points": 25, "hit": "soft", "keep": 0.85},
     # Knocked flying: points by how far it lands (chicken_points).
     "chicken": {"points": 0, "hit": "launch", "bounce": 0.25},
+    # On the backdrop: far and small, so they pay well.
+    "fence_bottle": {"points": 35, "hit": "soft", "keep": 0.8},
+    "roof_pigeon": {"points": 60, "hit": "soft", "keep": 0.9},
     "cat": {"points": -10, "hit": "anti"},
     "pigeon": {"points": 0, "hit": "anti"},
 }
@@ -173,6 +181,11 @@ def day_layout(day_key: str) -> list[dict]:
     # the chicken strolling a figure eight between the rows.
     targets.append(_t("rubber_duck", "rubber_duck", rnd.choice((-1, 1)) * 1.1, 0.45, 8.6, 0.25))
     targets.append(_t("chicken", "chicken", 0, 0.32, 2.8, 0.3, ax=3.4, az=0.9, period=14.0, phase=round(rnd.uniform(0, 6.28), 2)))
+    # Always there at the back: bottles on the fence and a pigeon on the ridge.
+    for side in (-1, 1):
+        for i, x in enumerate(FENCE_BOTTLES_X):
+            targets.append(_t(f"fence_bottle{'l' if side < 0 else 'r'}{i}", "fence_bottle", side * x, FENCE_TOP + 0.5, BACK_Z + 0.3, 0.3))
+    targets.append(_t("roof_pigeon", "roof_pigeon", round(rnd.uniform(*RIDGE_X), 2), RIDGE_Y + 0.22, BACK_Z + 0.3, 0.34))
     if rnd.random() < 0.6:
         targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(1.0, 5.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
     if rnd.random() < 0.6:

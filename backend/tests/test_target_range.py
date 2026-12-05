@@ -52,6 +52,16 @@ def test_a_shot_into_the_goal_ends_in_the_net_and_the_bar_is_a_target():
     assert [h["kind"] for h in corner.hits][:1] == ["corner"]
 
 
+def test_bottles_on_the_fence_and_a_pigeon_on_the_roof_are_always_there():
+    for day in ("2026-12-05", "2026-12-06", "2026-12-07"):
+        layout = engine.day_layout(day)
+        bottles = [t for t in layout if t["kind"] == "fence_bottle"]
+        assert len(bottles) == 4 and all(abs(t["x"]) > 5.6 for t in bottles)
+        assert sum(t["kind"] == "roof_pigeon" for t in layout) == 1
+    bottles = [t for t in engine.day_layout("2026-12-05") if t["kind"] == "fence_bottle"]
+    shot = engine.fly(fk.Swipe(-100, -344, 0, 120), 94, bottles, {t["id"] for t in bottles}, 0)
+    assert [h["kind"] for h in shot.hits][:1] == ["fence_bottle"]
+
 def test_dummies_fall_like_dominoes():
     targets = engine._standing("dummies", -6.0, 1.0, __import__("random").Random(1))
     alive = {t["id"] for t in targets}

@@ -2,7 +2,8 @@ import { api } from "@/lib/api";
 
 export type RangeTargetKind =
   | "melon" | "coffee" | "gong" | "dummy" | "pin" | "bin" | "spidercam" | "bus" | "bus_body"
-  | "mascot" | "duck" | "drone" | "cat" | "pigeon" | "rubber_duck" | "chicken";
+  | "mascot" | "duck" | "drone" | "cat" | "pigeon" | "rubber_duck" | "chicken"
+  | "fence_bottle" | "roof_pigeon";
 
 export type RangeTarget = {
   id: string;
