@@ -393,7 +393,7 @@ const ART = {
   pigeon_fly: 1.1361,
   pin: 0.375,
   fence_bottle: 0.3939,
-  spider: 1.1737,
+  spider: 1.4344,
   rubber_duck_pool: 1.3438,
   rubber_duck_toy: 0.9041,
   spidercam: 1.0364,
@@ -867,8 +867,8 @@ function Model({ t }: { t: RangeTarget }) {
       // The drawn web's corner sits on the post-bar joint; mirrored on the right.
       const side = t.x < 0 ? -1 : 1;
       return (
-        <group position={[side * 0.175, t.y + 0.57, 0]} scale={[-side, 1, 1]}>
-          <Sprite art="spider" h={2.215} center />
+        <group position={[side * 0.157, t.y + 0.62, 0]} scale={[-side, 1, 1]}>
+          <Sprite art="spider" h={1.813} center />
         </group>
       );
     }
