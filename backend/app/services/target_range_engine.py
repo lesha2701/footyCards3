@@ -242,7 +242,7 @@ class Shot:
 def _touch(p, target: dict, clock: float):
     """Contact normal, or None."""
     cx, cy, cz = position(target, clock)
-    if target["kind"] in ("bus_body", "coffee"):
+    if target["kind"] in ("bus_body", "coffee") and "w" in target:
         # A box: w × h, d deep (the bus 1.6 m).
         hx, hy, hz = target["w"] / 2, target["h"] / 2, target.get("d", 1.6) / 2
         qx = min(max(p[0], cx - hx), cx + hx)
