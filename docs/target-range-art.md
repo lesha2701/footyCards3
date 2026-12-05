@@ -52,3 +52,14 @@ background, no background, no ground, no shadow, no text, 1024x1024 PNG
 | `range_pigeon_fly.png` | голубь спугнут | The same grey pigeon flying away in panic, wings spread, a few feathers falling. |
 
 Ворота, сетку и мяч рисовать не нужно.
+
+## Вторая партия (дом целиком кирпичный, небо, стенка)
+
+Окно, которое разбивается, я вырежу из окна второго этажа на новой картинке дома,
+поэтому оно совпадёт с остальными окнами. `range_window.png` больше не нужен.
+
+| Файл | Промпт |
+|---|---|
+| `range_bg_yard.png` (1536×1024, заменяет старый) | Backyard seen from the pitch: the back of a cozy two-storey suburban house in warm red brick across the whole width, the whole wall is brick from the ground to the roof (no plaster), a tiled roof with a chimney, three identical upper-floor windows with white frames, light blue glass and a flower box with red geraniums, ivy on the brick, the ground floor is solid brick with no windows and no doors, wooden fences and leafy trees at both sides, a strip of mown lawn at the bottom. The sky is left completely transparent (or plain pure white, nothing else). Bright stylized 3D cartoon render, soft daylight, saturated colors, no people, no text, no ball, no goal. |
+| `range_sky.png` (2048×1024) | A bright cartoon summer sky panorama: fluffy white clouds of different sizes, a soft warm sun glow in the top left corner, a couple of tiny birds, the colour deep blue at the top fading to light blue at the bottom edge. Only sky: no ground, no buildings, no trees, no text. Bright stylized 3D cartoon render. |
+| `range_wall_1.png` … `range_wall_5.png` | (+ строка стиля) A free-kick wall dummy: a flat plywood cut-out of a cartoon footballer standing on a red spring base, painted in a bright home kit (white shirt with a red stripe, red shorts), full body, front view, the same size and kit in every picture of the set. Pose and face: 1 — a huge bearded defender with arms crossed and a fierce frown; 2 — a scared skinny player with eyes squeezed shut and hands covering his face; 3 — a player cupping his hands over the groin, cheeks puffed, nervous; 4 — a jumping player with arms up and a goofy grin; 5 — a tiny player on tiptoes with a big mustache, trying to look tall. |
