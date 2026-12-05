@@ -248,6 +248,11 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
         burst("#7fd18b", 12, 1.2);
         addLabel(tx, t.y + 0.7, tz, `Дзынь с забора! +${pts}`, true);
         break;
+      case "spider":
+        playFreeKickSfx("roar");
+        burst("#f2f2f2", 22, 1.4);
+        addLabel(tx, t.y + 1.6, tz, `Паук с паутиной! +${pts}`, true);
+        break;
       case "roof_pigeon":
         playFreeKickSfx("roar");
         burst("#d9d9de", 18, 1.6);
@@ -388,6 +393,7 @@ const ART = {
   pigeon_fly: 1.1361,
   pin: 0.375,
   fence_bottle: 0.3939,
+  spider: 1.0243,
   rubber_duck_pool: 1.3438,
   rubber_duck_toy: 0.9041,
   spidercam: 1.0364,
@@ -657,6 +663,7 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
     if (!down) {
       if (t.kind === "duck") b.rotation.z = Math.sin(now / 700) * 0.06;
       if (t.kind === "mascot") b.position.y = Math.abs(Math.sin(now / 180)) * 0.12;
+      if (t.kind === "spider") b.position.y = Math.sin(now / 900) * 0.05;
       if (t.kind === "pigeon" || t.kind === "roof_pigeon") b.position.y = Math.abs(Math.sin(now / 350)) * 0.03;
       if (t.kind === "drone" || t.kind === "spidercam") b.position.y = Math.sin(now / 400) * 0.08;
       return;
@@ -726,6 +733,12 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
         b.position.x = since * 3;
         b.visible = since < 2.5;
         break;
+      case "spider":
+        // Torn down: the web and the spider drop out of the corner, tumbling.
+        b.position.y = -4.9 * since * since;
+        b.rotation.z = (t.x < 0 ? -1 : 1) * since * 2.5;
+        b.visible = since < 0.9;
+        break;
       case "fence_bottle":
         // Knocked off the fence: a hop up and away, spinning, then gone behind it.
         b.position.x = Math.sign(t.x) * since * 1.4;
@@ -737,7 +750,7 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
   });
 
   const shadow =
-    !["spidercam", "drone", "pigeon", "cat", "bus", "fence_bottle", "roof_pigeon"].includes(t.kind) &&
+    !["spidercam", "drone", "pigeon", "cat", "bus", "fence_bottle", "roof_pigeon", "spider"].includes(t.kind) &&
     (t.kind === "bus_body" ? 2.4 : Math.max(0.25, t.r * 1.4));
   return (
     <group ref={root} position={[t.x, 0, t.z]}>
@@ -850,6 +863,15 @@ function Model({ t }: { t: RangeTarget }) {
       // Standing on the fence top: red glass with a white rim, so it reads
       // against the trees from across the yard.
       return <Sprite art="fence_bottle" h={1.0} y={t.y - 0.5} />;
+    case "spider": {
+      // The drawn web's corner sits on the post-bar joint; mirrored on the right.
+      const side = t.x < 0 ? -1 : 1;
+      return (
+        <group position={[side * 0.134, t.y + 0.563, 0]} scale={[-side, 1, 1]}>
+          <Sprite art="spider" h={1.953} center />
+        </group>
+      );
+    }
     case "roof_pigeon":
       return (
         <>

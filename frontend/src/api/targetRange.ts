@@ -4,7 +4,7 @@ import type { StarsInvoiceCreate } from "@/types";
 export type RangeTargetKind =
   | "melon" | "coffee" | "gong" | "dummy" | "pin" | "bin" | "spidercam" | "bus" | "bus_body"
   | "mascot" | "duck" | "drone" | "cat" | "pigeon" | "rubber_duck" | "chicken"
-  | "fence_bottle" | "roof_pigeon";
+  | "fence_bottle" | "roof_pigeon" | "spider";
 
 export type RangeTarget = {
   id: string;

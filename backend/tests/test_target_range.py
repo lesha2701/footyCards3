@@ -199,3 +199,23 @@ def test_the_duck_does_not_screen_the_near_row():
     for day in ("2026-12-06", "2026-12-11"):
         duck = next(t for t in engine.day_layout(day) if t["kind"] == "rubber_duck")
         assert abs(duck["x"]) < 0.8
+
+
+def test_the_bus_counts_only_a_ball_into_its_open_door():
+    bus, body = engine._moving("bus", __import__("random").Random(1))
+    bus["amp"] = body["amp"] = 0
+    caught_x = []
+    for dx in range(-200, 200, 6):
+        shot = engine.fly(fk.Swipe(dx, -260, 0, 150), 80, [bus, body], {"bus", "bus_body"}, 0)
+        if shot.end == "caught":
+            caught_x.append(next(a[0] for a, b in zip(shot.path, shot.path[1:]) if a[2] >= -1.9 > b[2]))
+    # The drawn doorway is 0.2–0.85 m right of the door target's anchor, not the bus's middle.
+    assert caught_x and min(caught_x) > 0.0 and max(caught_x) < 1.0
+
+
+def test_a_spider_web_hangs_in_a_top_corner_of_the_goal():
+    for day in ("2026-12-05", "2026-12-06", "2026-12-07"):
+        spider = next(t for t in engine.day_layout(day) if t["kind"] == "spider")
+        assert 2.0 < abs(spider["x"]) < fk.GOAL_HALF_WIDTH and spider["y"] < fk.GOAL_HEIGHT
+    shot = engine.fly(fk.Swipe(47, -258, 0, 150), 94, [spider], {"spider"}, 0)
+    assert [h["kind"] for h in shot.hits][:1] == ["spider"] or spider["x"] < 0

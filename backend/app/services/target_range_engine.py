@@ -32,6 +32,10 @@ FENCE_TOP = 3.3
 FENCE_BOTTLES_X = (6.6, 8.3)
 RIDGE_Y = 6.27
 RIDGE_X = (-3.0, 1.8)  # clear of the chimney
+# The spider hangs 1 m in from the post, 1.52 m under the bar (as drawn,
+# the web 2 m across).
+SPIDER_X = fk.GOAL_HALF_WIDTH - 0.06 - 1.0
+SPIDER_Y = fk.GOAL_HEIGHT - 1.52
 WINDOW = {"x0": 2.8, "x1": 4.6, "y0": 2.45, "y1": 3.65}
 # Swipe lean → aim, fitted to the camera: a swipe pointed at a target on the
 # screen sends the ball to it. The yard's camera sees the ground from above, so a
@@ -76,6 +80,9 @@ KINDS: dict[str, dict] = {
     # On the backdrop: far and small, so they pay well.
     "fence_bottle": {"points": 35, "hit": "soft", "keep": 0.8},
     "roof_pigeon": {"points": 60, "hit": "soft", "keep": 0.9},
+    # A web in a top corner of the goal with a spider on a thread under it:
+    # the spider or the web — down they both come.
+    "spider": {"points": 100, "hit": "soft", "keep": 0.8},
     "cat": {"points": -10, "hit": "anti"},
     "pigeon": {"points": 0, "hit": "anti"},
 }
@@ -132,10 +139,11 @@ def _moving(kind: str, rnd: random.Random) -> list[dict]:
         # Runs between the middle-row stands.
         return [_t("mascot", "mascot", 0, 1.2, 1.5, 0.5, amp=2.2, period=3.6, phase=phase)]
     if kind == "bus":
-        # «Parks» in front of the goal, door to the player: the door (the
-        # target, big and low) and the body (it bounces) move together.
+        # «Parks» in front of the goal, door to the player: the open doorway
+        # (the target, a box over the drawn opening) and the body (it bounces)
+        # move together.
         return [
-            _t("bus", "bus", 0, 1.0, -2.15, 0.65, amp=4.5, period=16.0, phase=phase),
+            _t("bus", "bus", 0.53, 1.1, -2.25, 0.35, amp=4.5, period=16.0, phase=phase, w=0.62, h=1.6, d=0.3),
             # The drawn bus has its door near the front: the body reaches back from it.
             _t("bus_body", "bus_body", -1.6, 1.3, -3.2, 1.25, amp=4.5, period=16.0, phase=phase, w=6.0, h=2.6),
         ]
@@ -195,6 +203,13 @@ def day_layout(day_key: str) -> list[dict]:
         for i, x in enumerate(FENCE_BOTTLES_X):
             targets.append(_t(f"fence_bottle{'l' if side < 0 else 'r'}{i}", "fence_bottle", side * x, FENCE_TOP + 0.5, BACK_Z + 0.3, 0.3))
     targets.append(_t("roof_pigeon", "roof_pigeon", round(rnd.uniform(*RIDGE_X), 2), RIDGE_Y + 0.22, BACK_Z + 0.3, 0.34))
+    # The spider in a top corner of the goal (the side changes by the day):
+    # the target is the spider; `wx/wy/wr` — the web above, toward the corner.
+    side = rnd.choice((-1, 1))
+    targets.append(_t(
+        "spider", "spider", side * SPIDER_X, SPIDER_Y, GOAL_Z + 0.05, 0.32,
+        wx=side * 0.48, wy=1.02, wr=0.5,
+    ))
     if rnd.random() < 0.6:
         targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(1.0, 5.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
     if rnd.random() < 0.6:
@@ -243,7 +258,10 @@ class Shot:
 def _touch(p, target: dict, clock: float):
     """Contact normal, or None."""
     cx, cy, cz = position(target, clock)
-    if target["kind"] in ("bus_body", "coffee") and "w" in target:
+    if target["kind"] == "spider":
+        return fk._hit_sphere(p, cx, cy, cz, target["r"]) or fk._hit_sphere(
+            p, cx + target["wx"], cy + target["wy"], cz, target["wr"])
+    if target["kind"] in ("bus_body", "bus", "coffee") and "w" in target:
         # A box: w × h, d deep (the bus 1.6 m).
         hx, hy, hz = target["w"] / 2, target["h"] / 2, target.get("d", 1.6) / 2
         qx = min(max(p[0], cx - hx), cx + hx)
