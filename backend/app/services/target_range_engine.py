@@ -23,10 +23,11 @@ BALL_Z = 14.0
 # The goal stands at the back of the yard, the house behind it.
 GOAL_Z = -5.0
 BACK_Z = -9.0
-BACK_HEIGHT = 3.2
+BACK_HEIGHT = 3.8  # the painted house wall, up to the gutter
 SIDE_X = 15.0
 # The house wall's window (the anti-target), on z = BACK_Z.
-WINDOW = {"x0": 4.6, "x1": 6.4, "y0": 1.4, "y1": 2.6}
+# On the house wall right of the goal, just above the crossbar as the player sees it.
+WINDOW = {"x0": 3.0, "x1": 4.3, "y0": 2.5, "y1": 3.4}
 # Wider aim than a free kick: the targets are all over the yard.
 AIM_SCALE = 2.8
 DT = fk.SIM_DT
@@ -169,7 +170,7 @@ def day_layout(day_key: str) -> list[dict]:
     targets.append(_t("rubber_duck", "rubber_duck", rnd.choice((-1, 1)) * 1.1, 0.45, 8.6, 0.25))
     targets.append(_t("chicken", "chicken", 0, 0.32, 2.8, 0.3, ax=3.4, az=0.9, period=14.0, phase=round(rnd.uniform(0, 6.28), 2)))
     if rnd.random() < 0.6:
-        targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(2.5, 7.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
+        targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(1.0, 4.6), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
     if rnd.random() < 0.6:
         targets.append(_t("pigeon", "pigeon", rnd.choice((-1, 1)) * rnd.uniform(0.8, 2.8), fk.GOAL_HEIGHT + 0.2, GOAL_Z, 0.17))
     return targets

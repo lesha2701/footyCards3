@@ -7,6 +7,8 @@ import type { RangeHit, RangeShot, RangeTarget } from "@/api/targetRange";
 import { ballGeometry } from "@/components/freeKick3d/textures";
 import { playFreeKickSfx } from "@/lib/freeKick3d/sfx";
 
+import { playCluck } from "./sfx";
+
 /** «Мимолёт»: the yard. The house and the targets are the owner's drawings
  * standing in 3D (the ball, the goal and the net are real 3D); the physics and
  * the hits come from the server (target_range_engine) — this only plays the
@@ -222,7 +224,7 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
         addLabel(tx, 1.1, tz, `Пи-и-ик! +${pts}`, true);
         break;
       case "chicken": {
-        playFreeKickSfx("laugh");
+        playCluck();
         burst("#ffffff", 26, 1.6);
         if (hit.flight) f.flights.set(t.id, { at, path: hit.flight });
         const land = hit.flight?.[hit.flight.length - 1];
@@ -296,7 +298,7 @@ function World({ targets, initiallyDown, windowRect, clockRef, shot, droneActive
     <>
       <CameraRig />
       {/* The painted sky's top colour, above the picture. */}
-      <color attach="background" args={["#108efc"]} />
+      <color attach="background" args={["#2195fc"]} />
       <hemisphereLight args={["#e9f5ff", "#4f7a3a", 0.9]} />
       <directionalLight position={[6, 12, 10]} intensity={1.6} />
       <ArtCtx.Provider value={art}>
@@ -347,14 +349,20 @@ function FloatingLabel({ label }: { label: Label }) {
 
 /** The owner's drawings (public/target-range, cut out of the PNGs): width / height of each. */
 const ART = {
-  yard: 1.5,
+  yard: 2,
   chicken: 0.9082,
   chicken_fly: 1.0199,
   chicken_dazed: 0.9766,
   coffee: 0.9121,
   drone: 1.5299,
   duck_gold: 0.9766,
-  dummy: 0.3385,
+  wall_big: 0.5964,
+  wall_face: 0.4349,
+  wall_groin: 0.487,
+  wall_bald: 0.6068,
+  wall_bald_hit: 0.4948,
+  wall_tall: 0.4193,
+  wall_tall_hit: 0.5964,
   gong: 0.959,
   mascot: 0.8887,
   melon: 0.5098,
@@ -363,7 +371,8 @@ const ART = {
   pin: 0.375,
   rubber_duck: 1.3438,
   spidercam: 1.0364,
-  window: 0.9121,
+  window: 1,
+  window_broken: 1,
   bus: 2.3326,
   bin_open: 0.6641,
   bin_shut: 0.6641,
@@ -388,12 +397,10 @@ function useArt(): Art {
       t.anisotropy = 4;
       out[n] = t;
     });
-    // The lawn: a 5.2 m tile of two mowing stripes, running across the yard.
+    // The lawn: a patch of the painted lawn in front of the house, a 6 m tile mirrored.
     const g = out.grass;
-    g.wrapS = g.wrapT = THREE.RepeatWrapping;
-    g.repeat.set(80 / 5.2, 60 / 5.2);
-    g.center.set(0.5, 0.5);
-    g.rotation = Math.PI / 2;
+    g.wrapS = g.wrapT = THREE.MirroredRepeatWrapping;
+    g.repeat.set(80 / 6, 60 / 6);
     g.needsUpdate = true;
     return out;
   }, [texs]);
@@ -445,11 +452,12 @@ function show(root: THREE.Object3D, tag: string, on: boolean) {
 
 /* ------------------------------------------------------------------ yard */
 
-/** The painted house: how tall it is in the yard and where its wall meets the
- * lawn (a fraction of the picture, from the top). The plain lower wall is
- * 3.2 m high, as the server has the wall (BACK_HEIGHT). */
-const YARD_H = 13.5;
-const YARD_FOOT = 0.738;
+/** The painted yard: how tall the picture is in the yard and where the house
+ * wall meets the lawn (a fraction of the picture, from the top). The wall is
+ * the middle 46% of the picture, ±5 m, and 3.8 m up to the gutter, as the
+ * server has it (BACK_HEIGHT). */
+const YARD_H = 11;
+const YARD_FOOT = 0.733;
 
 function Yard({ windowRect, windowBroken }: { windowRect: Props["windowRect"]; windowBroken: boolean }) {
   const art = useContext(ArtCtx)!;
@@ -509,30 +517,13 @@ function Goal() {
 }
 
 function NeighbourWindow({ rect, broken }: { rect: Props["windowRect"]; broken: boolean }) {
-  const w = rect.x1 - rect.x0;
-  const h = rect.y1 - rect.y0;
   const cx = (rect.x0 + rect.x1) / 2;
   const cy = (rect.y0 + rect.y1) / 2;
-  // The glass is the middle 66% of the drawing's width, centred 34% down it.
-  const sw = w / 0.66;
-  const sh = sw / ART.window;
+  // The white frame is the middle 79% of the drawing's width, centred 46% down it.
+  const size = (rect.x1 - rect.x0) / 0.794;
   return (
     <group position={[cx, 0, BACK_Z + 0.03]}>
-      <Sprite art="window" w={sw} y={cy + (0.5 - 0.34) * sh * -1} center />
-      {broken && (
-        <group position={[0, cy, 0.02]}>
-          <mesh>
-            <planeGeometry args={[w * 0.95, h * 0.95]} />
-            <meshBasicMaterial color="#1d2430" transparent opacity={0.75} />
-          </mesh>
-          {[0.4, -0.7, 1.4].map((a) => (
-            <mesh key={a} position={[0.05, 0.03, 0.01]} rotation-z={a}>
-              <planeGeometry args={[w * 0.55, 0.04]} />
-              <meshBasicMaterial color="#d8efff" />
-            </mesh>
-          ))}
-        </group>
-      )}
+      <Sprite art={broken ? "window_broken" : "window"} w={size} y={cy - 0.04 * size} center />
     </group>
   );
 }
@@ -542,6 +533,8 @@ function NeighbourWindow({ rect, broken }: { rect: Props["windowRect"]; broken: 
 function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: MutableRefObject<Fx>; clockRef: MutableRefObject<RunClock> }) {
   const root = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
+  /** Where a moving target was knocked down: it stays there. */
+  const frozen = useRef<[number, number] | null>(null);
 
   useFrame(() => {
     const g = root.current;
@@ -570,7 +563,11 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
       }
       return;
     }
-    const [px, pz] = targetPos(t, clock);
+    let [px, pz] = targetPos(t, clock);
+    if (down) {
+      frozen.current ??= [px, pz];
+      [px, pz] = frozen.current;
+    } else frozen.current = null;
     g.position.x = px;
     g.position.z = pz;
     if (t.ax && !down) {
@@ -601,7 +598,17 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
     }
     const k = Math.min(1, since / 0.45);
     switch (t.kind) {
-      case "dummy":
+      case "dummy": {
+        // The hit face first, then over backwards.
+        if (b.getObjectByName("hit")) {
+          show(b, "idle", false);
+          show(b, "hit", true);
+        }
+        const f = Math.min(1, Math.max(0, since - 0.25) / 0.45);
+        b.rotation.z = since < 0.25 ? Math.sin(since * 50) * 0.08 : 0;
+        b.rotation.x = -f * f * (Math.PI / 2);
+        break;
+      }
       case "pin":
       case "mascot":
         b.rotation.x = -k * k * (Math.PI / 2);
@@ -660,6 +667,15 @@ function TargetModel({ target: t, fx, clockRef }: { target: RangeTarget; fx: Mut
   );
 }
 
+/** The wall of five, row 0 at the outer end; some pull a face when hit. */
+const WALL: { idle: ArtName; hit?: ArtName; h: number }[] = [
+  { idle: "wall_tall", hit: "wall_tall_hit", h: 2.05 },
+  { idle: "wall_big", h: 1.85 },
+  { idle: "wall_face", h: 1.8 },
+  { idle: "wall_groin", h: 1.75 },
+  { idle: "wall_bald", hit: "wall_bald_hit", h: 1.5 },
+];
+
 function Model({ t }: { t: RangeTarget }) {
   switch (t.kind) {
     case "rubber_duck":
@@ -680,8 +696,15 @@ function Model({ t }: { t: RangeTarget }) {
       return <Sprite art="coffee" h={1.29} x={0.39} />;
     case "gong":
       return <Sprite art="gong" w={1.97} />;
-    case "dummy":
-      return <Sprite art="dummy" h={1.8} />;
+    case "dummy": {
+      const c = WALL[(t.row ?? 0) % WALL.length];
+      return (
+        <>
+          <Sprite art={c.idle} h={c.h} tag="idle" />
+          {c.hit && <Sprite art={c.hit} h={c.h} tag="hit" visible={false} />}
+        </>
+      );
+    }
     case "pin":
       return <Sprite art="pin" h={0.34} />;
     case "bin":
