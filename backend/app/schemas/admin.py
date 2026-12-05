@@ -665,6 +665,7 @@ class GameConfigOut(BaseModel):
     range_daily_limit: int = 3
     range_points_per_coin: int = 5
     range_max_coins: int = 150
+    range_extra_stars: int = 1
     pairs_daily_limit: int
     pairs_reward_perfect: int
     pairs_reward_min: int
@@ -1639,6 +1640,7 @@ class GameConfigUpdate(BaseModel):
     range_daily_limit: Optional[int] = Field(default=None, ge=0)
     range_points_per_coin: Optional[int] = Field(default=None, ge=1)
     range_max_coins: Optional[int] = Field(default=None, ge=0)
+    range_extra_stars: Optional[int] = Field(default=None, ge=1)
     pairs_daily_limit: Optional[int] = Field(default=None, ge=0)
     pairs_reward_perfect: Optional[int] = Field(default=None, ge=0)
     pairs_reward_min: Optional[int] = Field(default=None, ge=0)

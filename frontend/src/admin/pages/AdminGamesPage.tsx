@@ -1310,6 +1310,7 @@ export default function AdminGamesPage() {
               {field("range_daily_limit", "Наградных заходов в день")}
               {field("range_points_per_coin", "Очков за 1 монету")}
               {field("range_max_coins", "Потолок монет за заход")}
+              {field("range_extra_stars", "Ещё наградный заход, звёзд (без лимита покупок)")}
             </div>
           </AdminSection>
           <AdminSection title="Футбольное Стратего" group="Игры и режимы">

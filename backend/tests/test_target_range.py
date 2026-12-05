@@ -129,3 +129,59 @@ def test_chicken_flies_further_for_more_points():
     assert far > short > 0
     assert engine.chicken_points(far) > engine.chicken_points(short)
     assert engine.chicken_points(1000) == 200
+
+
+async def _play_out(db, user, session_id: int) -> dict:
+    for i in range(30):
+        await _age(db, session_id)
+        result = await svc.shoot(db, user, session_id, _Swipe(0, -280, 0, 150), 2000 + i * 3000)
+        if result["finished"]:
+            return result
+    raise AssertionError("the run never finished")
+
+
+@pytest.mark.asyncio
+async def test_a_run_bought_for_stars_starts_past_the_hourly_limit_and_pays(db_session):
+    user = await _user(db_session, 9402)
+    config = await get_config(db_session)
+    now = datetime.now(timezone.utc)
+    user.range_hourly_attempts = config.hourly_game_limit
+    user.range_hour_started_at = now
+    user.range_rewarded_attempts_today = 99
+    user.range_attempts_reset_at = now
+    await db_session.commit()
+    with pytest.raises(ConflictError):
+        await svc.start(db_session, user)
+    product, stars, _, _ = await svc.extra_stars_order(db_session, user)
+    assert product == "range_run:1" and stars == config.range_extra_stars == 1
+    assert (await svc.validate_extra_stars(db_session, 1))[0]
+    await svc.deliver_extra_stars(db_session, user)
+    await db_session.commit()
+    info = await svc.info(db_session, user)
+    assert info["bonus_runs"] == 1 and info["hourly_left"] == 0 and info["retry_after_seconds"] > 0
+    first = await svc.start(db_session, user)
+    assert first["bonus"] and first["bonus_runs"] == 0
+    # Left midway: the bought run comes back and the next start uses it again.
+    again = await svc.start(db_session, user)
+    assert again["bonus"] and again["bonus_runs"] == 0
+    result = await _play_out(db_session, user, again["session_id"])
+    assert not result["daily_cap_reached"]
+    assert result["reward_coins"] == min(config.range_max_coins, result["score"] // config.range_points_per_coin)
+    with pytest.raises(ConflictError):
+        await svc.start(db_session, user)
+
+
+@pytest.mark.asyncio
+async def test_a_bought_run_pays_a_run_played_after_the_daily_cap(db_session):
+    user = await _user(db_session, 9403)
+    user.range_rewarded_attempts_today = 99
+    user.range_attempts_reset_at = datetime.now(timezone.utc)
+    user.range_bonus_runs = 1
+    await db_session.commit()
+    out = await svc.start(db_session, user)
+    assert not out["bonus"]
+    result = await _play_out(db_session, user, out["session_id"])
+    assert not result["daily_cap_reached"] and result["bonus_runs"] == 0
+    out = await svc.start(db_session, user)
+    result = await _play_out(db_session, user, out["session_id"])
+    assert result["daily_cap_reached"] and result["reward_coins"] == 0

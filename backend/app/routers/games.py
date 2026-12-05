@@ -410,6 +410,12 @@ async def target_range_info(db: AsyncSession = Depends(get_db), user: User = Dep
     return await target_range_service.info(db, user)
 
 
+@router.post("/target-range/stars-invoice", response_model=StarsInvoiceCreateOut)
+async def target_range_stars(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"target_range_stars:{user.id}", max_calls=10, window_seconds=60)
+    return await shop_product_service.create_invoice(db, user, *await target_range_service.extra_stars_order(db, user))
+
+
 @router.post("/target-range/start")
 async def target_range_start(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"target_range_start:{user.id}", max_calls=20, window_seconds=60)

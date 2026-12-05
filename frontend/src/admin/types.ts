@@ -642,6 +642,7 @@ export interface GameConfig {
   range_daily_limit: number;
   range_points_per_coin: number;
   range_max_coins: number;
+  range_extra_stars: number;
   pairs_daily_limit: number;
   pairs_reward_perfect: number;
   pairs_reward_min: number;

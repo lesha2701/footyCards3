@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import type { StarsInvoiceCreate } from "@/types";
 
 export type RangeTargetKind =
   | "melon" | "coffee" | "gong" | "dummy" | "pin" | "bin" | "spidercam" | "bus" | "bus_body"
@@ -40,6 +41,13 @@ export type RangeHit = {
 export type RangeTop = { rank: number; name: string; score: number; is_me: boolean };
 
 export type RangeInfo = {
+  hourly_limit: number;
+  hourly_left: number;
+  retry_after_seconds: number;
+  /** Runs bought for Stars, not played yet. */
+  bonus_runs: number;
+  /** Price of one more rewarded run, ⭐ (0 = not on sale). */
+  extra_stars: number;
   balls: number;
   daily_limit: number;
   rewarded_left: number;
@@ -59,6 +67,8 @@ export type RangeStart = {
   shooter: { name: string | null; rating: number };
   rewarded_left: number;
   window: { x0: number; x1: number; y0: number; y1: number };
+  bonus: boolean;
+  bonus_runs: number;
 };
 
 export type RangeShot = {
@@ -83,6 +93,7 @@ export type RangeShot = {
   daily_cap_reached: boolean;
   perfect: boolean;
   new_record: boolean;
+  bonus_runs: number | null;
   top?: RangeTop[];
   today_best?: number | null;
 };
@@ -94,6 +105,12 @@ export async function fetchRangeInfo(): Promise<RangeInfo> {
 
 export async function startRange(): Promise<RangeStart> {
   const { data } = await api.post<RangeStart>("/games/target-range/start");
+  return data;
+}
+
+/** One more rewarded run: a Telegram Stars invoice (pay via payShopWithStars). */
+export async function createRangeStarsInvoice(): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>("/games/target-range/stars-invoice");
   return data;
 }
 

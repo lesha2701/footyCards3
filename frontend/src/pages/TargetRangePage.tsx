@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState, type PointerEvent } from "react";
 
-import { fetchRangeInfo, shootRange, startRange, type RangeShot, type RangeStart, type RangeTop } from "@/api/targetRange";
+import { createRangeStarsInvoice, fetchRangeInfo, shootRange, startRange, type RangeShot, type RangeStart, type RangeTop } from "@/api/targetRange";
 import ErrorBoundary from "@/components/common/ErrorBoundary";
 import GameHero from "@/components/common/GameHero";
 import { IconCoin } from "@/components/icons";
 import SceneCrash from "@/components/freeKick3d/SceneCrash";
 import TargetRangeScene, { clockNow, type LiveRangeShot, type RunClock } from "@/components/targetRange/TargetRangeScene";
 import { formatGameError } from "@/lib/errors";
+import { payShopWithStars } from "@/lib/shopStars";
 import { swipeFromPoints, type SwipePoint } from "@/lib/freeKick3d/swipe";
 import { quantizeSwipe } from "@/lib/freeKick3d/trajectory";
 import { audio } from "@/lib/sound";
@@ -50,11 +51,45 @@ export default function TargetRangePage() {
   const [phase, setPhase] = useState<Phase>({ k: "lobby" });
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [buying, setBuying] = useState(false);
+  const [bought, setBought] = useState<string | null>(null);
   const runs = useRef(0);
+
+  const buy = async () => {
+    setBuying(true);
+    setError(null);
+    setBought(null);
+    try {
+      if ((await payShopWithStars(createRangeStarsInvoice)) === "paid") {
+        hapticNotify("success");
+        setBought("Куплен заход с наградой — играй!");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Покупка не прошла");
+    } finally {
+      setBuying(false);
+      void queryClient.invalidateQueries({ queryKey: ["target-range-info"] });
+    }
+  };
+
+  const buyButton = info && info.extra_stars > 0 && (
+    <button
+      type="button"
+      disabled={buying}
+      onClick={() => void buy()}
+      className="rounded-2xl bg-amber-400/15 py-3 font-display text-base font-black text-amber-200 ring-1 ring-amber-300/40 disabled:opacity-60"
+    >
+      {buying ? "Открываем оплату…" : `+1 заход за ${info.extra_stars} ⭐`}
+    </button>
+  );
+  const boughtNote = info && info.bonus_runs > 0 && (
+    <p className="-mt-2 text-center text-caption text-amber-200">Куплено заходов: <b>{info.bonus_runs}</b> — сыграются вне лимитов</p>
+  );
 
   const start = async () => {
     setStarting(true);
     setError(null);
+    setBought(null);
     audio();
     try {
       const run = await startRange();
@@ -103,6 +138,9 @@ export default function TargetRangePage() {
         <button type="button" onClick={() => void start()} disabled={starting} className="rounded-2xl bg-lime-400 py-3.5 font-display text-lg font-black text-black disabled:opacity-60">
           Ещё заход
         </button>
+        {buyButton}
+        {boughtNote}
+        {bought && <p className="text-center text-caption font-bold text-lime-300">{bought}</p>}
         <button type="button" onClick={() => setPhase({ k: "lobby" })} className="rounded-2xl bg-white/10 py-3 font-bold text-ink-chalk ring-1 ring-white/15">
           В меню
         </button>
@@ -147,6 +185,14 @@ export default function TargetRangePage() {
         <p className="-mt-2 text-center text-caption text-ink-mist">
           Наградных заходов сегодня: <b className="text-ink-chalk">{info.rewarded_left}</b> из {info.daily_limit} · до {info.max_coins}{" "}
           <IconCoin size={11} className="inline" /> за заход
+          {info.hourly_left === 0 && (
+            <>
+              <br />
+              <span className="text-amber-200">
+                Заходы в этот час кончились — ещё через {Math.max(1, Math.ceil(info.retry_after_seconds / 60))} мин
+              </span>
+            </>
+          )}
           {info.shooter.name && (
             <>
               <br />
@@ -155,6 +201,9 @@ export default function TargetRangePage() {
           )}
         </p>
       )}
+      {buyButton}
+      {boughtNote}
+      {bought && <p className="-mt-2 text-center text-caption font-bold text-lime-300">{bought}</p>}
       {error && <p className="text-center text-caption text-red-300">{error}</p>}
 
       <section className="rounded-3xl bg-bg-surface p-4 ring-1 ring-white/10">

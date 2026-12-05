@@ -13,11 +13,15 @@ neighbour's window costs points and the streak. A finished run pays
 score // `range_points_per_coin` coins up to `range_max_coins` — the first
 `range_daily_limit` runs a day (+ club pass); later runs still count for
 the day's leaderboard.
+
+A run bought for Telegram Stars (`range_extra_stars`, no cap on how many) goes
+to `range_bonus_runs`: it starts past the hourly limit, or pays a run played
+after the daily cap; a bought run abandoned midway comes back to the bank.
 """
 import random
 from datetime import datetime, time, timedelta, timezone
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
@@ -48,6 +52,14 @@ def _ensure_daily_reset(db: AsyncSession, user: User) -> None:
         user.range_rewarded_attempts_today = 0
         user.range_attempts_reset_at = _now()
         db.add(user)
+
+
+def _hour_window(user: User, now: datetime) -> tuple[int, int]:
+    """(attempts used this hour, seconds until the hour resets)."""
+    started = user.range_hour_started_at
+    if started is None or now - ensure_aware(started) >= timedelta(hours=1):
+        return 0, 0
+    return user.range_hourly_attempts, max(0, int((timedelta(hours=1) - (now - ensure_aware(started))).total_seconds()))
 
 
 def _take_hourly_attempt(db: AsyncSession, user: User, limit: int) -> None:
@@ -122,7 +134,11 @@ async def info(db: AsyncSession, user: User) -> dict:
     cap = await _cap(db, user, config, claim=False)
     top, my_best = await _leaderboard(db, user)
     name, rating = await _shooter(db, user.id)
+    used, wait = _hour_window(user, _now())
     return {
+        "hourly_limit": config.hourly_game_limit, "hourly_left": max(0, config.hourly_game_limit - used),
+        "retry_after_seconds": wait if used >= config.hourly_game_limit else 0,
+        "bonus_runs": user.range_bonus_runs, "extra_stars": config.range_extra_stars,
         "balls": engine.BALLS, "daily_limit": cap, "rewarded_left": max(0, cap - _used_today(user)),
         "points_per_coin": config.range_points_per_coin, "max_coins": config.range_max_coins,
         "best_score": user.range_best_score, "today_best": my_best, "top": top,
@@ -133,16 +149,28 @@ async def info(db: AsyncSession, user: User) -> dict:
 async def start(db: AsyncSession, user: User) -> dict:
     config = await get_config(db)
     locked = await lock_user_for_update(db, user.id)
-    _take_hourly_attempt(db, locked, config.hourly_game_limit)
-    _ensure_daily_reset(db, locked)
-    await db.execute(
-        update(GameSession)
-        .where(
+    stale = (await db.execute(
+        select(GameSession).where(
             GameSession.user_id == locked.id, GameSession.game_type == GameType.target_range,
             GameSession.status == GameSessionStatus.in_progress,
         )
-        .values(status=GameSessionStatus.expired)
-    )
+    )).scalars().all()
+    for old in stale:
+        # A bought run left midway goes back to the bank.
+        if isinstance(old.server_state, dict) and old.server_state.get("bonus"):
+            locked.range_bonus_runs += 1
+        old.status = GameSessionStatus.expired
+        db.add(old)
+    bonus = False
+    try:
+        _take_hourly_attempt(db, locked, config.hourly_game_limit)
+    except ConflictError:
+        if locked.range_bonus_runs <= 0:
+            raise
+        locked.range_bonus_runs -= 1
+        bonus = True
+    db.add(locked)
+    _ensure_daily_reset(db, locked)
     seed = random.randrange(1, 2**31 - 1)
     day = local_today().isoformat()
     extras, drone_ball = engine.session_extras(seed)
@@ -153,7 +181,7 @@ async def start(db: AsyncSession, user: User) -> dict:
         "day": day, "seed": seed, "rating": rating, "targets": targets,
         "alive": [t["id"] for t in targets] + ["window"], "ball": 0, "balls": engine.BALLS,
         "drone_ball": drone_ball, "score": 0, "streak": 0, "scoring_shots": 0, "bar_x2": False,
-        "strike": False, "started_at": now, "issued_at": now, "last_clock": 0.0,
+        "strike": False, "started_at": now, "issued_at": now, "last_clock": 0.0, "bonus": bonus,
     }
     session = GameSession(
         user_id=locked.id, game_type=GameType.target_range, status=GameSessionStatus.in_progress, server_state=state,
@@ -164,7 +192,7 @@ async def start(db: AsyncSession, user: User) -> dict:
     return {
         "session_id": session.id, "targets": targets, "balls": engine.BALLS, "drone_ball": drone_ball,
         "shooter": {"name": name, "rating": rating}, "rewarded_left": max(0, cap - locked.range_rewarded_attempts_today),
-        "window": engine.WINDOW,
+        "window": engine.WINDOW, "bonus": bonus, "bonus_runs": locked.range_bonus_runs,
     }
 
 
@@ -272,18 +300,29 @@ async def shoot(db: AsyncSession, user: User, session_id: int, swipe, clock_ms: 
     capped = False
     perfect = False
     new_record = False
+    bonus_runs = None
     if finished:
         if state["scoring_shots"] == state["balls"]:
             perfect = True
             state["score"] += engine.PERFECT_BONUS
         locked = await lock_user_for_update(db, user.id)
         _ensure_daily_reset(db, locked)
-        cap = await _cap(db, locked, config, claim=True)
-        capped = locked.range_rewarded_attempts_today >= cap
-        if not capped:
-            locked.range_rewarded_attempts_today += 1
-            if not locked.game_rewards_blocked:
-                reward = min(config.range_max_coins, state["score"] // max(1, config.range_points_per_coin))
+        if state.get("bonus"):
+            paid = True  # bought for Stars: pays past the daily cap
+        else:
+            cap = await _cap(db, locked, config, claim=True)
+            capped = locked.range_rewarded_attempts_today >= cap
+            if not capped:
+                locked.range_rewarded_attempts_today += 1
+                paid = True
+            elif locked.range_bonus_runs > 0:
+                locked.range_bonus_runs -= 1
+                capped = False
+                paid = True
+            else:
+                paid = False
+        if paid and not locked.game_rewards_blocked:
+            reward = min(config.range_max_coins, state["score"] // max(1, config.range_points_per_coin))
         if reward > 0:
             await credit_coins(
                 db, locked, reward, TransactionType.game_reward, "Награда за «Мимолёт»",
@@ -299,6 +338,7 @@ async def shoot(db: AsyncSession, user: User, session_id: int, swipe, clock_ms: 
         session.is_rewarded = True
         session.score = state["score"]
         new_balance = locked.balance
+        bonus_runs = locked.range_bonus_runs
     session.server_state = state
     db.add(session)
     await db.commit()
@@ -308,10 +348,38 @@ async def shoot(db: AsyncSession, user: User, session_id: int, swipe, clock_ms: 
         "score": state["score"], "streak": state["streak"], "ball": state["ball"], "balls": state["balls"],
         "bar_x2": state["bar_x2"], "alive": state["alive"], "finished": finished,
         "reward_coins": reward, "new_balance": new_balance, "daily_cap_reached": capped, "perfect": perfect,
-        "new_record": new_record,
+        "new_record": new_record, "bonus_runs": bonus_runs,
     }
     if finished:
         top, my_best = await _leaderboard(db, user)
         out["top"] = top
         out["today_best"] = my_best
     return out
+
+
+async def extra_stars_order(db: AsyncSession, user: User) -> tuple[str, int, str, str]:
+    """(product, stars, title, description) for shop_product_service.create_invoice."""
+    config = await get_config(db)
+    if config.range_extra_stars <= 0:
+        raise ConflictError("Сейчас купить заход за звёзды нельзя")
+    return (
+        "range_run:1", config.range_extra_stars, "Мимолёт: ещё заход",
+        f"«Мимолёт»: ещё один заход с наградой до {config.range_max_coins} монет, можно сыграть сразу.",
+    )
+
+
+async def validate_extra_stars(db: AsyncSession, stars_amount: int) -> tuple[bool, str]:
+    """Pre-checkout: only the price (there's no cap on bought runs)."""
+    config = await get_config(db)
+    if config.range_extra_stars <= 0 or config.range_extra_stars != stars_amount:
+        return False, "Цена изменилась — открой покупку заново"
+    return True, ""
+
+
+async def deliver_extra_stars(db: AsyncSession, user: User) -> dict:
+    """Paid: banks one rewarded run (never refuses — the payment is taken).
+    The caller holds the invoice's row lock and commits."""
+    locked = await lock_user_for_update(db, user.id)
+    locked.range_bonus_runs += 1
+    db.add(locked)
+    return {"kind": "range_run", "bonus_runs": locked.range_bonus_runs}

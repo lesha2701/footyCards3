@@ -431,6 +431,8 @@ class GameConfig(TimestampMixin, Base):
     range_daily_limit: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     range_points_per_coin: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     range_max_coins: Mapped[int] = mapped_column(Integer, default=150, nullable=False)
+    # One more rewarded run for Telegram Stars (no cap on how many are bought).
+    range_extra_stars: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
     pairs_daily_limit: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
     pairs_reward_perfect: Mapped[int] = mapped_column(Integer, default=40, nullable=False)
