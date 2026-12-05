@@ -33,8 +33,13 @@ FENCE_BOTTLES_X = (6.6, 8.3)
 RIDGE_Y = 6.27
 RIDGE_X = (-3.0, 1.8)  # clear of the chimney
 WINDOW = {"x0": 2.8, "x1": 4.6, "y0": 2.45, "y1": 3.65}
-# Wider aim than a free kick: the targets are all over the yard.
-AIM_SCALE = 2.8
+# Swipe lean → aim, fitted to the camera: a swipe pointed at a target on the
+# screen sends the ball to it. The yard's camera sees the ground from above, so a
+# target looks further to the side than it is (the gong, 4.6 m right at 13 m,
+# sits at a lean of 0.56): 2.8 sent such a swipe 2.4 m wide. 1.88 lands the near
+# and middle rows within ~0.2 m (the targets players aim at most); the fence
+# bottles, far up on the backdrop, want a swipe a touch wider (~0.6 m).
+AIM_SCALE = 1.88
 DT = fk.SIM_DT
 MAX_TIME = 3.0
 SAMPLE_EVERY = 4  # 240 Hz physics → 60 Hz path for the client

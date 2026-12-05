@@ -46,9 +46,9 @@ def test_a_shot_into_the_goal_ends_in_the_net_and_the_bar_is_a_target():
     assert shot.end == "net" and not shot.hits
     bar = engine.fly(fk.Swipe(0, -280, 0, 150), 80, [], set(), 0)
     assert any(h["kind"] == "crossbar" for h in bar.hits)
-    post = engine.fly(fk.Swipe(-52, -254, 0, 150), 80, [], set(), 0)
+    post = engine.fly(fk.Swipe(-56, -322, 0, 150), 80, [], set(), 0)
     assert [h["kind"] for h in post.hits][:1] == ["post"]
-    corner = engine.fly(fk.Swipe(-56, -290, 0, 150), 80, [], set(), 0)
+    corner = engine.fly(fk.Swipe(-76, -270, 0, 150), 80, [], set(), 0)
     assert [h["kind"] for h in corner.hits][:1] == ["corner"]
 
 
@@ -59,8 +59,16 @@ def test_bottles_on_the_fence_and_a_pigeon_on_the_roof_are_always_there():
         assert len(bottles) == 4 and all(abs(t["x"]) > 5.6 for t in bottles)
         assert sum(t["kind"] == "roof_pigeon" for t in layout) == 1
     bottles = [t for t in engine.day_layout("2026-12-05") if t["kind"] == "fence_bottle"]
-    shot = engine.fly(fk.Swipe(-100, -344, 0, 120), 94, bottles, {t["id"] for t in bottles}, 0)
+    shot = engine.fly(fk.Swipe(-168, -380, 0, 120), 94, bottles, {t["id"] for t in bottles}, 0)
     assert [h["kind"] for h in shot.hits][:1] == ["fence_bottle"]
+
+def test_a_swipe_pointed_at_a_target_on_the_screen_reaches_it():
+    # The gong (4.6 m right, 13 m away) is seen at a lean of 0.56 from the ball,
+    # the near-row dummy (2.1 m left at 9.5 m) at -0.34: swipe that way, the ball gets there.
+    for lean, x, z in ((0.56, 4.6, 1.0), (-0.34, -2.1, 4.5)):
+        shot = engine.fly(fk.Swipe(round(lean * 300), -300, 0, 150), 94, [], set(), 0)
+        reached = next(a[0] for a, b in zip(shot.path, shot.path[1:]) if a[2] >= z > b[2])
+        assert abs(reached - x) < 0.35, (lean, reached)
 
 def test_dummies_fall_like_dominoes():
     targets = engine._standing("dummies", -6.0, 1.0, __import__("random").Random(1))
