@@ -44,11 +44,11 @@ def test_the_day_layout_is_the_same_for_everyone_and_changes_daily():
 def test_a_shot_into_the_goal_ends_in_the_net_and_the_bar_is_a_target():
     shot = engine.fly(fk.Swipe(0, -200, 0, 150), 80, [], set(), 0)
     assert shot.end == "net" and not shot.hits
-    bar = engine.fly(fk.Swipe(0, -280, 0, 150), 80, [], set(), 0)
+    bar = engine.fly(fk.Swipe(0, -300, 0, 150), 80, [], set(), 0)
     assert any(h["kind"] == "crossbar" for h in bar.hits)
     post = engine.fly(fk.Swipe(-56, -322, 0, 150), 80, [], set(), 0)
     assert [h["kind"] for h in post.hits][:1] == ["post"]
-    corner = engine.fly(fk.Swipe(-76, -270, 0, 150), 80, [], set(), 0)
+    corner = engine.fly(fk.Swipe(-86, -300, 0, 150), 80, [], set(), 0)
     assert [h["kind"] for h in corner.hits][:1] == ["corner"]
 
 
@@ -185,3 +185,17 @@ async def test_a_bought_run_pays_a_run_played_after_the_daily_cap(db_session):
     out = await svc.start(db_session, user)
     result = await _play_out(db_session, user, out["session_id"])
     assert result["daily_cap_reached"] and result["reward_coins"] == 0
+
+
+def test_short_swipes_rise_gently_so_the_low_targets_can_be_hit():
+    # The melon on its cone at the near row: a band of swipe lengths, not a sliver.
+    melon = engine._t("melon", "melon", 0.0, 0.0, 4.5, 0.27, h=1.02)
+    ups = [up for up in range(100, 320, 10)
+           if any(h["kind"] == "melon" for h in engine.fly(fk.Swipe(0, -up, 0, 150), 80, [melon], {"melon"}, 0).hits)]
+    assert len(ups) >= 10, ups
+
+
+def test_the_duck_does_not_screen_the_near_row():
+    for day in ("2026-12-06", "2026-12-11"):
+        duck = next(t for t in engine.day_layout(day) if t["kind"] == "rubber_duck")
+        assert abs(duck["x"]) < 0.8

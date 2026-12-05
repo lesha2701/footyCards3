@@ -98,7 +98,8 @@ def _t(id_: str, kind: str, x: float, y: float, z: float, r: float, **extra) -> 
 
 def _standing(group: str, x: float, z: float, rnd: random.Random) -> list[dict]:
     if group == "melon":
-        return [_t("melon", "melon", x, 0.76, z, 0.26)]
+        # The melon on its cone: hitting the cone knocks it off too.
+        return [_t("melon", "melon", x, 0.0, z, 0.27, h=1.02)]
     if group == "coffee":
         # A box over the table (1 m wide, up to the top of the cup).
         return [_t("coffee", "coffee", x, 0.55, z, 0.5, w=1.0, h=1.1, d=0.6)]
@@ -187,7 +188,7 @@ def day_layout(day_key: str) -> list[dict]:
     targets += _moving("bus", rnd) + _moving(rnd.choice(MOVING), rnd)
     # Always there: the rubber duck in its paddling pool right in front, and
     # the chicken strolling a figure eight between the rows.
-    targets.append(_t("rubber_duck", "rubber_duck", rnd.choice((-1, 1)) * 1.1, 0.48, 8.6, 0.3))
+    targets.append(_t("rubber_duck", "rubber_duck", rnd.choice((-1, 1)) * 0.6, 0.48, 8.6, 0.3))
     targets.append(_t("chicken", "chicken", 0, 0.32, 2.8, 0.3, ax=3.4, az=0.9, period=14.0, phase=round(rnd.uniform(0, 6.28), 2)))
     # Always there at the back: bottles on the fence and a pigeon on the ridge.
     for side in (-1, 1):
@@ -259,12 +260,17 @@ def _touch(p, target: dict, clock: float):
     return fk._hit_sphere(p, cx, cy, cz, target["r"])
 
 
+# Short swipes rise gently: the low targets (melon, duck, pins, coffee) get a
+# band of ~100 px of swipe length instead of ~40; from 340 px on, as before.
+LIFT_CURVE = ((0.0, 0.0), (0.10, 0.115), (0.26, 0.175), (0.34, 0.34))
+
+
 def fly(swipe: fk.Swipe, rating: int, targets: list[dict], alive: set[str], clock0: float) -> Shot:
     """One kick through the yard. `alive` — ids still standing (this shot
     knocks out the ones it hits); `clock0` — the run's clock at the kick."""
     setup = fk.Setup(
         seed=0, edge=fk.rating_edge(rating), ball=(0.0, R, BALL_Z), wall=[], wall_jump_at=99.0,
-        keeper_x=0.0, keeper_reaction=99.0, keeper_speed=0.0, aim_scale=AIM_SCALE,
+        keeper_x=0.0, keeper_reaction=99.0, keeper_speed=0.0, aim_scale=AIM_SCALE, lift_curve=LIFT_CURVE,
     )
     (vx, vy, vz), (sx, sy, sz) = fk.swipe_to_kick(setup, swipe)
     px, py, pz = setup.ball
