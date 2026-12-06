@@ -12,7 +12,7 @@ import VictoryChoir from "@/components/common/VictoryChoir";
 import { TRICK_NAME } from "@/lib/arcade/core";
 import { enterImmersive } from "@/lib/immersive";
 
-import { CAST } from "./heroes";
+import { castOf } from "./heroes";
 import { AWAY_KIT, HOME_KIT, ToonMatch } from "./ToonMatch";
 
 const SETUP = { home: "VICTOR FC", away: "Гости", homeRating: 0.78, awayRating: 0.76 };
@@ -81,12 +81,12 @@ function Final({ end, reward, rewards, onAgain, onExit }: { end: GameEnd; reward
   );
 }
 
-function Roster({ team }: { team: 0 | 1 }) {
+function Roster({ team, seed }: { team: 0 | 1; seed: number }) {
   const kit = team ? AWAY_KIT : HOME_KIT;
   return (
     <div style={{ flex: 1, minWidth: 0 }}>
       <div style={{ fontSize: 12, fontWeight: 900, padding: "3px 6px", borderRadius: 8, background: kit.shirt, color: "#fff", border: `2px solid ${INK}` }}>{team ? SETUP.away : SETUP.home}</div>
-      {CAST[team].map((h) => (
+      {castOf(seed)[team].map((h) => (
         <div key={h.name} style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 5, fontSize: 12, textAlign: "left" }}>
           <span style={{ width: 14, height: 14, flex: "none", borderRadius: "50%", background: h.fur, border: `2px solid ${INK}` }} />
           <span style={{ lineHeight: 1.15 }}><b>{h.name}</b> <span style={{ opacity: 0.7 }}>{h.kind}</span><br />
@@ -241,11 +241,11 @@ export default function ToonArcade({ onExit, demo = false, onGame, onKickOff, on
         {stage === "intro" && (
           <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 14, background: "linear-gradient(180deg, #3aa6ff 0%, #8fd3ff 48%, #5cc14a 49%, #4fb03f 100%)", color: INK, overflowY: "auto" }}>
             <div style={{ ...comic, maxWidth: 420, width: "100%", textAlign: "center", padding: "12px 14px", background: "#fff6e0" }}>
-              <div style={{ fontSize: 12, fontWeight: 800, opacity: 0.7 }}>VICTOR FC · 3 на 3 с вратарями · 2,5 минуты</div>
+              <div style={{ fontSize: 12, fontWeight: 800, opacity: 0.7 }}>VICTOR FC · 3 на 3 с вратарями · 1 минута</div>
               <div style={{ ...title, fontSize: 34, transform: "rotate(-2deg)", margin: "2px 0 8px" }}>ЗВЕРОБОЛ</div>
               <div style={{ display: "flex", gap: 10 }}>
-                <Roster team={0} />
-                <Roster team={1} />
+                <Roster team={0} seed={seed} />
+                <Roster team={1} seed={seed} />
               </div>
               <div style={{ fontSize: 12, lineHeight: 1.35, textAlign: "left", marginTop: 10 }}>
                 Мяч отскакивает от бортов, аутов нет. Стик слева: чуть — шаг, дальше — бег, до края — рывок колесом. <b>Пас</b> и <b>Разрез</b> — тому, кто в стороне стика, <b>Удар</b>: держи — сильнее. <b>Подкат</b> попал — соперник видит звёзды, промахнулся — лежишь сам. Пасы, отборы и удары копят <b>⚡</b> — у каждого героя свой суперудар.

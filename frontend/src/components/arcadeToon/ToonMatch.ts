@@ -19,7 +19,7 @@ import { haptic } from "@/lib/telegram";
 import { Animator } from "./animate";
 import { makeField, type Field } from "./field";
 import { Fx } from "./fx";
-import { CAST, CAST_TRICKS, makeHero, type Kit, type Rig } from "./heroes";
+import { castOf, makeHero, tricksOf, type HeroDef, type Kit, type Rig } from "./heroes";
 import { canvasTexture, inked, merge, paint, toon } from "./toon";
 
 export const HOME_KIT: Kit = { shirt: "#e63946", shorts: "#ffffff", trim: "#ffd23f", gloves: "#ffffff" };
@@ -30,14 +30,18 @@ const KEEPER_KITS: [Kit, Kit] = [
 ];
 
 const PEOPLE = SIDE * 2;
-/** Heroes drawn bigger than the engine's men: they have to read on a phone. */
-const HERO_SCALE = 1.18;
-const BALL_SHOWN = 2.1;
+/** Heroes drawn a little under the engine's men: the whole side has to fit on a phone. */
+const HERO_SCALE = 0.92;
+const BALL_SHOWN = 1.9;
+/** The ring in the side's colour under every man (home red, away blue). */
+const TEAM_RING = ["#ff2e3a", "#2f7bff"];
 const DPR_MAX = 2;
 const RING_SEGMENTS = 64;
 const CAM_BACK = 11.5;
 const CAM_UP = 12.5;
-const CAM_AHEAD = 4;
+const CAM_AHEAD = 2.5;
+/** Of the ball's way across, how much the camera slides and how much it turns. */
+const CAM_SLIDE = 0.8;
 const CAM_FOV = 60;
 const TOUCH_REACH = 52;
 /** From this pace (m/s) a man leaves speed lines. */
@@ -116,7 +120,12 @@ export class ToonMatch {
   private readonly camera = new THREE.PerspectiveCamera(CAM_FOV, 0.5, 0.5, 400);
   private readonly field: Field;
   private readonly rigs: Rig[] = [];
+  private readonly rings: THREE.Mesh[] = [];
+  /** On a narrow (upright) screen the camera sits higher and sees wider: 1 on a wide one. */
+  private reach = 1;
   private readonly anims: Animator[] = [];
+  /** Who plays tonight, by side and slot. */
+  private readonly cast: readonly [readonly HeroDef[], readonly HeroDef[]];
   private readonly fx: Fx;
   private readonly sky: THREE.Texture;
   private readonly ball: THREE.Group;
@@ -157,7 +166,8 @@ export class ToonMatch {
   private time = 0;
 
   constructor(canvas: HTMLCanvasElement, setup: Setup, private readonly hooks: ToonHooks, demo = false) {
-    this.s = createMatch({ ...setup, tricks: CAST_TRICKS }, demo ? null : 0);
+    this.cast = castOf(setup.seed);
+    this.s = createMatch({ ...setup, tricks: tricksOf(this.cast) }, demo ? null : 0);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
@@ -175,9 +185,13 @@ export class ToonMatch {
     for (let i = 0; i < PEOPLE; i++) {
       const team = i < SIDE ? 0 : 1, slot = i % SIDE;
       const kit = slot === 0 ? KEEPER_KITS[team] : team ? AWAY_KIT : HOME_KIT;
-      const rig = makeHero(CAST[team][slot], kit, slot === 0);
+      const rig = makeHero(this.cast[team][slot], kit, slot === 0);
       rig.root.scale.setScalar(HERO_SCALE);
       this.scene.add(rig.root, rig.shadow);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.62, 28), new THREE.MeshBasicMaterial({ color: TEAM_RING[team], transparent: true, opacity: 0.9, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      this.scene.add(ring);
+      this.rings.push(ring);
       this.rigs.push(rig);
       this.anims.push(new Animator(rig));
     }
@@ -227,6 +241,8 @@ export class ToonMatch {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // Upright the view is narrow: back off and up so both touchlines still show.
+    this.reach = clamp(0.8 / (w / h || 1), 1, 1.6);
   }
 
   act(press: Press) {
@@ -334,7 +350,7 @@ export class ToonMatch {
       }
       case "super": {
         const p = s.players[e.p];
-        const hero = CAST[p.team][p.slot];
+        const hero = this.cast[p.team][p.slot];
         this.shake = 1;
         haptic("heavy");
         play("super");
@@ -346,6 +362,16 @@ export class ToonMatch {
         const name = TRICK_NAME[e.trick];
         this.hooks.onMessage(p.team === you ? `${hero.name}: «${name}»!` : `«${name}» соперника!`, true);
         if (e.trick === Trick.Zigzag) play("zigzag");
+        break;
+      }
+      case "fly": {
+        const p = s.players[e.p];
+        const hero = this.cast[p.team][p.slot];
+        haptic("medium");
+        play("buzz");
+        this.fx.ring(p.x, p.z, 7, 0.5, 2.4);
+        this.fx.puff(p.x, 0.2, p.z, 0.8);
+        this.hooks.onMessage(p.team === you ? `${hero.name} взлетает!` : "Пчела летит к воротам!", true);
         break;
       }
       case "hop":
@@ -432,7 +458,7 @@ export class ToonMatch {
     for (let i = 0; i < PEOPLE; i++) {
       const p = s.players[i], rig = this.rigs[i], an = this.anims[i];
       const target = Math.atan2(p.hx, p.hz);
-      const sharp = p.act === Act.Slide || p.act === Act.Dive || p.act === Act.Kick ? 30 : 16;
+      const sharp = p.act === Act.Slide || p.act === Act.Dive || p.act === Act.Kick || p.act === Act.Fly ? 30 : 16;
       this.yaw[i] += shortest(this.yaw[i], target) * damp(sharp, dt);
       const x = this.px[i] + (p.x - this.px[i]) * alpha, z = this.pz[i] + (p.z - this.pz[i]) * alpha;
       const air = this.pa[i] + (p.air - this.pa[i]) * alpha;
@@ -440,10 +466,13 @@ export class ToonMatch {
       rig.root.rotation.y = this.yaw[i];
       rig.shadow.position.set(x, 0.015, z);
       rig.shadow.scale.setScalar(HERO_SCALE * (p.act === Act.Down || p.act === Act.Slide ? 1.5 : 1) / (1 + air));
+      this.rings[i].position.set(x, 0.02, z);
+      this.rings[i].scale.setScalar(HERO_SCALE);
       an.update(p, dt, s.ball.owner === i && p.role === "GK");
       const v = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
       if (an.step) this.fx.puff(x - p.hx * 0.2, 0.12, z - p.hz * 0.2, v > SPRINT_LINES ? 0.55 : 0.38, 0.4, -p.vx * 0.08, 0.5, -p.vz * 0.08);
       if (an.landed) this.fx.ring(x, z, 5, 0.4, 1.5);
+      if (p.act === Act.Fly && p.air > 0.3 && (s.tick + i) % 4 === 0) this.fx.puff(x - p.hx * 0.4, air * 1.4 + 0.7, z - p.hz * 0.4, 0.35, 0.4, -p.vx * 0.1, 0.1, -p.vz * 0.1, this.cast[p.team][p.slot].fire[1]);
       if (p.act === Act.Slide && p.actT < 26 && (s.tick + i) % 3 === 0) this.fx.puff(x + p.hx * 0.6, 0.15, z + p.hz * 0.6, 0.6, 0.5, -p.vx * 0.2, 0.9, -p.vz * 0.2);
       if (v > SPRINT_LINES && p.act === Act.None) this.fx.speedLines(x, z, p.vx / v, p.vz / v, v, this.time * 8 + i);
       const stars = this.fx.stars[i];
@@ -562,12 +591,17 @@ export class ToonMatch {
       const fz = b.z + clamp(vz * 0.2, -2, 2);
       this.focus.x += (fx - this.focus.x) * damp(3, dt);
       this.focus.z += (fz - this.focus.z) * damp(2.4, dt);
-      const cx = clamp(this.focus.x, -HALF_L + 5, HALF_L - 3);
-      const cz = clamp(this.focus.z * 0.7, -HALF_W + 5.5, HALF_W - 5.5);
-      this.camPos.x += (cx - CAM_BACK - this.camPos.x) * damp(3.2, dt);
-      this.camPos.y += (CAM_UP - this.camPos.y) * damp(1.6, dt);
-      this.camPos.z += (cz - this.camPos.z) * damp(2.6, dt);
-      this.look.lerp(this.tmp.set(cx + CAM_AHEAD, 0, cz), damp(6, dt));
+      // Follows the ball all the way to either touchline: it slides part of the
+      // way across and turns for the rest, so the side of the pitch the ball is
+      // on comes into view; further back and higher on a narrow screen.
+      const cx = clamp(this.focus.x, -HALF_L + 4, HALF_L - 4);
+      const lz = clamp(this.focus.z * 0.85, -HALF_W + 2, HALF_W - 2);
+      const back = CAM_BACK * (1 + (this.reach - 1) * 0.25), up = CAM_UP * (1 + (this.reach - 1) * 0.55);
+      fov = CAM_FOV + (this.reach - 1) * 34;
+      this.camPos.x += (cx - back - this.camPos.x) * damp(3.2, dt);
+      this.camPos.y += (up - this.camPos.y) * damp(1.6, dt);
+      this.camPos.z += (lz * CAM_SLIDE - this.camPos.z) * damp(2.6, dt);
+      this.look.lerp(this.tmp.set(cx + CAM_AHEAD, 0, lz), damp(5, dt));
     }
     this.shake = Math.max(0, this.shake - dt * 1.8);
     cam.position.copy(this.camPos);

@@ -1,4 +1,4 @@
-/** Dev only: «Аркада 3 на 3» on its own page (`/arcade-lab.html`), without the
+/** Dev only: «Аркада 4 на 4» on its own page (`/arcade-lab.html`), without the
  * app around it — no Telegram, no backend, no login. Not part of the build. */
 import { createRoot } from "react-dom/client";
 

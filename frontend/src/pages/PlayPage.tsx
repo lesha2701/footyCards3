@@ -186,7 +186,11 @@ export default function PlayPage() {
       description: "Пляжный футбол 4 на 4: поросята против кабанов, борта вместо аутов и суперудар", limitKey: "fergie_time",
     },
     {
-      path: "/play/zverobol", art: artOf("zverobol"), Icon: IconBall, tint: "bg-amber-500", title: "Зверобол", group: "quick", time: "3 мин", bot: true,
+      path: "/play/arcade", art: artOf("arcade"), Icon: IconBall, tint: "bg-red-600", title: "Аркада 4 на 4", group: "quick", time: "1 мин", bot: true,
+      description: "Футбол с вратарями на маленьком поле: подкаты, пас на ход и суперудар", limitKey: "arcade",
+    },
+    {
+      path: "/play/zverobol", art: artOf("zverobol"), Icon: IconBall, tint: "bg-amber-500", title: "Зверобол", group: "quick", time: "1 мин", bot: true,
       description: "Мультяшные зверушки 3 на 3: борта вместо аутов, подкаты со звёздами и у каждого свой суперудар", limitKey: "zverobol",
     },
     {

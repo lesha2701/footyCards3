@@ -100,7 +100,8 @@ export function computeChemistry(
   }
   const result: Record<string, PlayerChemistry> = {};
   for (const p of players) {
-    const onPosition = onIdealPosition(p.position, p.idealPosition);
+    // «Без отрицательной химии»: on position in any slot, never below 1 point.
+    const onPosition = !!p.chemistryShield || onIdealPosition(p.position, p.idealPosition);
     const linkSum = linkSums.get(p.slot) ?? 0;
     const base = playerPoints(linkSum, onPosition, rules);
     // Extras after the thresholds, on-position only, capped at player_max (chemistry_service.compute_chemistry).
@@ -108,12 +109,11 @@ export function computeChemistry(
     const stadiumBonus = onPosition && stadiumClub !== null && groupKey(p.club) === stadiumClub ? Math.max(0, rules.stadium_club_points ?? 0) : 0;
     const equipmentBonus = onPosition ? (p.equipmentChemistry ?? 0) + (teamPoints.get(groupKey(p.country) ?? "") ?? 0) : 0;
     const extra = coachBonus + stadiumBonus + equipmentBonus;
-    const points = extra ? Math.min(Math.max(0, rules.player_max), base + extra) : base;
+    const raw = extra ? Math.min(Math.max(0, rules.player_max), base + extra) : base;
+    const points = p.chemistryShield ? Math.max(raw, Math.min(1, Math.max(0, rules.player_max))) : raw;
     result[p.slot] = {
       slot_code: p.slot, points, link_sum: linkSum, on_position: onPosition,
-      rating_bonus: Math.max(
-        p.chemistryShield ? 0 : -Infinity, points * rules.rating_per_point - (onPosition ? 0 : rules.off_position_penalty),
-      ),
+      rating_bonus: points * rules.rating_per_point - (onPosition ? 0 : rules.off_position_penalty),
       coach_bonus: coachBonus, stadium_bonus: stadiumBonus,
     };
   }
@@ -155,6 +155,8 @@ export interface ChemistryCandidate {
   club: string;
   country: string;
   position: string;
+  /** «Без отрицательной химии» (Player.chemistry_shield). */
+  chemistry_shield?: boolean;
 }
 
 export interface ChemistrySwapHint {
@@ -192,6 +194,7 @@ export function chemistryGain(
         slot: slotCode, club: candidate.club, country: candidate.country, position: candidate.position,
         idealPosition: target.ideal_position, equipmentChemistry: candidate.equipmentChemistry,
         teamCountry: candidate.teamCountry, teamChemistry: candidate.teamChemistry,
+        chemistryShield: !!candidate.chemistry_shield,
       },
     ],
     chemistry.adjacency, chemistry.rules, slots.length, extras,

@@ -212,6 +212,13 @@ class User(TimestampMixin, Base):
     zverobol_hour_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # Rewarded matches bought for Stars, not played yet.
     zverobol_bonus_matches: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # «Аркада 4 на 4» (arcade_service)
+    arcade_rewarded_attempts_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    arcade_attempts_reset_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    arcade_hourly_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    arcade_hour_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Rewarded matches bought for Stars, not played yet.
+    arcade_bonus_matches: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # «Зал славы» look: place → cosmetic id, 0 = emptied (hall_decor_service).
     hall_layout: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     # Hero skin (cosmetics kind "zames_hero") — visual only.

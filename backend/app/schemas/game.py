@@ -392,6 +392,7 @@ class GameLimitsOut(BaseModel):
     zames: int = 0
     target_range: int = 0
     zverobol: int = 0
+    arcade: int = 0
     lucky_board: int = 0
     lucky_board_hourly_limit: int = 0
     # When a game's hourly cap is used up: the moment it frees up again
@@ -632,6 +633,29 @@ class ZverobolStartOut(BaseModel):
 
 
 class ZverobolFinishOut(BaseModel):
+    reward_coins: int
+    new_balance: int
+    daily_cap_reached: bool
+    bonus_matches: int = 0
+class ArcadeStatusOut(BaseModel):
+    """Rewarded matches left: today, this hour, bought; what one pays and costs."""
+    daily_limit: int
+    daily_left: int
+    hourly_limit: int
+    hourly_left: int
+    retry_after_seconds: int
+    match_coins: int
+    bonus_matches: int
+    extra_stars: int
+
+
+class ArcadeStartOut(BaseModel):
+    session_id: int
+    # This match is paid for out of the bought ones.
+    bonus: bool = False
+
+
+class ArcadeFinishOut(BaseModel):
     reward_coins: int
     new_balance: int
     daily_cap_reached: bool

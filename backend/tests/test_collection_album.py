@@ -265,3 +265,28 @@ async def test_collection_reward_grants_a_badge(client, db_session, bot_token):
         select(UserBadge).where(UserBadge.user_id == user.id, UserBadge.badge_id == badge.id)
     )).scalars().all()
     assert len(owned) == 1
+
+
+async def test_album_marks_who_completed_the_collection_first(client, db_session, bot_token):
+    """«Первым собрал коллекцию»: the earliest completion reward, shown to
+    everyone in the album (is_you for that player only)."""
+    collection = CardCollection(name="First Set", is_active=True, reward_coins=10)
+    db_session.add(collection)
+    await db_session.flush()
+    await create_player(db_session, rarity=Rarity.common, collection_id=collection.id)
+
+    first, first_headers = await _register(client, db_session, 880101, bot_token)
+    second, second_headers = await _register(client, db_session, 880102, bot_token)
+    detail = (await client.get(f"/api/v1/collection/album/{collection.id}", headers=first_headers)).json()
+    assert detail["first_collector"] is None
+
+    for slug, headers in (("first-a", first_headers), ("first-b", second_headers)):
+        pack = await create_pack(db_session, slug, price=0, card_count=1, probabilities={Rarity.common: 1.0})
+        assert (await client.post(f"/api/v1/packs/{pack.id}/open", headers=headers, json={})).status_code == 200
+
+    mine = (await client.get(f"/api/v1/collection/album/{collection.id}", headers=first_headers)).json()["first_collector"]
+    theirs = (await client.get(f"/api/v1/collection/album/{collection.id}", headers=second_headers)).json()["first_collector"]
+    assert mine["is_you"] is True and theirs["is_you"] is False
+    assert theirs["name"] == mine["name"] == first.full_display_name()
+    overview = (await client.get("/api/v1/collection/album", headers=first_headers)).json()
+    assert next(c for c in overview["collections"] if c["id"] == collection.id)["first_collector"]["is_you"] is True

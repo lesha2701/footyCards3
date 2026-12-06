@@ -237,7 +237,10 @@ export default function CareerSquad({ season, catalog = null, onView, onError }:
     const info = playerInfo(byId.get(slots[s.code]));
     return {
       slot_code: s.code, ideal_position: s.ideal_position,
-      player: info ? { id: slots[s.code], display_name: info.name, club: info.club, country: info.country, position: info.position } : null,
+      player: info ? {
+        id: slots[s.code], display_name: info.name, club: info.club, country: info.country, position: info.position,
+        chemistry_shield: info.shield,
+      } : null,
     };
   }), [season.slots, slots, byId]);
 
@@ -247,6 +250,7 @@ export default function CareerSquad({ season, catalog = null, onView, onError }:
     const result = computeChemistry(
       slotLikes.filter((s) => s.player).map((s) => ({
         slot: s.slot_code, club: s.player!.club, country: s.player!.country, position: s.player!.position, idealPosition: s.ideal_position,
+        chemistryShield: !!s.player!.chemistry_shield,
       })),
       (server.adjacency ?? []) as [string, string][], server.rules, season.slots.length,
     );
@@ -470,7 +474,7 @@ export default function CareerSquad({ season, catalog = null, onView, onError }:
               {candidates.map((entry) => {
                 const info = playerInfo(entry)!;
                 const gain = chemistry?.enabled
-                  ? chemistryGain(chemistry, slotLikes, picking.code, { club: info.club, country: info.country, position: info.position })
+                  ? chemistryGain(chemistry, slotLikes, picking.code, { club: info.club, country: info.country, position: info.position, chemistry_shield: info.shield })
                   : null;
                 return (
                   <BenchCard key={entry.card_id} entry={entry} gain={gain} selected={slots[picking.code] === entry.card_id}

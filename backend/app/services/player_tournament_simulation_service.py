@@ -86,6 +86,8 @@ def _engine_card(
             ), "line", {"line": tactic_pct}), rating_shift),
             rarity=p.rarity, club=p.club, country=p.country,
             attack_rating=getattr(p, "attack_rating", None), defense_rating=getattr(p, "defense_rating", None),
+            # «Без отрицательной химии»: career / manager chemistry reads it off this adapter.
+            chemistry_shield=getattr(p, "chemistry_shield", False),
         ),
     )
 

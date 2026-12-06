@@ -207,6 +207,7 @@ def with_rating_shifts(cards_with_slots: list[tuple[Any, Any]], shifts: dict[str
                 display_name=p.display_name, position=p.position, rating=shifted_rating(p.rating, shift),
                 rarity=p.rarity, club=p.club, country=p.country,
                 attack_rating=getattr(p, "attack_rating", None), defense_rating=getattr(p, "defense_rating", None),
+                chemistry_shield=getattr(p, "chemistry_shield", False),
             ),
         ), slot))
     return out

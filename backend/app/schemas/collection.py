@@ -235,6 +235,13 @@ class SellDuplicatesOut(SellResultOut):
     available_coins_by_rarity: dict[str, int] = {}
 
 
+class AlbumFirstCollectorOut(BaseModel):
+    """«Первым собрал коллекцию»: whoever got the completion reward first."""
+    name: str
+    is_you: bool
+    at: datetime
+
+
 class AlbumCollectionSummaryOut(BaseModel):
     id: int  # -1 for the synthetic "Other players" bucket
     name: str
@@ -250,6 +257,7 @@ class AlbumCollectionSummaryOut(BaseModel):
     available_from: Optional[datetime] = None
     # An ended event's collection kept in the album: shown, its cards drop no more.
     archived: bool = False
+    first_collector: Optional[AlbumFirstCollectorOut] = None
 
 
 class AlbumOverviewOut(BaseModel):
@@ -283,6 +291,7 @@ class AlbumCollectionDetailOut(BaseModel):
     finished_count: int = 0
     # Coaches and stadiums of the collection (they count toward it too).
     staff: List["AlbumStaffOut"] = []
+    first_collector: Optional[AlbumFirstCollectorOut] = None
 
 
 class AlbumStaffOut(BaseModel):

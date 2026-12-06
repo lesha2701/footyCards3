@@ -9,7 +9,7 @@ import {
   type Feint, type MatchState, type Player, type SetPiece,
 } from "./core";
 import {
-  laneMargin, nearestOpp, planPass, planShot, planSuper, planThrough, rollPace, rollTime, sprintOf, startFeint, startKick, startSlide, startTackle,
+  laneMargin, nearestOpp, planPass, planShot, planThrough, rollPace, rollTime, sprintOf, startFeint, startKick, startSlide, startSuper, startTackle,
 } from "./actions";
 import { keeperSpot, thinkKeeper } from "./keeper";
 
@@ -27,7 +27,7 @@ export const FORMATIONS: Record<"diamond", Slot[]> = {
 };
 
 const JOG = 3.8;
-const RUN = 6;
+const RUN = 5.2;
 /** A carrier under this pace (m/s) for a while after his touch is standing on it. */
 const STILL = 2.2;
 const STILL_AFTER = 50;
@@ -273,7 +273,7 @@ export function thinkCarrier(s: MatchState, p: Player) {
 
   // The super strike: charged, in range, a look at the goal.
   if (p.power >= 1 && p.role !== "GK" && range < 14 && Math.abs(p.z) < 8 && ax > 3 && rnd(s) < 0.5) {
-    startKick(s, p, planSuper(s, p, shot.aim || (p.z >= 0 ? -0.7 : 0.7)));
+    startSuper(s, p, shot.aim || (p.z >= 0 ? -0.7 : 0.7));
     return;
   }
 

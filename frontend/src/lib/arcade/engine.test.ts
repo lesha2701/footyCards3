@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { charge, planShot, planSuper, startKick, startSlide } from "./actions";
-import { Act, BALL_R, HALF_L, HALF_W, HZ, MATCH_SECONDS, PLAYERS, Phase, TRICK_NAME, Trick, ballAt, predict, type MatchState } from "./core";
+import { charge, planShot, startKick, startSlide, startSuper, startTackle } from "./actions";
+import { Act, BALL_R, Gait, HALF_L, HALF_W, HZ, Kick, MATCH_SECONDS, PLAYERS, Phase, STRIDE, TRICK_NAME, Trick, ballAt, predict, touchAt, type MatchState } from "./core";
 import { DIRS, NO_INPUT, STUNNED, clockText, createMatch, stepMatch, type Input } from "./engine";
 
 const SETUP = { seed: 1234, home: "VICTOR FC", away: "Гости", homeRating: 0.78, awayRating: 0.76 };
@@ -46,13 +46,15 @@ const kickedOff = (seed: number, user: 0 | null = null) => {
 };
 
 describe("arcade 3v3 engine", () => {
-  it("is a keeper and three a side, two and a half minutes", () => {
+  it("is a keeper and three a side, a minute", () => {
     const s = createMatch(SETUP, 0);
     expect(s.players).toHaveLength(PLAYERS);
     expect(PLAYERS).toBe(8);
     expect(s.players.filter((p) => p.role === "GK")).toHaveLength(2);
     expect(s.players[s.user].team).toBe(0);
-    expect(clockText(s)).toBe("2:30");
+    expect(clockText(s)).toBe("1:00");
+    expect(MATCH_SECONDS).toBe(60);
+    expect(clockText(createMatch({ ...SETUP, seconds: 90 }, 0))).toBe("1:30");
   });
 
   it("is a pure function of the setup and the quantized inputs", () => {
@@ -64,7 +66,7 @@ describe("arcade 3v3 engine", () => {
     for (const seed of [11, 12, 13, 14]) {
       const r = play(null, seed);
       expect(r.s.phase).toBe(Phase.FullTime);
-      expect(r.s.clock).toBeGreaterThanOrEqual(MATCH_SECONDS);
+      expect(r.s.clock).toBeGreaterThanOrEqual(r.s.length);
       expect(r.outside).toBe(0);
       goals += r.s.teams[0].goals + r.s.teams[1].goals;
       supers += r.s.teams[0].supers + r.s.teams[1].supers;
@@ -99,24 +101,60 @@ describe("arcade 3v3 engine", () => {
         speeds.push(v);
       }
       expect(speeds[0]).toBeLessThan(3);
-      expect(speeds[1]).toBeGreaterThan(5.5);
+      expect(speeds[1]).toBeGreaterThan(4.8);
     }
   });
 
-  it("the ball is glued in front of the man who runs with it", () => {
+  it("dribbling, the foot meets the ball on the stride's contact and it rolls on ahead of him, never stuck to him", () => {
     const s = kickedOff(9, 0);
     const u = s.players[s.user];
     for (const p of s.players) if (p !== u && p.role !== "GK") { p.x = p.team ? 14 : -14; p.z = 9; }
-    u.x = -6; u.z = 0; u.act = Act.None;
+    u.x = -8; u.z = 0; u.act = Act.None;
     ballAt(s.ball, u.x + 0.5, BALL_R, u.z); s.ball.owner = u.i; s.ball.since = 30;
-    for (let i = 0; i < 90; i++) {
-      stepMatch(s, { dir: (i >> 4) % 2 ? 2 : 14, gear: 2, press: null });
-      if (s.ball.owner !== u.i || u.act !== Act.None) continue;
-      const d = Math.sqrt((s.ball.x - u.x) ** 2 + (s.ball.z - u.z) ** 2);
-      expect(d).toBeCloseTo(0.58, 2);
-      expect(((s.ball.x - u.x) * u.hx + (s.ball.z - u.z) * u.hz) / d).toBeCloseTo(1, 5);
+    let touches = 0, far = 0, near = 9;
+    for (let i = 0; i < 150; i++) {
+      for (const p of s.players) if (p !== u && p.role !== "GK") { p.x = p.team ? 16 : -16; p.z = 9; p.vx = 0; p.vz = 0; }
+      stepMatch(s, { dir: (i >> 5) % 2 ? 1 : 0, gear: i < 75 ? 2 : 1, press: null });
+      if (s.ball.owner !== u.i || u.act !== Act.None || u.gait === Gait.Still) continue;
+      const dx = s.ball.x - u.x, dz = s.ball.z - u.z;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      far = Math.max(far, d); near = Math.min(near, d);
+      // Never behind him, inside a stride: after a turn it rolls on its old line till the next touch.
+      if (i > 20) expect(dx * u.hx + dz * u.hz).toBeGreaterThan(0.05);
+      expect(d).toBeLessThan(1.4);
+      const t1 = touchAt(u, false), t2 = touchAt(u, true);
+      const hit = (t: number) => (u.cycPrev <= u.cyc ? u.cycPrev < t && t <= u.cyc : t > u.cycPrev || t <= u.cyc);
+      if (i > 20 && (hit(t1) || hit(t2))) {
+        touches += 1;
+        // At the foot on the contact frame.
+        expect(d).toBeGreaterThan(0.3);
+        expect(d).toBeLessThan(0.75);
+      }
     }
     expect(s.ball.owner).toBe(u.i);
+    expect(touches).toBeGreaterThan(4);
+    // It goes out and comes back: a touch and a roll, not a fixed distance.
+    expect(far - near).toBeGreaterThan(0.25);
+  });
+
+  it("the legs are the ground he covers: a stride cycle per clip length, whatever the pace", () => {
+    for (const gear of [2, 3]) {
+      const s = kickedOff(4, 0);
+      const u = s.players[s.user];
+      s.ball.owner = -1; ballAt(s.ball, 0, BALL_R, HALF_W - 1); predict(s);
+      for (const p of s.players) if (p !== u) { p.x = p.team ? 14 : -14; p.z = -9; }
+      u.x = -14; u.z = 0; u.act = Act.None;
+      for (let i = 0; i < 30; i++) stepMatch(s, { dir: 0, gear, press: null });
+      const x0 = u.x;
+      let cyc = 0, prev = u.cyc;
+      for (let i = 0; i < 90; i++) {
+        stepMatch(s, { dir: 0, gear, press: null });
+        cyc += u.cyc >= prev ? u.cyc - prev : u.cyc + 1 - prev;
+        prev = u.cyc;
+      }
+      expect(u.gait).toBe(gear === 3 ? Gait.Sprint : Gait.Run);
+      expect((u.x - x0) / cyc).toBeCloseTo(STRIDE[u.gait], 1);
+    }
   });
 
   it("a slide that gets there stuns the man on the ball; one that misses leaves the slider down longer", () => {
@@ -165,10 +203,11 @@ describe("arcade 3v3 engine", () => {
     ballAt(s.ball, p.x + 0.4, BALL_R, p.z);
     s.ball.owner = p.i; s.ball.since = 30;
     predict(s);
-    startKick(s, p, sup ? planSuper(s, p, seed % 2 ? 0.7 : -0.7) : planShot(s, p, seed % 2 ? 0.8 : -0.8, 0.7, 0, false));
+    if (sup) startSuper(s, p, seed % 2 ? 0.7 : -0.7);
+    else startKick(s, p, planShot(s, p, seed % 2 ? 0.8 : -0.8, 0.7, 0, false));
     const path: { x: number; y: number; z: number }[] = [];
     let hops = 0;
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 200; i++) {
       stepMatch(s, NO_INPUT);
       if (s.ball.owner < 0) path.push({ x: s.ball.x, y: s.ball.y, z: s.ball.z });
       hops += s.ev.filter((e) => e.t === "hop").length;
@@ -195,7 +234,7 @@ describe("arcade 3v3 engine", () => {
   it("every super strike flies its own way, and each beats the keeper more often than a shot", () => {
     let shot = 0;
     for (let seed = 1; seed <= 30; seed++) if (alone(seed, 12, false).goal) shot += 1;
-    for (const trick of [Trick.Cannon, Trick.Zigzag, Trick.Meteor, Trick.Hop, Trick.Spiral, Trick.Boomerang]) {
+    for (const trick of [Trick.Cannon, Trick.Zigzag, Trick.Meteor, Trick.Hop, Trick.Spiral, Trick.Boomerang, Trick.Fly]) {
       let goals = 0, hops = 0, top = 0, swing = 0, low = 0;
       for (let seed = 1; seed <= 30; seed++) {
         const r = alone(seed, 12, true, 3, trick);
@@ -217,6 +256,39 @@ describe("arcade 3v3 engine", () => {
       if (trick === Trick.Hop) expect(hops).toBeGreaterThan(10);
       if (trick === Trick.Spiral || trick === Trick.Zigzag || trick === Trick.Boomerang) expect(swing, TRICK_NAME[trick]).toBeGreaterThan(0.6);
       if (trick === Trick.Meteor) expect(top).toBeGreaterThan(3);
+    }
+  });
+
+  it("«Жало» flies a few metres with the ball, nobody on the ground can take it, and it is thrown from the air", () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const s = kickedOff(seed, null);
+      const p = s.players[3];
+      for (const q of s.players) if (q.role !== "GK") { q.x = -10; q.z = (q.i % 4) * 2 - 4; q.vx = 0; q.vz = 0; q.act = Act.None; }
+      p.x = HALF_L - 14; p.z = 0; p.hx = 1; p.hz = 0; p.trick = Trick.Fly;
+      charge(s, 0, 1);
+      ballAt(s.ball, p.x + 0.4, BALL_R, p.z);
+      s.ball.owner = p.i; s.ball.since = 30;
+      predict(s);
+      startSuper(s, p, 0.7);
+      expect(p.act).toBe(Act.Fly);
+      // A defender right at her goes in for it.
+      const d = s.players.find((q) => q.team === 1 && q.role !== "GK")!;
+      const x0 = p.x;
+      let top = 0, thrownAt = -1, thrownY = 0;
+      for (let i = 0; i < 90 && thrownAt < 0; i++) {
+        if (i === 20) { d.x = p.x + 0.8; d.z = p.z; d.hx = -1; d.hz = 0; d.act = Act.None; d.cool = 0; startTackle(s, d); }
+        stepMatch(s, NO_INPUT);
+        top = Math.max(top, p.air);
+        if (s.ball.owner !== p.i) { thrownAt = i; thrownY = s.ball.y; }
+      }
+      expect(s.ball.kick).toBe(Kick.Super);
+      expect(s.ball.kicker).toBe(p.i);
+      expect(thrownY).toBeGreaterThan(1.4);
+      expect(top).toBeGreaterThan(1);
+      expect(p.x - x0).toBeGreaterThan(3.5);
+      expect(p.x - x0).toBeLessThan(8);
+      for (let i = 0; i < 40; i++) stepMatch(s, NO_INPUT);
+      expect(p.air).toBe(0);
     }
   });
 

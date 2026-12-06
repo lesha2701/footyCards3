@@ -1,4 +1,4 @@
-/** The sounds of «Аркада 3 на 3» (those of «Хрюкбол»), all synthesised with
+/** The sounds of «Аркада 4 на 4» (those of «Хрюкбол»), all synthesised with
  * Web Audio (no files): a cartoon thump for a kick, a «боинг» off the boards,
  * the whoosh and zap of the super strike, a slide whistle for a man knocked
  * down, a fanfare for a goal, a sad trombone for one let in, and a surf-pop loop under
@@ -93,7 +93,7 @@ function noise(ac: AudioContext, o: { f0: number; f1: number; at?: number; len: 
 
 const NOTE = (n: number) => 440 * 2 ** ((n - 69) / 12);
 
-export type PigSound = "kick" | "hard" | "boing" | "super" | "blown" | "oink" | "goal" | "conceded" | "save" | "post" | "charged" | "foul" | "golden" | "net" | "zigzag" | "meteor" | "pop" | "munch" | "quack" | "crab" | "blast";
+export type PigSound = "kick" | "hard" | "boing" | "super" | "blown" | "oink" | "goal" | "conceded" | "save" | "post" | "charged" | "foul" | "golden" | "net" | "zigzag" | "meteor" | "pop" | "munch" | "quack" | "crab" | "blast" | "buzz";
 
 export function play(name: PigSound, k = 1) {
   const ac = ctx();
@@ -165,6 +165,11 @@ export function play(name: PigSound, k = 1) {
       break;
     case "golden":
       [72, 76, 79, 84, 79, 84].forEach((n, i) => tone(ac, { type: "square", f0: NOTE(n), at: i * 0.09, len: 0.12, vol: 0.1 }));
+      break;
+    case "buzz":
+      // Wings: a sawtooth hum with a fast wobble, rising as it takes off.
+      tone(ac, { type: "sawtooth", f0: 180, f1: 260, len: 0.75, vol: 0.12, attack: 0.03, vib: 38 });
+      tone(ac, { type: "square", f0: 360, f1: 520, len: 0.7, vol: 0.04, attack: 0.05, vib: 38 });
       break;
     case "zigzag":
       // Crackles of electricity, up and down.

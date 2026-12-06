@@ -1,4 +1,4 @@
-/** «Аркада 3 на 3» on screen: steps the engine at a fixed 60 Hz, turns its
+/** «Аркада 4 на 4» on screen: steps the engine at a fixed 60 Hz, turns its
  * state into footballers, a ball, a camera behind and above the human's side
  * (a phone held upright) and sound, keeps the last few seconds for the replay
  * of a goal. It only ever reads the simulation; what the human does reaches it
@@ -497,7 +497,9 @@ export class MatchGame {
       const target = Math.atan2(p.hx, p.hz);
       if (this.motion.turning(i)) this.turned[i] = 1;
       else if (this.turned[i]) { this.turned[i] = 0; this.yaw[i] = target; }
-      else this.yaw[i] += shortest(this.yaw[i], target) * damp(13, dt);
+      // The engine turns him already: the body follows it at once, or he'd
+      // be seen running one way while facing another.
+      else this.yaw[i] += shortest(this.yaw[i], target) * damp(38, dt);
       // Into the bends, and over the toes when he pushes off.
       const v = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
       const free = p.act === Act.None;
