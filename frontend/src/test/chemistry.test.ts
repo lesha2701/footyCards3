@@ -107,10 +107,12 @@ describe("chemistry shield («Без отрицательной химии»)", 
     { slot: "DEF3", club: "B", country: "Y", position: "CB", idealPosition: "CB" },
   ];
 
-  it("turns his red links medium and never gives him a minus", () => {
+  it("turns his red links medium, keeps him on position and never at 0", () => {
     const r = computeChemistry(players(true), adjacency, rules);
     expect(r.links.map((l) => l.level)).toEqual(["medium", "none"]);
-    expect(r.players.DEF1.rating_bonus).toBe(0);
+    expect(r.players.DEF1.on_position).toBe(true);
+    expect(r.players.DEF1.points).toBe(1);
+    expect(r.players.DEF1.rating_bonus).toBe(1);
     expect(r.players.DEF2.points).toBe(1);
     const plain = computeChemistry(players(false), adjacency, rules);
     expect(plain.players.DEF1.rating_bonus).toBe(-3);

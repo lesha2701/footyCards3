@@ -130,8 +130,13 @@ def test_chemistry_shield_has_no_red_links_and_no_minus():
     levels = {(l.a, l.b): l.level for l in result.links}
     assert levels[("DEF1", "DEF2")] == LINK_MEDIUM and levels[("DEF1", "MID1")] == LINK_MEDIUM
     assert levels[("DEF2", "DEF3")] == LINK_NONE  # links not touching him are unchanged
-    assert result.players["DEF1"].rating_bonus == 0  # no off-position minus
+    # Counts as on position in any slot: no minus, and his medium links give him points.
+    assert result.players["DEF1"].on_position and result.players["DEF1"].points == 2
+    assert result.players["DEF1"].rating_bonus == 2
     assert result.players["DEF2"].points == 1  # his neighbour gains from the medium link
+    # Never the red «0»: alone in the squad (no links at all) he still has 1 point.
+    alone = compute_chemistry([(NS(player=shielded), next(s for _c, s in pairs if s.code == "DEF1"))], "4-3-3", rules)
+    assert alone.players["DEF1"].points == 1 and alone.players["DEF1"].rating_bonus == 1
     # Without the shield the same squad has red links and the minus.
     shielded.chemistry_shield = False
     result = compute_chemistry(pairs, "4-3-3", rules)
@@ -479,3 +484,15 @@ async def test_fut_draft_hints_add_up_to_the_actual_chemistry_contribution(db_se
     shown = sum(int(h.split("+")[1].split(" ")[0]) for h in hints if "к силе" in h)
     assert shown == strength - without_chemistry
     assert any(h.startswith("Сыгранность") for h in hints)
+
+
+def test_engine_card_adapter_keeps_the_chemistry_shield():
+    """Career / «Менеджер» build their chemistry from player_tournament
+    _engine_card adapters — the shield must survive the copy."""
+    from app.services.player_tournament_simulation_service import _engine_card
+
+    player = _pl("Roma", "Italy", Position.CAM, 93)
+    player.display_name, player.chemistry_shield = "Тотти", True
+    card = NS(id=1, player_id=7, player=player, skill_code=None, skill_level=0, upgrade_level=0, stars=0,
+              diamond_bonus=0, path_rating_bonus=0, equipment_rating_bonus=0)
+    assert chemistry_service.has_shield(_engine_card(card))
