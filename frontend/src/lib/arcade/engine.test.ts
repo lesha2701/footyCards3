@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { charge, planShot, planSuper, startKick, startSlide } from "./actions";
-import { Act, BALL_R, HALF_L, HALF_W, HZ, MATCH_SECONDS, PLAYERS, Phase, ballAt, predict, type MatchState } from "./core";
+import { Act, BALL_R, HALF_L, HALF_W, HZ, MATCH_SECONDS, PLAYERS, Phase, TRICK_NAME, Trick, ballAt, predict, type MatchState } from "./core";
 import { DIRS, NO_INPUT, STUNNED, clockText, createMatch, stepMatch, type Input } from "./engine";
 
 const SETUP = { seed: 1234, home: "VICTOR FC", away: "Гости", homeRating: 0.78, awayRating: 0.76 };
@@ -153,7 +153,7 @@ describe("arcade 3v3 engine", () => {
   });
 
   /** Team 0's striker alone in front of goal, `d` metres out. */
-  const alone = (seed: number, d: number, sup: boolean, who = 3) => {
+  const alone = (seed: number, d: number, sup: boolean, who = 3, trick?: Trick) => {
     const s = kickedOff(seed, null);
     for (const p of s.players) if (p.role !== "GK") { p.x = -10; p.z = (p.i % 4) * 2 - 4; p.vx = 0; p.vz = 0; p.act = Act.None; }
     const k = s.players.find((p) => p.team === 1 && p.role === "GK")!;
@@ -161,16 +161,21 @@ describe("arcade 3v3 engine", () => {
     const p = s.players[who];
     p.x = HALF_L - d; p.z = (seed % 5) - 2; p.hx = 1; p.hz = 0;
     if (sup) charge(s, 0, 1);
+    if (trick) p.trick = trick;
     ballAt(s.ball, p.x + 0.4, BALL_R, p.z);
     s.ball.owner = p.i; s.ball.since = 30;
     predict(s);
     startKick(s, p, sup ? planSuper(s, p, seed % 2 ? 0.7 : -0.7) : planShot(s, p, seed % 2 ? 0.8 : -0.8, 0.7, 0, false));
+    const path: { x: number; y: number; z: number }[] = [];
+    let hops = 0;
     for (let i = 0; i < 150; i++) {
       stepMatch(s, NO_INPUT);
-      if (s.ev.some((e) => e.t === "goal")) return { goal: true, s };
-      if (s.ev.some((e) => e.t === "save")) return { goal: false, s };
+      if (s.ball.owner < 0) path.push({ x: s.ball.x, y: s.ball.y, z: s.ball.z });
+      hops += s.ev.filter((e) => e.t === "hop").length;
+      if (s.ev.some((e) => e.t === "goal")) return { goal: true, s, path, hops };
+      if (s.ev.some((e) => e.t === "save")) return { goal: false, s, path, hops };
     }
-    return { goal: false, s };
+    return { goal: false, s, path, hops };
   };
 
   it("the super strike beats the keeper far more often than a shot, and empties the side's charge", () => {
@@ -187,6 +192,34 @@ describe("arcade 3v3 engine", () => {
     expect(sup).toBeLessThan(40);
   });
 
+  it("every super strike flies its own way, and each beats the keeper more often than a shot", () => {
+    let shot = 0;
+    for (let seed = 1; seed <= 30; seed++) if (alone(seed, 12, false).goal) shot += 1;
+    for (const trick of [Trick.Cannon, Trick.Zigzag, Trick.Meteor, Trick.Hop, Trick.Spiral, Trick.Boomerang]) {
+      let goals = 0, hops = 0, top = 0, swing = 0, low = 0;
+      for (let seed = 1; seed <= 30; seed++) {
+        const r = alone(seed, 12, true, 3, trick);
+        if (r.goal) goals += 1;
+        hops += r.hops;
+        const a = r.path[0], b = r.path[r.path.length - 1];
+        for (const q of r.path) {
+          if (q.x > HALF_L) break;
+          top = Math.max(top, q.y);
+          if (q.y < 0.3) low += 1;
+          // Off the straight line from where it left to where it got.
+          const k = (q.x - a.x) / ((b.x - a.x) || 1);
+          swing = Math.max(swing, Math.abs(q.z - (a.z + (b.z - a.z) * k)));
+        }
+        expect(r.s.ball.y, TRICK_NAME[trick]).toBeLessThan(9.5);
+      }
+      console.log(TRICK_NAME[trick], { goals, shot, hops, top: top.toFixed(2), swing: swing.toFixed(2), low });
+      expect(goals, TRICK_NAME[trick]).toBeGreaterThan(shot);
+      if (trick === Trick.Hop) expect(hops).toBeGreaterThan(10);
+      if (trick === Trick.Spiral || trick === Trick.Zigzag || trick === Trick.Boomerang) expect(swing, TRICK_NAME[trick]).toBeGreaterThan(0.6);
+      if (trick === Trick.Meteor) expect(top).toBeGreaterThan(3);
+    }
+  });
+
   it("the charge comes only from play: nothing fills it while nobody passes, tackles or shoots", () => {
     const s = kickedOff(3, 0);
     expect(s.energy).toEqual([0, 0]);
@@ -196,6 +229,16 @@ describe("arcade 3v3 engine", () => {
     charge(s, 1, 0.7);
     expect(s.energy[1]).toBe(1);
     expect(s.ev.some((e) => e.t === "charged" && e.team === 1)).toBe(true);
+  });
+
+  it("after a super strike the side's charge rests a while before it fills again", () => {
+    const { s } = alone(3, 10, true);
+    expect(s.energy[0]).toBe(0);
+    charge(s, 0, 0.5);
+    expect(s.energy[0]).toBe(0);
+    s.tick += 900;
+    charge(s, 0, 0.5);
+    expect(s.energy[0]).toBe(0.5);
   });
 
   it("uses only operations that give the same bits everywhere", () => {

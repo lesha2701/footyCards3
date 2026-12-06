@@ -7,7 +7,7 @@
 import {
   Act, BALL_R, CLOCK_RATE, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, HALF_L, HALF_W, HZ, Kick, MATCH_SECONDS, Phase, SIDE, TICK, WALK_DRIBBLE,
   ballAt, clamp, dirOf, dist, dist2, freshState, predAt, predict, rnd, rndN, speedOf, stepBall, touchFoot,
-  FROM_SLIDE, Trait, type Feint, type MatchState, type Player, type SceneKick, type SceneOutcome, type SetKind, type Setup,
+  FROM_SLIDE, TRICK_OF_SLOT, Trait, Trick, type Feint, type MatchState, type Player, type SceneKick, type SceneOutcome, type SetKind, type Setup,
 } from "./core";
 import {
   POWER_PASS, POWER_TACKLE, SLIDE_DRIVE, SLIDE_GETUP_KEEP, SLIDE_STEER, charge, feintBites, fell, inBox, laneMargin, planCross, planLob, planPass, planShot, planSuper, planThrough, releaseKick, rollPace, sprintOf, slideAim, startFeint, startKick, startSlide, startTackle, windupOf,
@@ -64,7 +64,7 @@ const RUN = 6;
 /** How far in front of him the ball sits when he runs with it (m). */
 const GLUE = 0.58;
 /** A slide's reach: a circle this wide (m) round his leading foot. */
-const SLIDE_HIT = 1.05;
+const SLIDE_HIT = 0.82;
 /** Stunned by a slide (ticks), and the man who slid and missed stays down this long. */
 const STUN = 56;
 const WHIFF_GETUP = 56;
@@ -79,6 +79,9 @@ const RUN_CYCLE = 2.95;
 const WALK_STEP = 0.55;
 /** What a stride of the carrier's pace takes off a tackle's chance, per m/s. */
 const TACKLE_RUNNING = 0.05;
+/** A tackle's chance before who makes it and who is on the ball: low enough that
+ * pressing the button again and again is not a way to win the ball. */
+const TACKLE_BASE = 0.17;
 /** On top of the tackle's chance against a man standing still on the ball. */
 const STILL_GIFT = 0.4;
 /** A tackle: from how far he goes in (m), how hard, and the tick it arrives on. */
@@ -111,8 +114,8 @@ function traitOf(role: Player["role"]): Trait {
 }
 
 /** How sharp the AI side is at each level, and what that does to its ratings. */
-const LEVEL_SKILL = [0.6, 1, 1.35];
-const LEVEL_RATING = [-0.1, 0, 0.08];
+const LEVEL_SKILL = [0.6, 1.15, 1.45];
+const LEVEL_RATING = [-0.1, 0.05, 0.12];
 
 export function createMatch(setup: Setup, userTeam: 0 | 1 | null = 0): MatchState {
   const players: Player[] = [];
@@ -138,6 +141,7 @@ export function createMatch(setup: Setup, userTeam: 0 | 1 | null = 0): MatchStat
       act: Act.None, actT: 0, actLen: 0, side: 1, sub: 0, air: 0, plan: null, cool: 0,
       beat: 0, beatX: 0, beatZ: 0, off: false, stamina: 1, runUp: 0, dash: 0, touch: 0, touchLen: 1, touchX: 0, touchZ: 0,
       runT: 0, runX: 0, runZ: 0, duty: 0, mark: -1, react: -1, late: 0, boost: 0, saves: false, hands: 0, power: 0,
+      trick: setup.tricks?.[team]?.[slot] ?? TRICK_OF_SLOT[slot] ?? Trick.Cannon,
     };
   };
   for (const team of [0, 1] as const) for (let n = 0; n < SIDE; n++) players.push(mk(team, n));
@@ -614,7 +618,7 @@ function stepTackle(s: MatchState, p: Player) {
       const going = Math.sqrt(c.vx * c.vx + c.vz * c.vz);
       // A man standing on the ball is asking for it to be taken.
       const still = standing(s, c) ? STILL_GIFT : 0;
-      const chance = 0.28 + p.defend * 0.46 - c.dribble * 0.28 + exposed - Math.min(going, 8) * TACKLE_RUNNING + still;
+      const chance = TACKLE_BASE + p.defend * 0.46 - c.dribble * 0.28 + exposed - Math.min(going, 8) * TACKLE_RUNNING + still;
       const behind = c.hx * p.hx + c.hz * p.hz > 0.5;
       if (behind && rnd(s) < 0.22) {
         foul(s, p, c);

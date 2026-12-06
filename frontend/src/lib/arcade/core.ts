@@ -141,6 +141,8 @@ export type Player = {
   late: number;
   /** The super strike's charge, 0..1: full, the next shot is the super one. */
   power: number;
+  /** His super strike (`Setup.tricks`, else `TRICK_OF_SLOT`). */
+  trick: Trick;
   /** Ticks left of the rubber duck's legs. */
   boost: number;
 };
@@ -164,13 +166,28 @@ export type Ball = {
   roll: number;
   /** A super strike's trick (`Trick`), its clock and where it is going. */
   trick: Trick; trickT: number; trickV: number; aimX: number; aimZ: number;
+  /** The corkscrew's turning push (m/s across and up). */
+  trickA: number; trickB: number;
 };
 
 /** The super strikes the engine knows. The prototype gives every man the
- * zigzag («Молния»); later a card's talent picks his. */
-export const enum Trick { None, Cannon, Zigzag, Meteor }
+ * zigzag («Молния») unless `Setup.tricks` picks his; later a card's talent will. */
+export const enum Trick { None, Cannon, Zigzag, Meteor, Hop, Spiral, Boomerang }
 export const TRICK_OF_SLOT: readonly Trick[] = [Trick.None, Trick.Zigzag, Trick.Zigzag, Trick.Zigzag];
-export const TRICK_NAME: Record<Trick, string> = { [Trick.None]: "", [Trick.Cannon]: "Пушка", [Trick.Zigzag]: "Молния", [Trick.Meteor]: "Метеор" };
+export const TRICK_NAME: Record<Trick, string> = {
+  [Trick.None]: "", [Trick.Cannon]: "Пушка", [Trick.Zigzag]: "Молния", [Trick.Meteor]: "Метеор",
+  [Trick.Hop]: "Попрыгун", [Trick.Spiral]: "Штопор", [Trick.Boomerang]: "Бумеранг",
+};
+/** «Попрыгун»: low hops at the goal, re-aimed at every landing (m/s on, m/s up). */
+export const HOP_PACE = 17;
+export const HOP_UP = 3.4;
+/** «Штопор»: on at this pace, the push across and up turning round the line by
+ * this much a tick (cos, sin of 0.4 rad: literals, no Math.cos in the engine). */
+export const SPIRAL_PACE = 24;
+export const SPIRAL_PUSH = 9;
+const SPIRAL_C = 0.9210609940028851, SPIRAL_S = 0.3894183423086505;
+/** «Бумеранг»: out wide at this pace across, steered back on to the aim. */
+export const BOOMERANG_OUT = 9;
 /** The zigzag swings this hard (m/s across), every this many ticks. */
 const ZIG = 7;
 const ZIG_EVERY = 8;
@@ -204,6 +221,35 @@ function stepTrick(s: MatchState) {
       b.trickV = 1;
       s.ev.push({ t: "meteor" });
       predict(s);
+    }
+  } else if (b.trick === Trick.Hop) {
+    // Coming down: up again, at the goal once more.
+    if (b.trickT > 3 && b.y < 0.3 && b.vy <= 0) {
+      const dx = b.aimX - b.x, dz = b.aimZ - b.z;
+      const l = Math.sqrt(dx * dx + dz * dz) || 1;
+      b.vx = (dx / l) * HOP_PACE; b.vz = (dz / l) * HOP_PACE; b.vy = HOP_UP;
+      s.ev.push({ t: "hop" });
+      predict(s);
+    }
+  } else if (b.trick === Trick.Spiral) {
+    // The push turns round the line; across it rides on the line's own pace,
+    // up it holds the ball against its weight for the tick.
+    if (Math.abs(b.z) > HALF_W - 0.6 || Math.abs(b.x) > HALF_L - 0.3) {
+      b.trick = Trick.None;
+      return;
+    }
+    const a = b.trickA * SPIRAL_C - b.trickB * SPIRAL_S, c = b.trickA * SPIRAL_S + b.trickB * SPIRAL_C;
+    b.trickA = a; b.trickB = c;
+    b.vz = b.trickV + a;
+    b.vy = c + GRAVITY * TICK * 0.5;
+    if (b.trickT % PRED_STEP === 0) predict(s);
+  } else if (b.trick === Trick.Boomerang) {
+    // Steered back so as to be on the aim when it gets to the goal.
+    const t = (b.aimX - b.x) / (b.vx || 1);
+    if (t > 0.08) {
+      const acc = (2 * (b.aimZ - b.z - b.vz * t)) / (t * t);
+      b.vz += clamp(acc, -60, 60) * TICK;
+      if (b.trickT % PRED_STEP === 0) predict(s);
     }
   }
 }
@@ -248,12 +294,16 @@ export type MatchEvent =
   | { t: "cut" }
   /** Off the boards; a super strike goes; someone's super is charged; the keeper is blown into his net. */
   | { t: "wall"; speed: number } | { t: "super"; p: number; trick: Trick } | { t: "meteor" } | { t: "charged"; team: 0 | 1 } | { t: "stun"; p: number; by: number } | { t: "whiff"; p: number } | { t: "blown"; p: number }
-  | { t: "golden" };
+  | { t: "golden" }
+  /** «Попрыгун» bounces up again. */
+  | { t: "hop" };
 
 export type Setup = {
   seed: number; home: string; away: string; homeRating: number; awayRating: number;
   /** How good the AI side is: 0 easy, 1 normal, 2 hard. */
   level?: 0 | 1 | 2;
+  /** Each side's super strikes by slot (else `TRICK_OF_SLOT`). */
+  tricks?: readonly [readonly Trick[], readonly Trick[]];
 };
 
 /** How a side means to play tonight. */
@@ -340,6 +390,8 @@ export type MatchState = {
   stickX: number; stickZ: number;
   /** When each team last lost the ball: the counter-press runs from here. */
   lostAt: [number, number];
+  /** When each side last spent its super strike: it rests a while before charging again. */
+  spentAt: [number, number];
   ev: MatchEvent[];
 };
 
@@ -617,12 +669,12 @@ export function freshState(setup: Setup, players: Player[]): MatchState {
   return {
     tick: 0, rng: setup.seed | 0, phase: Phase.Kickoff, phaseT: 0, clock: 0, golden: false,
     players,
-    ball: { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0, owner: -1, last: -1, kick: Kick.None, kicker: -1, to: -1, since: 0, inNet: false, fromX: 0, fromZ: 0, roll: 0, trick: Trick.None, trickT: 0, trickV: 0, aimX: 0, aimZ: 0 },
+    ball: { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0, owner: -1, last: -1, kick: Kick.None, kicker: -1, to: -1, since: 0, inNet: false, fromX: 0, fromZ: 0, roll: 0, trick: Trick.None, trickT: 0, trickV: 0, aimX: 0, aimZ: 0, trickA: 0, trickB: 0 },
     energy: [0, 0],
     teams: [team(setup.home, setup.homeRating), team(setup.away, setup.awayRating)],
     set: null, user: -1, poss: 0, chaser: [-1, -1],
     plans: [plan(), plan()], scout: [scout(), scout()], skill: [1, 1],
     pred: new Float64Array(PRED_MAX * 3), predN: 0, predFrom: 0,
-    lastGoal: null, prevTouch: -1, wantShot: 0, tackleT: 0, want: null, wantX: 0, wantZ: 0, wantT: 0, idle: 0, contain: false, switchT: 0, locked: false, lockX: 0, lockZ: 0, stickX: 0, stickZ: 0, lostAt: [-9999, -9999], ev: [],
+    lastGoal: null, prevTouch: -1, wantShot: 0, tackleT: 0, want: null, wantX: 0, wantZ: 0, wantT: 0, idle: 0, contain: false, switchT: 0, locked: false, lockX: 0, lockZ: 0, stickX: 0, stickZ: 0, lostAt: [-9999, -9999], spentAt: [-9999, -9999], ev: [],
   };
 }
