@@ -22,6 +22,8 @@ export interface PlayerInfo {
   image?: string;
   rarity: Rarity;
   mine: boolean;
+  /** «Без отрицательной химии» (Player.chemistry_shield). */
+  shield: boolean;
 }
 
 /** Short label for a tile: the last word of the name (surname), never empty
@@ -41,12 +43,13 @@ export function playerInfo(entry: Pick<CareerSquadCard | CareerCollectionCard, "
     return {
       person: personKey(p), name: p.display_name, short: shortName(p.display_name, p.last_name, p.first_name), position: p.position, rating: p.rating,
       club: p.club, country: p.country, image: staticUrl(p.image_path ?? PLACEHOLDER), rarity: p.rarity, mine: false,
+      shield: !!p.chemistry_shield,
     };
   }
   if (entry.my_player) {
     const m = entry.my_player;
     return { person: personKey({ display_name: m.name }), name: m.name, short: shortName(m.name), position: m.position, rating: m.rating,
-      club: m.club ?? "", country: m.country ?? "", image: staticUrl(PLACEHOLDER), rarity: "epic", mine: true };
+      club: m.club ?? "", country: m.country ?? "", image: staticUrl(PLACEHOLDER), rarity: "epic", mine: true, shield: false };
   }
   return null;
 }

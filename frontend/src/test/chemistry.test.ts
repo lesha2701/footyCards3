@@ -118,4 +118,16 @@ describe("chemistry shield («Без отрицательной химии»)", 
     expect(plain.players.DEF1.rating_bonus).toBe(-3);
     expect(plain.links.map((l) => l.level)).toEqual(["none", "none"]);
   });
+
+  it("picker hint: a shielded off-position candidate never shows a chemistry minus", () => {
+    const chemistry = { enabled: true, rules, adjacency } as unknown as ChemistryOut;
+    const slots = [
+      { slot_code: "DEF1", ideal_position: "LB", player: null },
+      { slot_code: "DEF2", ideal_position: "CB", player: { id: 2, display_name: "B", club: "A", country: "X", position: "CB" } },
+      { slot_code: "DEF3", ideal_position: "CB", player: { id: 3, display_name: "C", club: "B", country: "Y", position: "CB" } },
+    ];
+    const candidate = { club: "Roma", country: "Italy", position: "CB" };
+    expect(chemistryGain(chemistry, slots, "DEF1", candidate)).toBeLessThanOrEqual(0);
+    expect(chemistryGain(chemistry, slots, "DEF1", { ...candidate, chemistry_shield: true })).toBeGreaterThan(0);
+  });
 });

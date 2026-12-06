@@ -155,6 +155,8 @@ export interface ChemistryCandidate {
   club: string;
   country: string;
   position: string;
+  /** «Без отрицательной химии» (Player.chemistry_shield). */
+  chemistry_shield?: boolean;
 }
 
 export interface ChemistrySwapHint {
@@ -192,6 +194,7 @@ export function chemistryGain(
         slot: slotCode, club: candidate.club, country: candidate.country, position: candidate.position,
         idealPosition: target.ideal_position, equipmentChemistry: candidate.equipmentChemistry,
         teamCountry: candidate.teamCountry, teamChemistry: candidate.teamChemistry,
+        chemistryShield: !!candidate.chemistry_shield,
       },
     ],
     chemistry.adjacency, chemistry.rules, slots.length, extras,
