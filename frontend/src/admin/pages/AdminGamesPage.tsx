@@ -1289,6 +1289,18 @@ export default function AdminGamesPage() {
               {field("fergie_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
             </div>
           </AdminSection>
+          <AdminSection title="Зверобол" group="Игры и режимы">
+            <p className="mb-3 text-xs text-slate-500">
+              Зверушки 3 на 3 с вратарями. Матч идёт на телефоне, счёт сервер не видит: плата одна и та же за любой
+              матч, сыгранный до конца.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              {field("zverobol_match_coins", "Монет за матч")}
+              {field("zverobol_daily_limit", "Наградных матчей в день")}
+              {field("zverobol_hourly_limit", "Наградных матчей в час")}
+              {field("zverobol_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
+            </div>
+          </AdminSection>
           <AdminSection title="Замес" group="Игры и режимы">
             <p className="mb-3 text-xs text-slate-500">
               Драка идёт на телефоне. Платим базу плюс монеты за каждую зачищенную волну; волн засчитываем не больше,
@@ -1299,6 +1311,18 @@ export default function AdminGamesPage() {
               {field("zames_wave_coins", "Монет за волну")}
               {field("zames_max_waves", "Потолок оплачиваемых волн")}
               {field("zames_daily_limit", "Наградных замесов в день")}
+            </div>
+          </AdminSection>
+          <AdminSection title="Мимолёт" group="Игры и режимы">
+            <p className="mb-3 text-xs text-slate-500">
+              Футбольный тир: удары считает сервер. За заход платим очки / «очков за монету», не больше потолка; сверх
+              наградных заходов игра идёт только за таблицу дня.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              {field("range_daily_limit", "Наградных заходов в день")}
+              {field("range_points_per_coin", "Очков за 1 монету")}
+              {field("range_max_coins", "Потолок монет за заход")}
+              {field("range_extra_stars", "Ещё наградный заход, звёзд (без лимита покупок)")}
             </div>
           </AdminSection>
           <AdminSection title="Футбольное Стратего" group="Игры и режимы">

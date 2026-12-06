@@ -283,6 +283,37 @@ export async function claimOtvetkaReward(sessionId: number): Promise<OneOnOneCla
   return data;
 }
 
+// --- «Зверобол» ---
+
+export async function startZverobol(): Promise<{ session_id: number; bonus: boolean }> {
+  const { data } = await api.post<{ session_id: number; bonus: boolean }>("/games/zverobol/start");
+  return data;
+}
+
+export type ZverobolFinish = { reward_coins: number; new_balance: number; daily_cap_reached: boolean; bonus_matches: number };
+
+/** «Зверобол»: rewarded matches left today / this hour, bought ones, the price of one more. */
+export type ZverobolStatus = {
+  daily_limit: number; daily_left: number; hourly_limit: number; hourly_left: number;
+  retry_after_seconds: number; bonus_matches: number; extra_stars: number; match_coins: number;
+};
+
+export async function fetchZverobolStatus(): Promise<ZverobolStatus> {
+  const { data } = await api.get<ZverobolStatus>("/games/zverobol/status");
+  return data;
+}
+
+/** One more rewarded match: a Telegram Stars invoice (pay via payShopWithStars). */
+export async function createZverobolStarsInvoice(): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>("/games/zverobol/stars-invoice");
+  return data;
+}
+
+export async function finishZverobol(sessionId: number): Promise<ZverobolFinish> {
+  const { data } = await api.post<ZverobolFinish>(`/games/zverobol/${sessionId}/finish`);
+  return data;
+}
+
 // --- «Ферги Тайм» ---
 
 export async function startFergieTime(): Promise<{ session_id: number }> {

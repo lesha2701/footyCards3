@@ -635,10 +635,18 @@ export interface GameConfig {
   fergie_daily_limit: number;
   fergie_hourly_limit: number;
   fergie_extra_stars: number;
+  zverobol_match_coins: number;
+  zverobol_daily_limit: number;
+  zverobol_hourly_limit: number;
+  zverobol_extra_stars: number;
   zames_base_coins: number;
   zames_wave_coins: number;
   zames_max_waves: number;
   zames_daily_limit: number;
+  range_daily_limit: number;
+  range_points_per_coin: number;
+  range_max_coins: number;
+  range_extra_stars: number;
   pairs_daily_limit: number;
   pairs_reward_perfect: number;
   pairs_reward_min: number;

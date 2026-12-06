@@ -186,9 +186,18 @@ export default function PlayPage() {
       description: "Пляжный футбол 4 на 4: поросята против кабанов, борта вместо аутов и суперудар", limitKey: "fergie_time",
     },
     {
+      path: "/play/zverobol", art: artOf("zverobol"), Icon: IconBall, tint: "bg-amber-500", title: "Зверобол", group: "quick", time: "3 мин", bot: true,
+      description: "Мультяшные зверушки 3 на 3: борта вместо аутов, подкаты со звёздами и у каждого свой суперудар", limitKey: "zverobol",
+    },
+    {
       path: "/play/zames", art: artOf("zames"), Icon: IconBall, tint: "bg-orange-600", title: "Замес", group: "quick", time: "3 мин", bot: true,
       description: "Толпа на одного: кулаки, ноги, вертуха — раскидай фанатов соперника",
       limitKey: "zames",
+    },
+    {
+      path: "/play/target-range", art: artOf("target-range"), Icon: IconTarget, tint: "bg-sky-600", title: "Мимолёт", group: "quick", time: "2 мин",
+      description: "Двор полон мишеней: снеси курицу подальше, закати мяч в автобус — только не разбей окно соседа",
+      limitKey: "target_range",
     },
     {
       path: "/play/free-kick/challenge", art: artOf("free-kick"), Icon: IconTarget, tint: "bg-sky-500", title: "Испытание дня", group: "quick", time: "2 мин",

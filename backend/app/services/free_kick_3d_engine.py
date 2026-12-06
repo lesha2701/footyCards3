@@ -102,6 +102,16 @@ def _lerp(a: float, b: float, k: float) -> float:
     return a + (b - a) * k
 
 
+def _bend(x: float, points: tuple[tuple[float, float], ...]) -> float:
+    """Piecewise-linear through `points`; identity past the last one."""
+    if x >= points[-1][0]:
+        return x - points[-1][0] + points[-1][1]
+    for (a, b), (c, d) in zip(points, points[1:]):
+        if a <= x <= c:
+            return b + (x - a) / (c - a) * (d - b)
+    return x
+
+
 def _clamp(v: float, lo: float, hi: float) -> float:
     return min(hi, max(lo, v))
 
@@ -125,6 +135,9 @@ class Setup:
     lift_scale: float = 1
     aim_scale: float = 1
     chip_loft: float = 0
+    # «Мимолёт» only (server-side, no client mirror): (up, up_for_lift) points
+    # that reshape how swipe length turns into height. None = as is.
+    lift_curve: tuple[tuple[float, float], ...] | None = None
     keeper_guess: tuple[float, float] | None = None
     keeper_reads_drop: bool = False
     keeper_reach: float = KEEPER_MAX_REACH
@@ -277,7 +290,8 @@ def swipe_to_kick(setup: Setup, q: Swipe) -> tuple[tuple[float, float, float], t
 
     aim = _clamp(dx / up, -0.8, 0.8) * 0.35 * setup.aim_scale
     chip = _clamp((CHIP_SPEED - speed) / 3, 0, 1) * setup.chip_loft
-    lift = _clamp((0.2 - (0.2 - up) * 1.6 if up < 0.2 else 0.2 + (up - 0.2) * 0.8) * setup.lift_scale + chip, 0.02, 0.7)
+    lu = _bend(up, setup.lift_curve) if setup.lift_curve else up
+    lift = _clamp((0.2 - (0.2 - lu) * 1.6 if lu < 0.2 else 0.2 + (lu - 0.2) * 0.8) * setup.lift_scale + chip, 0.02, 0.7)
     side = _clamp(curve * CURL_GAIN * (1 + EDGE_CURL * setup.edge), -MAX_SPIN, MAX_SPIN)
     yaw = aim + (MAGNUS_K * side * ln) / (2 * speed)
 

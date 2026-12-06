@@ -12,7 +12,7 @@ Keys: "calendar_catchup:<YYYY-MM-DD>", "cosmetic:<id>", "club_pass",
 "free_kick_refill:<YYYY-MM-DD>", "agent_license", "streak_save:<saved days>",
 "magic_run:<mode>:<YYYY-MM-DD>", "magic_retry:<run_id>", "magic_pack:1", "magic_heal:1",
 "lucky_board:1", "mascot_species:<id>", "mascot_food:<id>", "mascot_outfit:<id>",
-"mascot_background:<id>", "card_unbind:<user_card_id>", "pigball_match:1"."""
+"mascot_background:<id>", "card_unbind:<user_card_id>", "pigball_match:1", "range_run:1", "zverobol_match:1"."""
 import secrets
 from datetime import date
 from typing import Optional
@@ -53,6 +53,8 @@ LABELS = {
     "card_unbind": "Отвязка карточки",
     "magic_run": "Мяч и Магия: ещё поход",
     "pigball_match": "Хрюкбол: ещё матч",
+    "range_run": "Мимолёт: ещё заход",
+    "zverobol_match": "Зверобол: ещё матч",
     "magic_retry": "Мяч и Магия: второй шанс",
     "magic_pack": "Мяч и Магия: магический пак",
     "magic_heal": "Мяч и Магия: лечение раненых",
@@ -192,6 +194,14 @@ async def validate(db: AsyncSession, invoice: StarsInvoice) -> tuple[bool, str]:
         from app.services import fergie_service
 
         return await fergie_service.validate_extra_stars(db, invoice.stars_amount)
+    if kind == "range_run":
+        from app.services import target_range_service
+
+        return await target_range_service.validate_extra_stars(db, invoice.stars_amount)
+    if kind == "zverobol_match":
+        from app.services import zverobol_service
+
+        return await zverobol_service.validate_extra_stars(db, invoice.stars_amount)
     if kind == "magic_retry":
         from app.services import magic_service
 
@@ -311,6 +321,14 @@ async def deliver(
         from app.services import fergie_service
 
         return await fergie_service.deliver_extra_stars(db, user)
+    if kind == "range_run":
+        from app.services import target_range_service
+
+        return await target_range_service.deliver_extra_stars(db, user)
+    if kind == "zverobol_match":
+        from app.services import zverobol_service
+
+        return await zverobol_service.deliver_extra_stars(db, user)
     if kind == "magic_retry":
         from app.services import magic_service
 
