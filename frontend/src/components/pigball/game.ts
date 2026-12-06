@@ -36,6 +36,8 @@ function looks(): Look[] {
 
 /** «Пас» held this long (ms) is lofted: a cross or a lob. */
 export const LOFT_MS = 280;
+/** Holding «Удар» this long (ms) is the hardest shot. */
+export const CHARGE_FULL_MS = 800;
 
 export type GameEnd = { home: string; away: string; g0: number; g1: number; s: MatchState };
 
@@ -87,6 +89,8 @@ export class MatchGame {
   /** Set by the controls: the stick (x right, y up the screen), the sprint. */
   readonly stick = { x: 0, y: 0 };
   sprint = false;
+  /** «Прессинг» held. */
+  chase = false;
   paused = false;
   /** The computer plays our side too (the controls only show what it presses); a touch takes over. */
   auto = false;
@@ -226,6 +230,12 @@ export class MatchGame {
 
   /** A button. */
   act(press: Press) { this.press = press; }
+  /** Which way the buttons work now: our keeper's ball, ours, or theirs / loose. */
+  mode(): "keeper" | "attack" | "defence" {
+    const b = this.s.ball;
+    if (b.held >= 0 && this.s.players[b.held].team === 0 && this.s.user >= 0) return "keeper";
+    return b.owner >= 0 && this.s.players[b.owner].team === 0 ? "attack" : "defence";
+  }
 
   /** A tap at (x, y) on the canvas while our keeper holds it: throws it to the team-mate there. */
   tapAt(x: number, y: number): boolean {
@@ -286,7 +296,7 @@ export class MatchGame {
     const s = this.s;
     this.savePrev();
     // The stick in world axes: right is +x up the pitch, up the screen is −z (away from the camera).
-    let inp: Input | null = { mx: this.stick.x, mz: -this.stick.y, sprint: this.sprint, press: this.press };
+    let inp: Input | null = { mx: this.stick.x, mz: -this.stick.y, sprint: this.sprint, press: this.press, chase: this.chase };
     this.press = null;
     if (this.auto) inp = this.autoInput();
     stepMatch(s, inp);

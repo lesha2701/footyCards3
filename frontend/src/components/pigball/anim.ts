@@ -22,8 +22,10 @@ const CONTACT: Record<string, number> = { gk_throw: 1.53, gk_roll: 1.13, gk_drop
 /** The overhead kick plays this much faster: he is up again as the engine lets him up. */
 const SCISSOR_RATE = 1.5;
 const TRICKS = ["roulette_r", "stepover_l", "roulette_l", "stepover_r", "dragback"];
-/** Where the slide clip leaves the run-up and goes down (s). */
-const SLIDE_IN = 0.6;
+/** The real slide (match-moves' slide_tackle_*: feet first on his hip): planted for it at
+ * SLIDE_IN s, running again by SLIDE_OUT s — that stretch fitted to the act. */
+const SLIDE_IN = 0.2;
+const SLIDE_OUT = 1.6;
 const CHEERS = ["celebrate", "cheer_arms", "cheer_leap", "cheer_knees"];
 
 export class Anim {
@@ -145,11 +147,12 @@ export class Anim {
       }
       case Act.Hold: this.enter(i, this.or("gk_catch_low", "gk_idle"), false, 1.3, 0.4, QUICK); return;
       case Act.Slide: {
-        const name = this.or(i % 2 ? "slide_l" : "slide_r", "tackle_r");
-        // The clip is a run-up (to SLIDE_IN s), the slide and getting up: from the drop on,
-        // fitted to the act so he is on his feet as it ends.
-        const from = name === "tackle_r" ? 0.1 : SLIDE_IN;
-        this.enter(i, name, false, Math.max(0.7, (this.duration(name) - from) / (p.actLen / HZ)), from, QUICK);
+        const name = this.or(i % 2 ? "slide_tackle_l" : "slide_tackle_r", "tackle_r");
+        // From the plant to on his feet, fitted to the act so he runs on as it ends.
+        const real = name !== "tackle_r";
+        const from = real ? SLIDE_IN : 0.1;
+        const to = real ? SLIDE_OUT : this.duration(name);
+        this.enter(i, name, false, Math.max(0.7, (to - from) / (p.actLen / HZ)), from, QUICK);
         return;
       }
       // Down only when a slide took his legs; a lost ball or a missed poke just slows him (run on).

@@ -35,7 +35,9 @@ export type Press =
   | { k: "throw"; to: number };
 
 /** The human's input for one tick: the stick in world axes (x along the pitch, z across), the sprint and a button. */
-export type Input = { mx: number; mz: number; sprint: boolean; press: Press | null };
+export type Input = { mx: number; mz: number; sprint: boolean; press: Press | null;
+  /** «Прессинг» held: our man runs at the ball (its man) by himself and pokes at it when close. */
+  chase?: boolean };
 
 // --- tuning ----------------------------------------------------------------------------------------
 
@@ -68,6 +70,10 @@ const TOUCH_AT = 0.42;
 const TOUCH_PUSH = 0.9;
 const TOUCH_PUSH_V = 0.12;
 const TOUCH_COOL = 10;
+/** The human's own dribble is close control: the ball kept this far in front of his centre,
+ * pulled back to that spot this much a tick (it turns with him, it never runs off). */
+const CLOSE_AT = 0.55;
+const CLOSE_PULL = 0.35;
 /** A first touch: he kills a ball up to this pace (relative to his own); a harder one comes off him. */
 const CONTROL_MAX = 17;
 /** Wind-ups (ticks) of each kick. */
@@ -229,15 +235,22 @@ export function stepMatch(s: MatchState, input: Input | null) {
     if (p.touchCool > 0) p.touchCool -= 1;
     if (p.tackleCool > 0) p.tackleCool -= 1;
   }
-  const chasers: [number, number] = [chaserOf(s, 0), chaserOf(s, 1)];
+  // The human's man with the stick let go (and no button): he plays by himself like the rest —
+  // goes for the ball, presses its man — until the stick moves again.
+  // And a pass (a cross, a lob) on its way to him: he goes to meet it by himself, whatever the
+  // stick says — steered, he ran past the ball or stopped short of it.
+  const receiving = !!input && s.user >= 0 && b.to === s.user && b.owner < 0 && b.held < 0 && !input.press;
+  const idle = receiving || (!!input && len(input.mx, input.mz) < 0.2 && !input.press && !input.chase && b.owner !== s.user && s.players[s.user]?.queue === 0);
+  const chasers: [number, number] = [chaserOf(s, 0, idle), chaserOf(s, 1, idle)];
   for (const p of s.players) {
     if (p.act !== Act.None) { stepAct(s, p); continue; }
-    if (p.human && input) human(s, p, input);
+    if (p.human && input && !idle) human(s, p, input);
     else if (p.gk) keeper(s, p);
     else outfield(s, p, chasers[p.team] === p.i);
   }
   collide(s);
   playBall(s);
+  if (b.owner >= 0 && b.held < 0) closeControl(s, s.players[b.owner]);
   if (b.held >= 0) {
     const k = s.players[b.held];
     b.x = k.x + k.hx * 0.3; b.y = 1.05; b.z = k.z + k.hz * 0.3; b.vx = 0; b.vy = 0; b.vz = 0;
@@ -419,7 +432,8 @@ function playBall(s: MatchState) {
         }
       }
     }
-    dribble(s, p);
+    if (p.human) touched(s, p);
+    else dribble(s, p);
   } else firstTouch(s, p);
 }
 
@@ -473,6 +487,18 @@ function firstTouch(s: MatchState, p: Player) {
   b.to = -1;
   if (s.user >= 0 && p.team === 0 && !p.gk) setUser(s, p.i);
   s.ev.push({ t: "trap", p: p.i });
+}
+
+/** The human on the ball: it stays at his foot, in front of him the way he faces. */
+function closeControl(s: MatchState, p: Player) {
+  const b = s.ball;
+  if (!p.human || p.act !== Act.None || b.y > 0.45) return;
+  const tx = p.x + p.hx * CLOSE_AT, tz = p.z + p.hz * CLOSE_AT;
+  const k = CLOSE_PULL * HZ;
+  b.vx = p.vx + (tx - b.x) * k;
+  b.vz = p.vz + (tz - b.z) * k;
+  if (b.vy > 0) b.vy = 0;
+  b.curl = 0; b.fire = false;
 }
 
 /** On the ball: knocked on ahead when it's back at his feet. */
@@ -1031,7 +1057,7 @@ function ballAfter(b: Ball, t: number): [number, number] {
 }
 
 /** The man of this team who goes for the ball (when it isn't theirs). */
-function chaserOf(s: MatchState, team: 0 | 1): number {
+function chaserOf(s: MatchState, team: 0 | 1, idle = false): number {
   const b = s.ball;
   if (b.held >= 0) return -1;
   if (b.owner >= 0 && s.players[b.owner].team === team) return -1;
@@ -1043,7 +1069,7 @@ function chaserOf(s: MatchState, team: 0 | 1): number {
     if (t < top) { top = t; best = p.i; }
   }
   // The human goes for it himself: no team-mate runs into him.
-  return best >= 0 && s.players[best].human ? -1 : best;
+  return best >= 0 && s.players[best].human && !idle ? -1 : best;
 }
 
 /** Runs him to a spot, easing off into a small dead zone (no stop-start on it); `mayBack`: he
@@ -1321,7 +1347,9 @@ function onBall(s: MatchState, p: Player) {
   const pace = press > 3 ? DRIBBLE : DRIBBLE - 0.8;
   const bx = b.x - p.x, bz = b.z - p.z, bl = len(bx, bz) || 1;
   const off = (bx * p.hx + bz * p.hz) / bl;
-  if (off < 0.3 && bl > 0.5) { runTo(s, p, b.x - p.hx * FOOT, b.z - p.hz * FOOT, pace); return; }
+  // Straight at the ball while it's off his feet: aiming by his facing made him turn to it, then to
+  // the goal behind him, then back again — and stand there swaying over a ball a stride away.
+  if (bl > 0.9 || (off < 0.3 && bl > 0.5)) { runTo(s, p, b.x - (bx / bl) * FOOT, b.z - (bz / bl) * FOOT, pace); return; }
   runTo(s, p, clamp(tx, -HALF_L + 1, HALF_L - 1), clamp(tz, -HALF_W + 1, HALF_W - 1), pace);
 }
 
@@ -1376,6 +1404,14 @@ function human(s: MatchState, p: Player, input: Input) {
     const toGoal = dist(p.x, p.z, dirOf(p.team) * HALF_L, 0);
     const a = airPlan(s, p, !p.queuePass && toGoal < 12);
     if (a && airReady(a)) { p.queue = 0; startAir(s, p, a, airKick(s, p, a, 0.04, p.queuePass, [aimX, aimZ])); return; }
+  }
+  // «Прессинг»: at the ball (or its man) by himself, a poke when he's there.
+  const theirs = b.held < 0 && (b.owner < 0 || s.players[b.owner].team !== p.team);
+  if (input.chase && !onIt && theirs && !press) {
+    if (p.tackleCool === 0 && b.owner >= 0 && toBall(p, b) < TACKLE_FROM - 0.4) { startTackle(s, p); return; }
+    const lead = b.owner >= 0 ? 0.15 : 0.3;
+    runTo(s, p, b.x + b.vx * lead, b.z + b.vz * lead, input.sprint || toBall(p, b) > 4 ? SPRINT : RUN);
+    return;
   }
   if (press) {
     const near = toBall(p, b) < REACH + 0.35 && b.y < REACH_Y + 0.2 && b.held < 0;

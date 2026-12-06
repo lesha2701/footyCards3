@@ -8,7 +8,7 @@ import { enterImmersive } from "@/lib/immersive";
 import { loadMatchAssets } from "./assets";
 import { musicEnabled, setMusicEnabled, startMusic, stopMusic } from "./sfx";
 import Controls from "./Controls";
-import { AWAY, HOME, LOFT_MS, MatchGame, type GameEnd, type Hud } from "./game";
+import { AWAY, CHARGE_FULL_MS as CHARGE_MS, HOME, MatchGame, type GameEnd, type Hud } from "./game";
 import { ARENAS, saveArena, savedArena, type Arena } from "./stadium";
 import VictoryChoir from "@/components/common/VictoryChoir";
 
@@ -109,6 +109,9 @@ type Props = { onExit: () => void; demo?: boolean; auto?: boolean; flat?: boolea
   /** Paid grounds not bought yet: their price in ⭐ (0 while it isn't known); a tap buys. */
   locked?: Partial<Record<Arena, number>>; onBuyArena?: (a: Arena) => void; arenaBusy?: boolean };
 
+/** A computer (a mouse, no touch screen): the hint speaks of the keys, not the buttons. */
+const KEYBOARD = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine)").matches && !("ontouchstart" in window);
+
 export default function PigballGame({ onExit, demo = false, auto = false, flat = false, onGame, onKickOff, onFullTime, reward, rewards, arena: forced, locked, onBuyArena, arenaBusy }: Props) {
   const [box, setBox] = useState<Box>(() => measure(flat));
   const [stage, setStage] = useState<"intro" | "loading" | "play" | "end">(demo || auto ? "loading" : "intro");
@@ -199,32 +202,35 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
     return () => clearTimeout(t);
   }, [message]);
 
-  // Keys, for a computer.
+  // Keys, for a computer: the arrows run (Shift — the sprint); D «Удар» (held: harder) / «Отбор»,
+  // S «Пас» / «Сменить», A «Навес» / «Прессинг» (held), W «Супер», Q «Финт».
   useEffect(() => {
     if (!game) return undefined;
     const held = new Set<string>();
     const axes = () => {
-      game.stick.x = (held.has("KeyD") || held.has("ArrowRight") ? 1 : 0) - (held.has("KeyA") || held.has("ArrowLeft") ? 1 : 0);
-      game.stick.y = (held.has("KeyW") || held.has("ArrowUp") ? 1 : 0) - (held.has("KeyS") || held.has("ArrowDown") ? 1 : 0);
-      game.sprint = held.has("ShiftLeft") || held.has("Space");
+      game.stick.x = (held.has("ArrowRight") ? 1 : 0) - (held.has("ArrowLeft") ? 1 : 0);
+      game.stick.y = (held.has("ArrowUp") ? 1 : 0) - (held.has("ArrowDown") ? 1 : 0);
+      game.sprint = held.has("ShiftLeft") || held.has("ShiftRight") || held.has("Space");
+      game.chase = held.has("KeyA") && game.mode() === "defence";
     };
-    let passAt = 0;
+    let shotAt = 0;
     const down = (e: KeyboardEvent) => {
+      if (e.code.startsWith("Arrow") || e.code === "Space") e.preventDefault();
       held.add(e.code);
       axes();
       if (e.repeat) return;
-      if (e.code === "KeyJ") game.act({ k: "shot", power: 0.6 });
-      if (e.code === "KeyK") passAt = performance.now();
-      if (e.code === "KeyH") game.act({ k: "tackle" });
-      if (e.code === "KeyQ") game.act({ k: "switch" });
-      if (e.code === "KeyL") game.act({ k: "feint" });
-      if (e.code === "KeyU") game.act({ k: "super" });
+      game.auto = false;
+      const m = game.mode();
+      if (e.code === "KeyD") { if (m === "attack") shotAt = performance.now(); else game.act(m === "keeper" ? { k: "shot", power: 1 } : { k: "tackle" }); }
+      if (e.code === "KeyS") game.act(m === "defence" ? { k: "switch" } : { k: "pass" });
+      if (e.code === "KeyA" && m !== "defence") game.act({ k: "pass", loft: m === "attack" });
+      if (e.code === "KeyW") game.act({ k: "super" });
+      if (e.code === "KeyQ" && m === "attack") game.act({ k: "feint" });
     };
     const up = (e: KeyboardEvent) => {
       held.delete(e.code);
       axes();
-      // K: a tap passes, held a moment it lofts (a cross / a lob).
-      if (e.code === "KeyK" && passAt) { game.act({ k: "pass", loft: performance.now() - passAt > LOFT_MS }); passAt = 0; }
+      if (e.code === "KeyD" && shotAt) { game.act({ k: "shot", power: Math.min(1, (performance.now() - shotAt) / CHARGE_MS) }); shotAt = 0; }
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -290,7 +296,9 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
                 Футбол 4 на 4 на поле с бортиками: мяч отскакивает от бортов, аутов нет. Ничья — золотой гол.
               </div>
               <div style={{ fontSize: 12, lineHeight: 1.4, marginTop: 6, opacity: 0.85 }}>
-                Слева — джойстик (до упора — рывок). С мячом: «Удар» (подержи — сильнее), «Пас» (подержи — навес), «Финт», «Супер» — когда накопится. Мяч в воздухе: «Удар» — головой, с лёта или через себя. Без мяча: «Отбор» (издали — подкат) и «Сменить». Мяч у вратаря — нажми на игрока, и вратарь бросит ему.
+                {KEYBOARD
+                  ? "Стрелки — бег (Shift — рывок). С мячом: D — удар (подержи — сильнее), S — пас, A — навес, Q — финт, W — супер, когда накопится. Без мяча: D — отбор (издали — подкат), S — сменить игрока, A — прессинг (держи — игрок сам бежит к мячу и отбирает). Отпустил стрелки — игрок сам бежит к мячу. Мяч у вратаря: D — выбить, S — бросить."
+                  : "Слева — джойстик (до упора — рывок). С мячом: «Удар» (подержи — сильнее), «Пас» (подержи — навес), «Финт», «Супер» — когда накопится. Мяч в воздухе: «Удар» — головой, с лёта или через себя. Без мяча: «Отбор» (издали — подкат), «Сменить» и «Прессинг» (держи — игрок сам бежит к мячу и отбирает). Мяч у вратаря — нажми на игрока, и вратарь бросит ему."}
               </div>
               <Streak n={streak} />
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 12 }}>
