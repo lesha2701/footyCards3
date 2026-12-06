@@ -427,7 +427,8 @@ export default function App() {
         <Route path="/play/zames" element={<ZamesPage />} />
         <Route path="/play/target-range" element={<TargetRangePage />} />
         {import.meta.env.DEV && <Route path="/play/team-lab" element={<TeamEpisodesLabPage />} />}
-        {import.meta.env.DEV && <Route path="/play/arcade-lab" element={<ArcadeLabPage />} />}
+        <Route path="/play/arcade" element={<ArcadeLabPage />} />
+        <Route path="/play/arcade-lab" element={<Navigate to="/play/arcade" replace />} />
         <Route path="/play/free-kick/challenge" element={<FreeKickChallengePage />} />
         <Route path="/play/free-kick-classic" element={<FreeKickGamePage />} />
         <Route path="/play/hangman" element={<HangmanGamePage />} />

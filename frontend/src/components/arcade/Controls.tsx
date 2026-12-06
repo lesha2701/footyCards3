@@ -1,4 +1,4 @@
-/** The thumbs of «Аркада 3 на 3», the phone upright: the hands of «Хрюкбол»
+/** The thumbs of «Аркада 4 на 4», the phone upright: the hands of «Хрюкбол»
  * (`lib/oneOnOne/gesture`). Left half: a floating stick, a little tilt walks,
  * more runs, its rim sprints. Right: the big button (attack: «Удар», hold for
  * power, swipe up for the finesse, flick sideways for a feint; defence:

@@ -186,6 +186,10 @@ export default function PlayPage() {
       description: "Пляжный футбол 4 на 4: поросята против кабанов, борта вместо аутов и суперудар", limitKey: "fergie_time",
     },
     {
+      path: "/play/arcade", art: artOf("arcade"), Icon: IconBall, tint: "bg-red-600", title: "Аркада 4 на 4", group: "quick", time: "3 мин", bot: true,
+      description: "Футбол с вратарями на маленьком поле: подкаты, пас на ход и суперудар. Пока без награды", noLimit: true,
+    },
+    {
       path: "/play/zames", art: artOf("zames"), Icon: IconBall, tint: "bg-orange-600", title: "Замес", group: "quick", time: "3 мин", bot: true,
       description: "Толпа на одного: кулаки, ноги, вертуха — раскидай фанатов соперника",
       limitKey: "zames",

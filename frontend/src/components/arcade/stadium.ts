@@ -1,10 +1,11 @@
-/** The ground of «Аркада 3 на 3»: a small grass pitch with its lines painted
+/** The ground of «Аркада 4 на 4»: a small grass pitch with its lines painted
  * in, LED boards all round it at the lines (the ball comes off them, they
  * flash), two small goals whose nets take the ball, and the stands of «Ферги
  * Тайм» close round it. All static but the nets, the boards and the crowd. */
 import * as THREE from "three";
 
 import { NET_TILE, daySkyTexture, ledTexture, netTexture } from "@/components/freeKick3d/textures";
+import stadiumArt from "@/assets/arcade/stadium.webp";
 import { makeCrowd } from "@/components/match3d/crowd";
 import { BOX_D, BOX_HALF, GOAL_H, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH } from "@/lib/arcade/core";
 
@@ -179,7 +180,7 @@ export function makeStadium(assets: Pick<MatchAssets, "grass" | "fans">, colours
   const nets: Record<string, Net> = { "1": goal(1, group, netTex, own), "-1": goal(-1, group, netTex, own) };
 
   // The boards: LED panels end to end on the lines, the goal mouths open.
-  const texts = [["VICTOR FC", "#ffffff"], ["АРКАДА 3 НА 3", "#7cd1ff"], ["СУПЕРУДАР ⚡", "#ffd23f"]] as const;
+  const texts = [["VICTOR FC", "#ffffff"], ["АРКАДА 4 НА 4", "#7cd1ff"], ["СУПЕРУДАР ⚡", "#ffd23f"]] as const;
   const faces = texts.map(([t, c]) => {
     const tex = own(ledTexture(t, c));
     tex.wrapS = THREE.RepeatWrapping;
@@ -240,13 +241,20 @@ export function makeStadium(assets: Pick<MatchAssets, "grass" | "fans">, colours
     geo.computeVertexNormals();
     return geo;
   };
-  const stand = add(new THREE.Mesh(terrace(HALF_L + 4, HALF_W + 4, 1.2, HALF_L + 18, HALF_W + 18, 11, 0.55), crowd.tier(1, 0.74)));
-  stand.material.side = THREE.DoubleSide;
-  const apron = add(new THREE.Mesh(terrace(HALF_L + 0.4, HALF_W + 0.4, 0.01, HALF_L + 4, HALF_W + 4, 1.2, 1), own(new THREE.MeshLambertMaterial({ color: "#26394f", side: THREE.DoubleSide }))));
-  apron.renderOrder = 0;
-  const roofRim = add(new THREE.Mesh(terrace(HALF_L + 18, HALF_W + 18, 11, HALF_L + 19, HALF_W + 19, 13, 1), own(new THREE.MeshBasicMaterial({ color: "#20344e", side: THREE.DoubleSide }))));
-  roofRim.renderOrder = 0;
-
+  // No modelled stands: a painted panorama of the home end all round, the
+  // crowd as a picture (4:1, its ends meet), its dark rail on the grass.
+  void terrace;
+  const paint = own(new THREE.TextureLoader().load(stadiumArt));
+  paint.colorSpace = THREE.SRGBColorSpace;
+  paint.wrapS = THREE.RepeatWrapping;
+  paint.anisotropy = 8;
+  // The picture is ~7.6 m tall up the slope, so a painted fan stands about as
+  // tall as a footballer; four times as wide, it spans 30.5 m, and `terrace`
+  // counts 56 m to a unit.
+  paint.repeat.set(56 / 30.5, 1);
+  const wall = add(new THREE.Mesh(terrace(HALF_L + 3.5, HALF_W + 3.5, -0.4, HALF_L + 6, HALF_W + 6, 6.8, 1),
+    own(new THREE.MeshBasicMaterial({ map: paint, side: THREE.DoubleSide, toneMapped: false, fog: false }))));
+  wall.renderOrder = 0;
   return {
     group,
     cheer: crowd.cheer,
