@@ -153,6 +153,7 @@ export default function PlayerTournamentSquadPage() {
     ? chemistrySwapHints(chemistry, chemSlots, (slot) =>
         cardsForSlot(slot as PersonalSquadSlot).map((c) => ({
           cardId: c.id, playerId: c.player.id, name: c.player.display_name, club: c.player.club, country: c.player.country, position: c.player.position,
+          chemistry_shield: c.player.chemistry_shield,
         })),
       )
     : [];

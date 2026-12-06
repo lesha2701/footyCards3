@@ -356,7 +356,10 @@ export default function ArenaPage() {
           .filter((c) => positions.includes(c.player.position))
           .filter((c) => !isPlainDiamond(c.player) || diamondsOutside(slot.slot_code) < maxDiamond)
           .filter((c) => !c.player.path_talent_code || pathOutside(slot.slot_code) < maxPath)
-          .map((c) => ({ cardId: c.id, playerId: c.player.id, name: c.player.display_name, club: c.player.club, country: c.player.country, position: c.player.position }));
+          .map((c) => ({
+            cardId: c.id, playerId: c.player.id, name: c.player.display_name, club: c.player.club, country: c.player.country,
+            position: c.player.position, chemistry_shield: c.player.chemistry_shield,
+          }));
       })
     : [];
   const applyChemistryHint = (hint: ChemistrySwapHint) => {
@@ -562,7 +565,7 @@ export default function ArenaPage() {
                         person: personKey(card.player), name: card.player.display_name, short: card.player.display_name,
                         position: card.player.position, rating: card.player.rating, club: "", country: "",
                         image: staticUrl(card.player.image_path ?? undefined) ?? staticUrl("players/placeholder/player_placeholder.webp"),
-                        rarity: card.player.rarity, mine: false,
+                        rarity: card.player.rarity, mine: false, shield: !!card.player.chemistry_shield,
                       }}
                       anchor={slot.slot_code}
                       offPosition={!onIdealPosition(card.player.position, slot.ideal_position)}

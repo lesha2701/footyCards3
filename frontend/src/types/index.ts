@@ -2345,6 +2345,14 @@ export interface CardCollectionPublic {
   name: string;
 }
 
+/** «Первым собрал коллекцию»: whoever completed it first in the game. */
+export interface AlbumFirstCollector {
+  name: string;
+  /** The album's owner is the first collector. */
+  is_you: boolean;
+  at: string;
+}
+
 export interface AlbumCollectionSummary {
   id: number; // -1 for the synthetic "Other players" bucket
   name: string;
@@ -2360,6 +2368,7 @@ export interface AlbumCollectionSummary {
   available_from?: string | null;
   /** An ended event's collection kept on show: its cards drop no more. */
   archived?: boolean;
+  first_collector?: AlbumFirstCollector | null;
 }
 
 export interface AlbumOverview {
@@ -2393,6 +2402,7 @@ export interface AlbumCollectionDetail {
   finished_count?: number;
   /** Coaches and stadiums of the collection (they count toward it too). */
   staff?: AlbumStaff[];
+  first_collector?: AlbumFirstCollector | null;
 }
 
 export interface AlbumStaff {

@@ -21,6 +21,7 @@ from app.models.user import User
 from app.schemas.collection import (
     AlbumCollectionDetailOut,
     AlbumCollectionSummaryOut,
+    AlbumFirstCollectorOut,
     AlbumStaffOut,
     AlbumOverviewOut,
     AlbumPlayerOut,
@@ -491,6 +492,25 @@ async def staff_collection_ids(
     return sorted(ids)
 
 
+async def first_collector(db: AsyncSession, user_id: int, collection_id: int) -> Optional[AlbumFirstCollectorOut]:
+    """«Первым собрал коллекцию»: the earliest completion reward of the
+    collection (UserCollectionReward is written exactly once per user, when
+    the whole collection is owned). is_you is about the album's owner."""
+    if collection_id <= 0:
+        return None
+    row = (await db.execute(
+        select(UserCollectionReward.user_id, UserCollectionReward.granted_at)
+        .where(UserCollectionReward.collection_id == collection_id)
+        .order_by(UserCollectionReward.granted_at, UserCollectionReward.id).limit(1)
+    )).first()
+    if row is None:
+        return None
+    first = await db.get(User, row.user_id)
+    return AlbumFirstCollectorOut(
+        name=first.full_display_name() if first else "Игрок", is_you=row.user_id == user_id, at=row.granted_at,
+    )
+
+
 async def _reward_claimed(db: AsyncSession, user_id: int, collection_id: int) -> bool:
     return (
         await db.execute(
@@ -574,6 +594,10 @@ async def grant_collection_rewards_for_new_cards(
         if total == 0 or owned < total:
             continue
 
+        # «Первым собрал коллекцию»: nobody has the reward before this one.
+        is_first = (await db.execute(
+            select(UserCollectionReward.id).where(UserCollectionReward.collection_id == collection_id).limit(1)
+        )).first() is None
         db.add(
             UserCollectionReward(
                 user_id=user.id, collection_id=collection_id,
@@ -610,7 +634,8 @@ async def grant_collection_rewards_for_new_cards(
             db, user.id, NotificationType.collection_completed,
             "🎉 Коллекция собрана!",
             f"Ты собрал(а) всех футболистов коллекции «{collection.name}»! "
-            f"Получено {collection.reward_coins} монет{pack_note}{badge_note}.",
+            f"Получено {collection.reward_coins} монет{pack_note}{badge_note}."
+            + (" 🥇 Ты первым в игре собрал эту коллекцию — отметка уже в альбоме!" if is_first else ""),
             related_object_type="card_collection", related_object_id=collection_id,
         )
 
@@ -673,6 +698,7 @@ async def get_album_overview(db: AsyncSession, user_id: int, search: Optional[st
                 reward_pack_name=await _pack_name(db, collection.reward_pack_id),
                 reward_claimed=await _reward_claimed(db, user_id, collection.id),
                 archived=not collection.is_active and collection.id in archived,
+                first_collector=await first_collector(db, user_id, collection.id),
             )
         )
 
@@ -823,6 +849,7 @@ async def get_album_collection_detail(
         reward_claimed=False if collection_id == OTHER_COLLECTION_ID else await _reward_claimed(db, user_id, collection_id),
         players=slots,
         finished_count=len(finished_players) if not search else 0,
+        first_collector=await first_collector(db, user_id, collection_id),
     )
 
 

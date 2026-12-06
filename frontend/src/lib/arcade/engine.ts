@@ -5,12 +5,12 @@
  * interface: the scene reads the state, feeds it one quantized `Input` per
  * tick (16 directions, a gear, a button), and draws what happened. */
 import {
-  Act, BALL_R, CLOCK_RATE, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, HALF_L, HALF_W, HZ, Kick, Phase, SIDE, TICK, WALK_DRIBBLE, Gait, STRIDE, touchAt,
+  Act, BALL_R, CLOCK_RATE, FLY_H, FLY_LAND, FLY_PACE, FLY_STOP, FLY_THROW, FLY_UP, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, HALF_L, HALF_W, HZ, Kick, Phase, SIDE, TICK, WALK_DRIBBLE, Gait, STRIDE, touchAt,
   ballAt, clamp, dirOf, dist, dist2, freshState, predAt, predict, rnd, rndN, speedOf, stepBall, touchFoot,
   FROM_SLIDE, TRICK_OF_SLOT, Trait, Trick, type Feint, type MatchState, type Player, type SceneKick, type SceneOutcome, type SetKind, type Setup,
 } from "./core";
 import {
-  POWER_PASS, POWER_TACKLE, SLIDE_DRIVE, SLIDE_GETUP_KEEP, SLIDE_STEER, charge, feintBites, fell, inBox, laneMargin, planCross, planLob, planPass, planShot, planSuper, planThrough, releaseKick, rollPace, sprintOf, slideAim, startFeint, startKick, startSlide, startTackle, windupOf,
+  POWER_PASS, POWER_TACKLE, SLIDE_DRIVE, SLIDE_GETUP_KEEP, SLIDE_STEER, charge, feintBites, fell, inBox, laneMargin, planCross, planLob, planPass, planShot, planThrough, releaseKick, rollPace, sprintOf, slideAim, startFeint, startKick, startSlide, startSuper, startTackle, windupOf,
 } from "./actions";
 import { FORMATIONS, STILL_REACH, setPieceSpot, standing, takeSetPiece, thinkCarrier, thinkPlayer, thinkTackle, thinkTeam } from "./brain";
 import { keeperSpot, releaseHands, stepKeeper } from "./keeper";
@@ -298,7 +298,7 @@ function userPress(s: MatchState, p: Player, inp: Pad) {
   if (press.k === "super") {
     if (has && free && p.power >= 1 && p.role !== "GK") {
       // The stick across picks the corner; straight at goal, the far one.
-      startKick(s, p, planSuper(s, p, Math.abs(uz) > 0.25 ? uz : p.z >= 0 ? -0.7 : 0.7));
+      startSuper(s, p, Math.abs(uz) > 0.25 ? uz : p.z >= 0 ? -0.7 : 0.7);
     }
     return;
   }
@@ -629,6 +629,32 @@ function stepKick(s: MatchState, p: Player) {
   if (p.actT >= p.actLen) { p.act = Act.None; p.plan = null; }
 }
 
+/** «Жало»: up with the ball in the arms, on at the goal, and from the air it is
+ * thrown at the corner; nobody on the ground can get at it meanwhile. */
+function stepFly(s: MatchState, p: Player) {
+  p.actT += 1;
+  const t = p.actT;
+  const plan = p.plan;
+  if (t <= FLY_THROW && plan) {
+    const dir = dirOf(p.team);
+    const dx = plan.tx - p.x, dz = plan.tz - p.z;
+    const d = Math.sqrt(dx * dx + dz * dz) || 1;
+    // Near the goal line it stops and hovers for the throw.
+    const pace = (dir * HALF_L - p.x) * dir > FLY_STOP ? FLY_PACE : 0;
+    moveToward(p, (dx / d) * pace, (dz / d) * pace, 30);
+    faceTo(p, dx / d, dz / d, 0.3);
+    p.air = FLY_H * Math.min(1, t / FLY_UP);
+    if (s.ball.owner !== p.i) { p.plan = null; p.actT = FLY_THROW; }
+    else if (t === FLY_THROW) releaseKick(s, p);
+    return;
+  }
+  // Coming down where it was thrown from.
+  p.plan = null;
+  p.vx *= 0.9; p.vz *= 0.9;
+  p.air = FLY_H * clamp(1 - (t - FLY_THROW) / FLY_LAND, 0, 1);
+  if (t >= p.actLen) { p.act = Act.None; p.air = 0; }
+}
+
 function stepTackle(s: MatchState, p: Player) {
   p.actT += 1;
   const b = s.ball;
@@ -642,7 +668,7 @@ function stepTackle(s: MatchState, p: Player) {
     faceTo(p, dx / d, dz / d, 0.3);
     return;
   }
-  if (p.actT === TACKLE_AT && c && c.team !== p.team) {
+  if (p.actT === TACKLE_AT && c && c.team !== p.team && c.act !== Act.Fly) {
     const d = dist(p.x, p.z, b.x, b.z);
     if (d < (standing(s, c) ? STILL_REACH + 0.1 : 1.55)) {
       // A ball out of his stride is there to be won; one at a man on the move isn't, so much.
@@ -793,7 +819,7 @@ function stepSlide(s: MatchState, p: Player) {
     // A round zone about his leading foot: whatever is in it is hit.
     const f = slideFoot(p);
     const c = b.owner >= 0 ? s.players[b.owner] : null;
-    const theirs = c !== null && c.team !== p.team && !(c.role === "GK" && c.act !== Act.None);
+    const theirs = c !== null && c.team !== p.team && !(c.role === "GK" && c.act !== Act.None) && c.act !== Act.Fly;
     if (theirs && (dist2(f.x, f.z, c.x, c.z) < SLIDE_HIT * SLIDE_HIT || dist2(f.x, f.z, b.x, b.z) < SLIDE_HIT * SLIDE_HIT)) stun(s, p, c);
     else if (b.owner < 0 && b.since > 6 && b.y < 0.6 && dist2(f.x, f.z, b.x, b.z) < SLIDE_HIT * SLIDE_HIT * 0.7) slideWins(s, p, null);
   }
@@ -845,6 +871,7 @@ function stepFeint(s: MatchState, p: Player) {
 function stepAct(s: MatchState, p: Player) {
   switch (p.act) {
     case Act.Kick: stepKick(s, p); break;
+    case Act.Fly: stepFly(s, p); break;
     case Act.Tackle: stepTackle(s, p); break;
     case Act.Slide: stepSlide(s, p); break;
     case Act.Feint: stepFeint(s, p); break;
@@ -989,7 +1016,7 @@ function stepPlayers(s: MatchState, inp: Pad) {
       if (dx > BODY || dx < -BODY || dz > BODY || dz < -BODY) continue;
       const q = dx * dx + dz * dz;
       if (q >= BODY * BODY || q < 1e-6) continue;
-      if (a.act === Act.Down || c.act === Act.Down || a.act === Act.Slide || c.act === Act.Slide || a.act === Act.Dive || c.act === Act.Dive) continue;
+      if (a.act === Act.Down || c.act === Act.Down || a.act === Act.Slide || c.act === Act.Slide || a.act === Act.Dive || c.act === Act.Dive || a.act === Act.Fly || c.act === Act.Fly) continue;
       const d = Math.sqrt(q);
       const push = BODY - d;
       const ux = dx / d, uz = dz / d;
@@ -1033,6 +1060,13 @@ function stepCarried(s: MatchState) {
     const up = p.act === Act.GkKick ? 0.9 : 1.05;
     b.x = p.x + p.hx * 0.32; b.z = p.z + p.hz * 0.32; b.y = up;
     b.vx = 0; b.vy = 0; b.vz = 0;
+    return;
+  }
+  if (p.act === Act.Fly) {
+    // In the arms, under the wings (the picture draws a man `air` × 1.4 up).
+    const nx = p.x + p.hx * 0.5, nz = p.z + p.hz * 0.5;
+    b.vx = (nx - b.x) / TICK; b.vz = (nz - b.z) / TICK; b.vy = 0;
+    b.x = nx; b.z = nz; b.y = BALL_R + p.air * 1.4 + 0.45 * Math.min(1, p.air / FLY_H);
     return;
   }
   if (s.phase === Phase.Dead || s.phase === Phase.Kickoff) return;

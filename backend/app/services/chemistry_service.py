@@ -29,8 +29,9 @@ Rules:
     where the stadium itself applies (tournaments: the home side only;
     callers pass stadium_club=None for the away side).
   * «Без отрицательной химии» (Player.chemistry_shield): every link that
-    touches such a player is at least medium (never a red «none» line),
-    and his rating bonus never goes below zero (no off-position minus).
+    touches such a player is at least medium (never a red «none» line), he
+    counts as on his position in any slot (no off-position minus), and his
+    chemistry is at least 1 point — never the red «0».
 
 Application order (see lineup_service.calculate_base_strength and
 player_tournament_simulation_service._build_side): card rating + diamond
@@ -308,7 +309,8 @@ def compute_chemistry(
     for card, slot in pairs:
         from app.services.lineup_service import on_ideal_position  # lineup_service imports this module
 
-        on_position = on_ideal_position(card.player.position, slot.ideal_position) or (
+        shield = has_shield(card)
+        on_position = shield or on_ideal_position(card.player.position, slot.ideal_position) or (
             bool(on_position_slots) and slot.code in on_position_slots
         )
         base = player_points(link_sums[slot.code], on_position, rules)
@@ -328,9 +330,9 @@ def compute_chemistry(
             min(max(0, rules.player_max), base + coach_extra + stadium_extra + talent_extra + equipment_extra)
             if (coach_extra or stadium_extra or talent_extra or equipment_extra) else base
         )
+        if shield:
+            pts = max(pts, min(1, max(0, rules.player_max)))
         bonus = pts * rules.rating_per_point - (0 if on_position else rules.off_position_penalty)
-        if bonus < 0 and has_shield(card):
-            bonus = 0
         result.players[slot.code] = PlayerChemistry(
             slot_code=slot.code, points=pts, link_sum=link_sums[slot.code], on_position=on_position, rating_bonus=bonus,
             coach_bonus=coach_extra, stadium_bonus=stadium_extra,

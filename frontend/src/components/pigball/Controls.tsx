@@ -2,7 +2,8 @@
  * rim: a sprint), buttons on the right.
  * - With the ball: «Удар» (held: harder; a ball in the air: a header, a volley
  *   or over his head), «Пас» (held: a cross / a lob), «Финт», «Супер» (when charged).
- * - Without it: «Отбор» (from further: a slide), «Сменить» (the man nearest the ball).
+ * - Without it: «Отбор» (from further: a slide), «Сменить» (the man nearest the ball),
+ *   «Прессинг» (held: our man runs at the ball by himself and pokes at it).
  * - Our keeper with it in his hands: a tap on a team-mate throws it to him;
  *   «Бросок» to the man the stick points at (or ours), «Выбить» long. */
 import { useEffect, useMemo, useRef, type CSSProperties, type PointerEvent } from "react";
@@ -10,7 +11,7 @@ import { useEffect, useMemo, useRef, type CSSProperties, type PointerEvent } fro
 import { STICK_SPRINT, Stick } from "@/lib/oneOnOne/gesture";
 import { haptic } from "@/lib/telegram";
 
-import { LOFT_MS, type Hud, type MatchGame } from "./game";
+import { CHARGE_FULL_MS, LOFT_MS, type Hud, type MatchGame } from "./game";
 
 /** Maps a touch to the landscape box, whichever way the screen really is. */
 export type ToBox = (x: number, y: number) => { x: number; y: number };
@@ -20,7 +21,7 @@ const BIG = 64;
 const SMALL = 46;
 const LIME = "#c6e63a";
 /** Holding «Удар» this long (ms) is the hardest shot. */
-const CHARGE_MS = 800;
+const CHARGE_MS = CHARGE_FULL_MS;
 
 type Slot = "big" | "small" | "trick" | "super";
 const PLACE: Record<Slot, { right: number; bottom: number; size: number }> = {
@@ -32,7 +33,7 @@ const PLACE: Record<Slot, { right: number; bottom: number; size: number }> = {
 
 const face = (bg: string, dim = false): CSSProperties => ({
   position: "absolute", borderRadius: "50%", border: "2px solid rgba(255,255,255,.35)", background: bg, opacity: dim ? 0.55 : 1,
-  color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10.5, fontWeight: 800, textAlign: "center", lineHeight: 1.1,
+  color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", whiteSpace: "pre-line", fontSize: 10.5, fontWeight: 800, textAlign: "center", lineHeight: 1.1,
   boxShadow: "0 2px 10px rgba(0,0,0,.45)", textShadow: "0 1px 2px rgba(0,0,0,.9)", pointerEvents: "none",
 });
 const DARK = "rgba(0,0,0,.55)";
@@ -52,7 +53,7 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
   const attack = hud.attack && !keeper;
   const ready = hud.power >= 1;
 
-  const shown = (k: Slot) => k === "big" || k === "small" || (attack && (k === "trick" || k === "super"));
+  const shown = (k: Slot) => k === "big" || k === "small" || (!keeper && k === "trick") || (attack && k === "super");
   const slotAt = (x: number, y: number): Slot | null => {
     for (const k of Object.keys(PLACE) as Slot[]) {
       if (!shown(k)) continue;
@@ -100,7 +101,7 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
     if (now.current.keeper) game.act(slot === "big" ? { k: "shot", power: 1 } : { k: "pass" });
     else if (slot === "big") game.act(a ? { k: "shot", power: Math.min(1, heldMs / CHARGE_MS) } : { k: "tackle" });
     else if (slot === "small") game.act(a ? { k: "pass", loft: heldMs > LOFT_MS } : { k: "switch" });
-    else if (slot === "trick") game.act({ k: "feint" });
+    else if (slot === "trick") { if (a) game.act({ k: "feint" }); else game.chase = true; }
     else if (slot === "super" && now.current.power >= 1) { haptic("heavy"); game.act({ k: "super" }); }
   };
 
@@ -136,6 +137,7 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
     const role = fingers.current.get(e.pointerId);
     fingers.current.delete(e.pointerId);
     if (role === "stick") { stick.end(); syncStick(); return; }
+    if (role === "trick") game.chase = false;
     if ((role === "big" || role === "small") && held.current?.slot === role) {
       const ms = performance.now() - held.current.at;
       held.current = null;
@@ -156,7 +158,7 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
       <div ref={knob} style={{ position: "absolute", left: 0, top: 0, width: 40, height: 40, borderRadius: "50%", background: "rgba(255,255,255,.85)", opacity: 0, pointerEvents: "none" }} />
       {btn("big", keeper ? "Выбить" : attack ? "Удар" : "Отбор", PINK)}
       {btn("small", keeper ? "Бросок" : attack ? "Пас" : "Сменить")}
-      {attack && btn("trick", "Финт")}
+      {!keeper && btn("trick", attack ? "Финт" : "Прес-\nсинг", attack ? DARK : "rgba(30,110,220,.8)")}
       {attack && (
         <div style={{ ...face(ready ? "linear-gradient(135deg, #ff9f1c, #ff3d3d)" : DARK, !ready), right: PLACE.super.right, bottom: PLACE.super.bottom, width: SMALL, height: SMALL,
           boxShadow: ready ? "0 0 16px 4px rgba(255,120,30,.8)" : face(DARK).boxShadow,

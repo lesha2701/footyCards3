@@ -6,7 +6,7 @@
  *
  * The rig's pivots (see heroes.ts): an arm or a leg turned by +x swings back,
  * the body turned by +x leans forward. */
-import { Act, clamp, type Player } from "@/lib/arcade/core";
+import { Act, FLY_THROW, clamp, type Player } from "@/lib/arcade/core";
 import { STUNNED } from "@/lib/arcade/engine";
 
 import type { Rig } from "./heroes";
@@ -160,6 +160,20 @@ export class Animator {
         lean = throwing ? -0.3 * k : 0.1;
         break;
       }
+      case Act.Fly: {
+        // Leaning into the flight, legs dangling back, the ball in both arms;
+        // the throw comes over the head and down at the goal.
+        lean = 0.35; legL = 0.7 + Math.sin(this.idle * 7) * 0.15; legR = 0.5 + Math.sin(this.idle * 7 + 1.5) * 0.15;
+        lift = Math.sin(this.idle * 9) * 0.04;
+        const throwT = (p.actT - (FLY_THROW - 10)) / 16;
+        if (throwT < 0) { armL = -1.2; armR = -1.2; armLz = 0.05; armRz = -0.05; }
+        else if (throwT < 1) {
+          const k = throwT < 0.6 ? ease(throwT / 0.6) : 1 - ease((throwT - 0.6) / 0.4);
+          armL = -1.2 - 1.8 * k + (throwT > 0.6 ? 1.6 * (throwT - 0.6) / 0.4 : 0); armR = armL; armLz = 0.1; armRz = -0.1;
+          lean = 0.35 - 0.4 * k + (throwT > 0.6 ? 0.6 * (throwT - 0.6) / 0.4 : 0);
+        } else { armL = 0.4; armR = 0.4; armLz = 0.5; armRz = -0.5; }
+        break;
+      }
       case Act.Celebrate: {
         // Hopping about with the arms up.
         const k = Math.abs(Math.sin(this.idle * 8));
@@ -232,6 +246,13 @@ export class Animator {
     r.armR.rotation.set(armR, 0, -(armRz - ARM_OUT));
     r.head.rotation.set(headX - lean * 0.35, 0, headZ);
     r.tail.rotation.set(0.2, tail, 0);
+    if (r.wings) {
+      // A lazy flutter on the ground, a blur of a buzz in the air.
+      const flying = p.act === Act.Fly;
+      const f = Math.sin(this.idle * (flying ? 70 : 14)) * (flying ? 0.55 : 0.25);
+      r.wings[0].rotation.set(0, -0.35, 0.15 + f);
+      r.wings[1].rotation.set(0, 0.35, -0.15 - f);
+    }
     r.wheel.visible = wheel;
     if (wheel) r.wheel.rotation.z -= dt * 20;
   }

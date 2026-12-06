@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { charge, planShot, planSuper, startKick, startSlide } from "./actions";
-import { Act, BALL_R, Gait, HALF_L, HALF_W, HZ, MATCH_SECONDS, PLAYERS, Phase, STRIDE, TRICK_NAME, Trick, ballAt, predict, touchAt, type MatchState } from "./core";
+import { charge, planShot, startKick, startSlide, startSuper, startTackle } from "./actions";
+import { Act, BALL_R, Gait, HALF_L, HALF_W, HZ, Kick, MATCH_SECONDS, PLAYERS, Phase, STRIDE, TRICK_NAME, Trick, ballAt, predict, touchAt, type MatchState } from "./core";
 import { DIRS, NO_INPUT, STUNNED, clockText, createMatch, stepMatch, type Input } from "./engine";
 
 const SETUP = { seed: 1234, home: "VICTOR FC", away: "Гости", homeRating: 0.78, awayRating: 0.76 };
@@ -203,10 +203,11 @@ describe("arcade 3v3 engine", () => {
     ballAt(s.ball, p.x + 0.4, BALL_R, p.z);
     s.ball.owner = p.i; s.ball.since = 30;
     predict(s);
-    startKick(s, p, sup ? planSuper(s, p, seed % 2 ? 0.7 : -0.7) : planShot(s, p, seed % 2 ? 0.8 : -0.8, 0.7, 0, false));
+    if (sup) startSuper(s, p, seed % 2 ? 0.7 : -0.7);
+    else startKick(s, p, planShot(s, p, seed % 2 ? 0.8 : -0.8, 0.7, 0, false));
     const path: { x: number; y: number; z: number }[] = [];
     let hops = 0;
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 200; i++) {
       stepMatch(s, NO_INPUT);
       if (s.ball.owner < 0) path.push({ x: s.ball.x, y: s.ball.y, z: s.ball.z });
       hops += s.ev.filter((e) => e.t === "hop").length;
@@ -233,7 +234,7 @@ describe("arcade 3v3 engine", () => {
   it("every super strike flies its own way, and each beats the keeper more often than a shot", () => {
     let shot = 0;
     for (let seed = 1; seed <= 30; seed++) if (alone(seed, 12, false).goal) shot += 1;
-    for (const trick of [Trick.Cannon, Trick.Zigzag, Trick.Meteor, Trick.Hop, Trick.Spiral, Trick.Boomerang]) {
+    for (const trick of [Trick.Cannon, Trick.Zigzag, Trick.Meteor, Trick.Hop, Trick.Spiral, Trick.Boomerang, Trick.Fly]) {
       let goals = 0, hops = 0, top = 0, swing = 0, low = 0;
       for (let seed = 1; seed <= 30; seed++) {
         const r = alone(seed, 12, true, 3, trick);
@@ -255,6 +256,39 @@ describe("arcade 3v3 engine", () => {
       if (trick === Trick.Hop) expect(hops).toBeGreaterThan(10);
       if (trick === Trick.Spiral || trick === Trick.Zigzag || trick === Trick.Boomerang) expect(swing, TRICK_NAME[trick]).toBeGreaterThan(0.6);
       if (trick === Trick.Meteor) expect(top).toBeGreaterThan(3);
+    }
+  });
+
+  it("«Жало» flies a few metres with the ball, nobody on the ground can take it, and it is thrown from the air", () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const s = kickedOff(seed, null);
+      const p = s.players[3];
+      for (const q of s.players) if (q.role !== "GK") { q.x = -10; q.z = (q.i % 4) * 2 - 4; q.vx = 0; q.vz = 0; q.act = Act.None; }
+      p.x = HALF_L - 14; p.z = 0; p.hx = 1; p.hz = 0; p.trick = Trick.Fly;
+      charge(s, 0, 1);
+      ballAt(s.ball, p.x + 0.4, BALL_R, p.z);
+      s.ball.owner = p.i; s.ball.since = 30;
+      predict(s);
+      startSuper(s, p, 0.7);
+      expect(p.act).toBe(Act.Fly);
+      // A defender right at her goes in for it.
+      const d = s.players.find((q) => q.team === 1 && q.role !== "GK")!;
+      const x0 = p.x;
+      let top = 0, thrownAt = -1, thrownY = 0;
+      for (let i = 0; i < 90 && thrownAt < 0; i++) {
+        if (i === 20) { d.x = p.x + 0.8; d.z = p.z; d.hx = -1; d.hz = 0; d.act = Act.None; d.cool = 0; startTackle(s, d); }
+        stepMatch(s, NO_INPUT);
+        top = Math.max(top, p.air);
+        if (s.ball.owner !== p.i) { thrownAt = i; thrownY = s.ball.y; }
+      }
+      expect(s.ball.kick).toBe(Kick.Super);
+      expect(s.ball.kicker).toBe(p.i);
+      expect(thrownY).toBeGreaterThan(1.4);
+      expect(top).toBeGreaterThan(1);
+      expect(p.x - x0).toBeGreaterThan(3.5);
+      expect(p.x - x0).toBeLessThan(8);
+      for (let i = 0; i < 40; i++) stepMatch(s, NO_INPUT);
+      expect(p.air).toBe(0);
     }
   });
 

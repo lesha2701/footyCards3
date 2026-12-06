@@ -107,13 +107,27 @@ describe("chemistry shield («Без отрицательной химии»)", 
     { slot: "DEF3", club: "B", country: "Y", position: "CB", idealPosition: "CB" },
   ];
 
-  it("turns his red links medium and never gives him a minus", () => {
+  it("turns his red links medium, keeps him on position and never at 0", () => {
     const r = computeChemistry(players(true), adjacency, rules);
     expect(r.links.map((l) => l.level)).toEqual(["medium", "none"]);
-    expect(r.players.DEF1.rating_bonus).toBe(0);
+    expect(r.players.DEF1.on_position).toBe(true);
+    expect(r.players.DEF1.points).toBe(1);
+    expect(r.players.DEF1.rating_bonus).toBe(1);
     expect(r.players.DEF2.points).toBe(1);
     const plain = computeChemistry(players(false), adjacency, rules);
     expect(plain.players.DEF1.rating_bonus).toBe(-3);
     expect(plain.links.map((l) => l.level)).toEqual(["none", "none"]);
+  });
+
+  it("picker hint: a shielded off-position candidate never shows a chemistry minus", () => {
+    const chemistry = { enabled: true, rules, adjacency } as unknown as ChemistryOut;
+    const slots = [
+      { slot_code: "DEF1", ideal_position: "LB", player: null },
+      { slot_code: "DEF2", ideal_position: "CB", player: { id: 2, display_name: "B", club: "A", country: "X", position: "CB" } },
+      { slot_code: "DEF3", ideal_position: "CB", player: { id: 3, display_name: "C", club: "B", country: "Y", position: "CB" } },
+    ];
+    const candidate = { club: "Roma", country: "Italy", position: "CB" };
+    expect(chemistryGain(chemistry, slots, "DEF1", candidate)).toBeLessThanOrEqual(0);
+    expect(chemistryGain(chemistry, slots, "DEF1", { ...candidate, chemistry_shield: true })).toBeGreaterThan(0);
   });
 });

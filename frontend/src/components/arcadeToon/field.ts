@@ -274,7 +274,7 @@ export function makeField(): Field {
   stand(0, HALF_W, HALF_L * 2 + 6, true, 1);
   stand(0, -HALF_W, HALF_L * 2 + 6, true, -1);
   stand(HALF_L, 0, HALF_W * 2 + 2, false, 1);
-  stand(-HALF_L, 0, HALF_W * 2 + 2, false, -1);
+  // None behind the home goal: the camera always looks from that end.
   group.add(inked(merge(tiers), toon(), 0.04));
 
   const SHIRTS = [["#e63946", "#ffd23f", "#ffffff"], ["#2f6fe4", "#14306e", "#ffffff"]];

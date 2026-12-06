@@ -111,7 +111,7 @@ Main features:
   footballers and a painted backdrop; meant to be replayed by a server later, so the same rules hold:
   + − × ÷ and Math.sqrt only, its own generator;
 - «Зверобол» (`/play/zverobol`, `components/arcadeToon`, `zverobol_service.py`): «Аркада 3 на 3»'s
-  engine in a cel-shaded cartoon look — eight original animal heroes, each with his own super strike
+  engine in a cel-shaded cartoon look — nine original animal heroes (the guests are three of their four, by the seed — `castOf`), each with his own super strike (the bee «Жужа» flies a few metres with the ball, `Act.Fly`, and throws it from the air)
   (`Setup.tricks`, `Trick` in `lib/arcade/core.ts`), animal fans; like «Хрюкбол» the server pays a
   flat fee (`zverobol_*` in GameConfig) for a match played to the end, its own hourly and daily caps,
   one more rewarded match for Stars (key "zverobol_match:1"); the dev page `frontend/arcade-toon.html`

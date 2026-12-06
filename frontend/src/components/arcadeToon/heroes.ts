@@ -5,8 +5,8 @@
  *
  * A hero is a little rig of pivots the animation turns: body (squash and
  * stretch, lean) → head, two arms at the shoulders, two legs at the hips, a
- * tail; the root stands on the pitch and turns to the heading. Local +z is
- * forward, y up, metres. */
+ * tail (and wings, if he has them); the root stands on the pitch and turns
+ * to the heading. Local +z is forward, y up, metres. */
 import * as THREE from "three";
 
 import { Trick } from "@/lib/arcade/core";
@@ -30,6 +30,8 @@ export type HeroDef = {
   tail?: (add: Piece) => void;
   /** Head size (1 = 0.42 m). */
   big?: number;
+  /** Wings on the back: they buzz, and «Жало» flies on them. */
+  wings?: boolean;
 };
 
 const BLACK = "#1b1420";
@@ -177,14 +179,39 @@ const CHAMELEON: HeroDef = {
   tail: (add) => add("#45b649", new THREE.TorusGeometry(0.17, 0.055, 8, 22, Math.PI * 1.6), [0, -0.12, -0.2], [1, 1, 1], [0, Math.PI / 2, 0]),
 };
 
-/** By side and slot (0 the keeper). */
-export const CAST: readonly [readonly HeroDef[], readonly HeroDef[]] = [
-  [BEAR, BISON, ROO, COON],
-  [WALRUS, FOX, OWL, CHAMELEON],
-];
+const BEE: HeroDef = {
+  name: "Жужа", kind: "пчёлка", fur: "#ffc928", trick: Trick.Fly, fire: ["#ffb800", "#fff6b0"], wings: true,
+  head: (add) => {
+    // Black stripes over the crown, feelers with bobbles, a cheeky smile.
+    for (const [y, w] of [[0.66, 0.95], [0.8, 0.8]] as const) add(BLACK, sphere(0.42, 24, 6), [0, y, -0.02], [w, 0.12, w * 0.95]);
+    for (const k of [-1, 1]) {
+      add(BLACK, cyl(0.018, 0.018, 0.34, 6), [k * 0.15, 0.98, 0.04], [1, 1, 1], [0.3, 0, -k * 0.35]);
+      add(BLACK, sphere(0.06, 10, 8), [k * 0.21, 1.14, 0.1]);
+      add("#ff8fb0", sphere(0.07, 10, 8), [k * 0.25, 0.3, 0.3], [1, 0.6, 0.4]);
+    }
+    add("#e05a6a", sphere(0.1), [0, 0.24, 0.36], [1.1, 0.35, 0.5]);
+    eyes(add, 0.15, 0.48, 0.32, 1.1);
+  },
+  tail: (add) => {
+    // The striped behind and the sting.
+    for (let k = 0; k < 3; k++) add(k % 2 ? BLACK : "#ffc928", sphere(0.15 - k * 0.025), [0, -0.04 - k * 0.07, -0.06 - k * 0.11]);
+    add("#3a2a2a", cone(0.04, 0.16, 8), [0, -0.22, -0.4], [1, 1, 1], [-2.1, 0, 0]);
+  },
+};
+
+/** The home side is always the same; the guests are three of their four, by the match. */
+const HOME: readonly HeroDef[] = [BEAR, BISON, ROO, BEE];
+const AWAY_POOL: readonly HeroDef[] = [FOX, OWL, CHAMELEON, COON];
+
+/** By side and slot (0 the keeper), for a match's seed. */
+export function castOf(seed: number): readonly [readonly HeroDef[], readonly HeroDef[]] {
+  const out = (seed >>> 0) % AWAY_POOL.length;
+  return [HOME, [WALRUS, ...AWAY_POOL.filter((_, i) => i !== out)]];
+}
 
 /** Who plays which super strike: the engine's `Setup.tricks`. */
-export const CAST_TRICKS: readonly [readonly Trick[], readonly Trick[]] = [CAST[0].map((h) => h.trick), CAST[1].map((h) => h.trick)];
+export const tricksOf = (cast: readonly [readonly HeroDef[], readonly HeroDef[]]): readonly [readonly Trick[], readonly Trick[]] =>
+  [cast[0].map((h) => h.trick), cast[1].map((h) => h.trick)];
 
 export type Rig = {
   root: THREE.Group;
@@ -193,6 +220,8 @@ export type Rig = {
   armL: THREE.Group; armR: THREE.Group;
   legL: THREE.Group; legR: THREE.Group;
   tail: THREE.Group;
+  /** The wings' pivots (left, right), if he has them. */
+  wings: [THREE.Group, THREE.Group] | null;
   /** The wheel of legs at a sprint, drawn as a blur. */
   wheel: THREE.Mesh;
   shadow: THREE.Mesh;
@@ -290,6 +319,24 @@ export function makeHero(def: HeroDef, kit: Kit, keeper: boolean): Rig {
   }
   body.add(tail);
 
+  let wings: [THREE.Group, THREE.Group] | null = null;
+  if (def.wings) {
+    // Glassy and pale, on the back of the shirt.
+    const mat = toon("#dff4ff").clone();
+    mat.transparent = true; mat.opacity = 0.8;
+    const wing = (k: number) => {
+      const g = new THREE.Group();
+      g.position.set(k * 0.1, 0.98, -0.22);
+      const w = pieces();
+      w.add("#ffffff", sphere(0.3, 16, 10), [k * 0.28, 0.12, -0.04], [1, 0.12, 0.55], [0, 0, k * 0.5]);
+      w.add("#ffffff", sphere(0.2, 14, 8), [k * 0.22, -0.1, -0.06], [1, 0.12, 0.5], [0, 0, -k * 0.3]);
+      g.add(inked(merge(w.list), mat, 0.016));
+      body.add(g);
+      return g;
+    };
+    wings = [wing(-1), wing(1)];
+  }
+
   const wheel = new THREE.Mesh(new THREE.CircleGeometry(0.5, 24), new THREE.MeshBasicMaterial({ map: wheelTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
   wheel.rotation.y = Math.PI / 2;
   wheel.position.set(0, 0.3, 0.02);
@@ -300,5 +347,5 @@ export function makeHero(def: HeroDef, kit: Kit, keeper: boolean): Rig {
   shadow.rotation.x = -Math.PI / 2;
   shadow.scale.set(1, 0.8, 1);
 
-  return { root, body, head, armL: arm(-1), armR: arm(1), legL: leg(-1), legR: leg(1), tail, wheel, shadow, def };
+  return { root, body, head, armL: arm(-1), armR: arm(1), legL: leg(-1), legR: leg(1), tail, wings, wheel, shadow, def };
 }

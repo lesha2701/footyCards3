@@ -2,7 +2,7 @@
  * released at the contact), tackles and feints. The brain and the human call
  * the same functions, so both play by the same physics and the same odds. */
 import {
-  Act, BALL_R, BOOMERANG_OUT, BOX_D, BOX_HALF, GOAL_H, GOAL_HALF, HALF_L, HALF_W, HOP_PACE, HOP_UP, Kick, ROLL_DECEL, SPIRAL_PACE, SPIRAL_PUSH, TICK, TRICK_OF_SLOT, Trait, Trick,
+  Act, BALL_R, BOOMERANG_OUT, BOX_D, FLY_LAND, FLY_THROW, BOX_HALF, GOAL_H, GOAL_HALF, HALF_L, HALF_W, HOP_PACE, HOP_UP, Kick, ROLL_DECEL, SPIRAL_PACE, SPIRAL_PUSH, TICK, TRICK_OF_SLOT, Trait, Trick,
   clamp, dirOf, dist, launch, predict, rnd, rndN,
   type Feint, type KickPlan, type MatchState, type Player,
 } from "./core";
@@ -52,6 +52,23 @@ export function startKick(s: MatchState, p: Player, plan: KickPlan) {
   p.side = plan.kind === Kick.Throw ? 1 : cross < -2 ? -1 : cross > 6 && rnd(s) < 0.2 ? -1 : 1;
   const b = s.ball;
   if (plan.to >= 0) b.to = plan.to;
+}
+
+/** The super strike, whatever his trick: «Жало» takes off with the ball first
+ * (`stepFly`), the others strike at once. */
+export function startSuper(s: MatchState, p: Player, aim: number) {
+  const plan = planSuper(s, p, aim);
+  if ((p.trick || TRICK_OF_SLOT[p.slot]) !== Trick.Fly) {
+    startKick(s, p, plan);
+    return;
+  }
+  s.scout[p.team === 0 ? 1 : 0].threat[p.slot] += 1.5;
+  p.plan = plan;
+  p.act = Act.Fly;
+  p.actT = 0;
+  p.actLen = FLY_THROW + FLY_LAND;
+  p.cool = 0;
+  s.ev.push({ t: "fly", p: p.i });
 }
 
 export const windupOf = (p: Player) => (p.plan ? (WINDUP[p.plan.kind] ?? 10) : 10);
@@ -130,6 +147,9 @@ export function releaseKick(s: MatchState, p: Player) {
       b.vx = (b.vx / l) * SPIRAL_PACE; b.vz = (b.vz / l) * SPIRAL_PACE;
       // From the bottom of the turn: across first, then up and over.
       b.trickV = b.vz; b.trickA = SPIRAL_PUSH; b.trickB = 0; b.vz += SPIRAL_PUSH; b.vy = 0.8;
+      b.sx = 0; b.sy = 0; b.sz = 0;
+    } else if (trick === Trick.Fly) {
+      // Thrown down from the air at the corner: no spin, straight in.
       b.sx = 0; b.sy = 0; b.sz = 0;
     } else if (trick === Trick.Boomerang) {
       // Out wide first (inwards from near a board), then back on to the goal.
