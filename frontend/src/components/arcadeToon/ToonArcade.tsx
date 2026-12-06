@@ -241,7 +241,7 @@ export default function ToonArcade({ onExit, demo = false, onGame, onKickOff, on
         {stage === "intro" && (
           <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 14, background: "linear-gradient(180deg, #3aa6ff 0%, #8fd3ff 48%, #5cc14a 49%, #4fb03f 100%)", color: INK, overflowY: "auto" }}>
             <div style={{ ...comic, maxWidth: 420, width: "100%", textAlign: "center", padding: "12px 14px", background: "#fff6e0" }}>
-              <div style={{ fontSize: 12, fontWeight: 800, opacity: 0.7 }}>VICTOR FC · 3 на 3 с вратарями · 2,5 минуты</div>
+              <div style={{ fontSize: 12, fontWeight: 800, opacity: 0.7 }}>VICTOR FC · 3 на 3 с вратарями · 1 минута</div>
               <div style={{ ...title, fontSize: 34, transform: "rotate(-2deg)", margin: "2px 0 8px" }}>ЗВЕРОБОЛ</div>
               <div style={{ display: "flex", gap: 10 }}>
                 <Roster team={0} />

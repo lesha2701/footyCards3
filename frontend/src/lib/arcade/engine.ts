@@ -5,7 +5,7 @@
  * interface: the scene reads the state, feeds it one quantized `Input` per
  * tick (16 directions, a gear, a button), and draws what happened. */
 import {
-  Act, BALL_R, CLOCK_RATE, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, HALF_L, HALF_W, HZ, Kick, MATCH_SECONDS, Phase, SIDE, TICK, WALK_DRIBBLE,
+  Act, BALL_R, CLOCK_RATE, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, HALF_L, HALF_W, HZ, Kick, Phase, SIDE, TICK, WALK_DRIBBLE,
   ballAt, clamp, dirOf, dist, dist2, freshState, predAt, predict, rnd, rndN, speedOf, stepBall, touchFoot,
   FROM_SLIDE, TRICK_OF_SLOT, Trait, Trick, type Feint, type MatchState, type Player, type SceneKick, type SceneOutcome, type SetKind, type Setup,
 } from "./core";
@@ -1392,7 +1392,7 @@ export function stepMatch(s: MatchState, input: Input) {
     stepBall(s);
     if (s.phaseT >= GOAL_PAUSE) {
       const g = s.lastGoal!;
-      if (s.golden || s.clock >= MATCH_SECONDS) {
+      if (s.golden || s.clock >= s.length) {
         fullTime(s);
         return;
       }
@@ -1446,14 +1446,14 @@ export function stepMatch(s: MatchState, input: Input) {
 
   if (s.phase !== Phase.Play) return;
   const level = s.teams[0].goals === s.teams[1].goals;
-  if (!s.golden && s.clock >= MATCH_SECONDS) {
+  if (!s.golden && s.clock >= s.length) {
     if (!level) fullTime(s);
     else {
       // Level: the next goal wins it.
       s.golden = true;
       s.ev.push({ t: "golden" });
     }
-  } else if (s.golden && s.clock >= MATCH_SECONDS + GOLDEN_SECONDS) fullTime(s);
+  } else if (s.golden && s.clock >= s.length + GOLDEN_SECONDS) fullTime(s);
 }
 
 function fullTime(s: MatchState) {
@@ -1505,7 +1505,7 @@ function resetAfterGoal(s: MatchState) {
 
 /** The clock counts down; in the golden goal it counts what's left of it. */
 export const clockText = (s: MatchState) => {
-  const left = Math.max(0, s.golden ? MATCH_SECONDS + GOLDEN_SECONDS - s.clock : MATCH_SECONDS - s.clock);
+  const left = Math.max(0, s.golden ? s.length + GOLDEN_SECONDS - s.clock : s.length - s.clock);
   const whole = Math.ceil(left - 1e-9);
   const m = Math.floor(whole / 60);
   const sec = whole - m * 60;

@@ -32,7 +32,7 @@ export const BALL_R = 0.11;
 const POST_R = 0.06;
 
 /** Two and a half minutes on the clock; level at the end, a golden goal for at most this long more. */
-export const MATCH_SECONDS = 150;
+export const MATCH_SECONDS = 60;
 export const GOLDEN_SECONDS = 30;
 /** Clock seconds per tick. */
 export const CLOCK_RATE = 1 / HZ;
@@ -304,6 +304,8 @@ export type Setup = {
   level?: 0 | 1 | 2;
   /** Each side's super strikes by slot (else `TRICK_OF_SLOT`). */
   tricks?: readonly [readonly Trick[], readonly Trick[]];
+  /** The match's length in game seconds (else `MATCH_SECONDS`). */
+  seconds?: number;
 };
 
 /** How a side means to play tonight. */
@@ -341,6 +343,8 @@ export type MatchState = {
   phaseT: number;
   /** Seconds of the clock since kick-off. */
   clock: number;
+  /** Game seconds to the final whistle (a level score goes on to a golden goal). */
+  length: number;
   /** Level at full time: the next goal wins. */
   golden: boolean;
   players: Player[];
@@ -667,7 +671,7 @@ export function freshState(setup: Setup, players: Player[]): MatchState {
   const scout = (): Scout => ({ feints: [0, 0, 0, 0], through: 0, flank: 0, threat: new Array(SIDE).fill(0) });
   const team = (name: string, rating: number): Team => ({ name, rating, goals: 0, shots: 0, onTarget: 0, passes: 0, passesOk: 0, corners: 0, fouls: 0, possTicks: 0, tackles: 0, supers: 0 });
   return {
-    tick: 0, rng: setup.seed | 0, phase: Phase.Kickoff, phaseT: 0, clock: 0, golden: false,
+    tick: 0, rng: setup.seed | 0, phase: Phase.Kickoff, phaseT: 0, clock: 0, length: setup.seconds ?? MATCH_SECONDS, golden: false,
     players,
     ball: { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0, owner: -1, last: -1, kick: Kick.None, kicker: -1, to: -1, since: 0, inNet: false, fromX: 0, fromZ: 0, roll: 0, trick: Trick.None, trickT: 0, trickV: 0, aimX: 0, aimZ: 0, trickA: 0, trickB: 0 },
     energy: [0, 0],

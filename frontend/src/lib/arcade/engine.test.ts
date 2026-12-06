@@ -52,7 +52,17 @@ describe("arcade 3v3 engine", () => {
     expect(PLAYERS).toBe(8);
     expect(s.players.filter((p) => p.role === "GK")).toHaveLength(2);
     expect(s.players[s.user].team).toBe(0);
-    expect(clockText(s)).toBe("2:30");
+    expect(clockText(s)).toBe("1:00");
+  });
+
+  it("a setup can set the match's length, then a golden goal if level", () => {
+    const s = createMatch({ ...SETUP, seconds: 30 }, null);
+    expect(clockText(s)).toBe("0:30");
+    let n = 0;
+    while (s.phase !== Phase.FullTime && n++ < 60 * HZ * 3) stepMatch(s, NO_INPUT);
+    expect(s.phase).toBe(Phase.FullTime);
+    expect(s.clock).toBeGreaterThanOrEqual(30);
+    expect(s.clock).toBeLessThan(MATCH_SECONDS);
   });
 
   it("is a pure function of the setup and the quantized inputs", () => {
@@ -71,7 +81,8 @@ describe("arcade 3v3 engine", () => {
       stuns += r.stuns;
     }
     console.log("4 AI matches", { goals, supers, stuns });
-    expect(goals).toBeGreaterThan(8);
+    // One minute a match: a couple of goals each, more than none.
+    expect(goals).toBeGreaterThan(3);
     expect(supers).toBeGreaterThan(1);
     expect(stuns).toBeGreaterThan(3);
   });
