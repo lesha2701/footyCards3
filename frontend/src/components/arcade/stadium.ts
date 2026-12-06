@@ -6,7 +6,6 @@ import * as THREE from "three";
 
 import { NET_TILE, daySkyTexture, ledTexture, netTexture } from "@/components/freeKick3d/textures";
 import stadiumArt from "@/assets/arcade/stadium.webp";
-import { makeCrowd } from "@/components/match3d/crowd";
 import { BOX_D, BOX_HALF, GOAL_H, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH } from "@/lib/arcade/core";
 
 import type { MatchAssets } from "./assets";
@@ -157,7 +156,7 @@ const BOARD_H = 0.9;
 const BOARD_D = 0.25;
 const PIECE = 4;
 
-export function makeStadium(assets: Pick<MatchAssets, "grass" | "fans">, colours: readonly [string, string]): Stadium {
+export function makeStadium(assets: Pick<MatchAssets, "grass" | "fans">, _colours: readonly [string, string]): Stadium {
   const group = new THREE.Group();
   const disposable: { dispose: () => void }[] = [];
   const add = <T extends THREE.Object3D>(o: T) => { group.add(o); return o; };
@@ -219,8 +218,6 @@ export function makeStadium(assets: Pick<MatchAssets, "grass" | "fans">, colours
   }
 
   // The stands: a rectangle of terraces close round the boards.
-  const crowd = makeCrowd(assets.fans, colours);
-  disposable.push({ dispose: crowd.dispose });
   const terrace = (a0: number, b0: number, y0: number, a1: number, b1: number, y1: number, rows: number) => {
     const pos: number[] = [], uv: number[] = [], index: number[] = [];
     const ring = (a: number, b: number) => [[-a, -b], [a, -b], [a, b], [-a, b], [-a, -b]];
@@ -257,7 +254,8 @@ export function makeStadium(assets: Pick<MatchAssets, "grass" | "fans">, colours
   wall.renderOrder = 0;
   return {
     group,
-    cheer: crowd.cheer,
+    // The fans are painted: nobody stands up (baking a live crowd cost seconds on a phone).
+    cheer: () => {},
     netHit: (end, y, z, speed) => {
       const nt = nets[String(end)];
       nt.y = y; nt.z = end > 0 ? z : -z;
@@ -283,7 +281,6 @@ export function makeStadium(assets: Pick<MatchAssets, "grass" | "fans">, colours
         f.k = Math.max(0, f.k - dt * 2.5);
         f.mat.color.setRGB(1 + f.k * 2, 1 + f.k * 1.6, 1 + f.k * 0.6);
       }
-      crowd.update(dt);
     },
     dispose: () => disposable.forEach((d) => d.dispose()),
   };

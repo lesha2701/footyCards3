@@ -84,7 +84,7 @@ export default function ArcadeGame({ onExit, demo = false, onGame, onKickOff, on
   const [box, setBox] = useState<Box>(measure);
   const [stage, setStage] = useState<"intro" | "loading" | "play" | "end">(demo ? "loading" : "intro");
   const [share, setShare] = useState(0);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [game, setGame] = useState<MatchGame | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
   const [message, setMessage] = useState<{ text: string; big: boolean; id: number } | null>(null);
@@ -118,7 +118,7 @@ export default function ArcadeGame({ onExit, demo = false, onGame, onKickOff, on
   useEffect(() => {
     if (stage !== "loading") return undefined;
     let gone = false;
-    setFailed(false);
+    setFailed(null);
     loadMatchAssets(setShare).then((assets) => {
       if (gone) return;
       const g = new MatchGame(canvas.current!, assets, { ...SETUP, seed, level }, {
@@ -132,7 +132,10 @@ export default function ArcadeGame({ onExit, demo = false, onGame, onKickOff, on
       setGame(g);
       setStage("play");
       onKickOff?.();
-    }).catch(() => { if (!gone) setFailed(true); });
+    }).catch((e: unknown) => {
+      console.error("arcade: the match didn't load", e);
+      if (!gone) setFailed(e instanceof Error ? e.message : String(e));
+    });
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per match
   }, [stage === "loading", seed]);
@@ -227,8 +230,8 @@ export default function ArcadeGame({ onExit, demo = false, onGame, onKickOff, on
         )}
 
         {stage === "intro" && (
-          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, background: "linear-gradient(180deg, #0f2740 0%, #1d4a6e 45%, #2f7a3a 46%, #24612e 100%)", color: "#1b2a3a" }}>
-            <div style={{ maxWidth: 440, textAlign: "center", padding: "14px 18px", borderRadius: 18, background: "rgba(255,255,255,.78)", boxShadow: "0 6px 24px rgba(0,0,0,.18)" }}>
+          <div style={{ position: "absolute", inset: 0, display: "flex", overflowY: "auto", padding: 16, background: "linear-gradient(180deg, #0f2740 0%, #1d4a6e 45%, #2f7a3a 46%, #24612e 100%)", color: "#1b2a3a" }}>
+            <div style={{ margin: "auto", maxWidth: 440, textAlign: "center", padding: "14px 18px", borderRadius: 18, background: "rgba(255,255,255,.78)", boxShadow: "0 6px 24px rgba(0,0,0,.18)" }}>
               <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.7 }}>{SETUP.home} — {SETUP.away} · 4 на 4 с вратарями · 1 минута</div>
               <div style={{ fontSize: 26, fontWeight: 900, margin: "4px 0" }}>Аркада 4 на 4</div>
               <div style={{ fontSize: 13, lineHeight: 1.4, textAlign: "left" }}>
@@ -249,10 +252,11 @@ export default function ArcadeGame({ onExit, demo = false, onGame, onKickOff, on
         )}
         {stage === "loading" && (
           <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: "#0b2a3a" }}>
-            {failed ? (
+            {failed !== null ? (
               <>
                 <div>Не удалось загрузить матч</div>
-                <button type="button" onClick={() => { setFailed(false); setSeed((s) => s + 1); }} style={{ padding: "9px 18px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>Ещё раз</button>
+                <div style={{ maxWidth: 300, fontSize: 11, opacity: 0.6, textAlign: "center", wordBreak: "break-word" }}>{failed}</div>
+                <button type="button" onClick={() => { setFailed(null); setSeed((s) => s + 1); }} style={{ padding: "9px 18px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>Ещё раз</button>
               </>
             ) : (
               <>
