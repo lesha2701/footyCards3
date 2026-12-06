@@ -63,6 +63,7 @@ GAME_TYPE_LABELS: dict[str, str] = {
     "zames": "Замес",
     "zverobol": "Зверобол",
     "arcade": "Аркада 4 на 4",
+    "target_range": "Мимолёт",
     "club_sequence": "Клубные мини-игры",
     "club_missing_item": "Клубные мини-игры",
     "club_penalty": "Клубные мини-игры",
