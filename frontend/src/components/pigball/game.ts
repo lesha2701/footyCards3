@@ -1,39 +1,24 @@
-/** «Хрюкбол» on screen: steps the engine at a fixed 60 Hz, turns its state
- * into piglets, a ball, a camera over the beach and sound, keeps the last few
- * seconds for the replay of a goal. It only ever reads the simulation; what
- * the human does reaches it as one `Input` per tick. */
+/** «Хрюкбол» on screen: steps the match at a fixed 60 Hz and draws it — the
+ * piglets and boars, the ball, a broadcast camera from the side, the sounds.
+ * It only reads the simulation; the human's stick and buttons reach it as one
+ * `Input` a tick. */
 import * as THREE from "three";
 
 import { ballGeometry } from "@/components/freeKick3d/textures";
-import { makeProps, type Props } from "./props";
-import { play, startMusic, stopMusic } from "./sfx";
-import {
-  Act, BALL_R, HALF_L, HALF_W, HZ, Kick, PRED_STEP, Phase, SIDE, Item, TICK, TRICK_NAME, Trick, clamp, type MatchEvent, type MatchState, type Setup,
-} from "@/lib/pigball/core";
-import { clockText, createMatch, passTarget, stepMatch, type Input, type Press } from "@/lib/pigball/engine";
-
-import type { MatchAssets } from "./assets";
-import { Motion } from "./motion";
-import { PEOPLE, makeSquad, type Look, type Squad } from "./squad";
-import { SUN, makeStadium, type Stadium } from "./stadium";
-import { whistle } from "./whistle";
 import { haptic } from "@/lib/telegram";
+import { Act, BALL_R, HALF_L, Kick, Phase, SIDE, TICK, clamp, clockText, type MatchEvent, type MatchState, type Setup } from "@/lib/pigball/core";
+import { aimedMate, createMatch, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
 
-const haptics = () => haptic("heavy");
-
-/** A touch over its real size, to be seen on a phone, not more. */
-const BALL_SHOWN = 1.1;
-/** Piglets in yellow, boars in green; the keepers stand out. */
-/** The trail of each super strike: cannon fire, the zigzag's lightning, the meteor's purple flame. */
-const TRICK_FIRE: Record<number, [string, string]> = {
-  [Trick.Cannon]: ["#ff4010", "#ffd833"],
-  [Trick.Zigzag]: ["#1aa0ff", "#c8f6ff"],
-  [Trick.Meteor]: ["#8a1cff", "#ff5ad0"],
-};
+import { Anim } from "./anim";
+import type { MatchAssets } from "./assets";
+import { play, startMusic, stopMusic } from "./sfx";
+import { PEOPLE, makeSquad, type Look, type Squad } from "./squad";
+import { SUN, makeStadium, type Arena, type Stadium } from "./stadium";
+import { whistle } from "./whistle";
 
 export const HOME = { shirt: "#ffd23f", shorts: "#1fb6d6", socks: "#ffd23f" };
-export const AWAY = { shirt: "#5fd068", shorts: "#ffffff", socks: "#5fd068" };
-const KEEPER_HOME = { shirt: "#ff5c8a", shorts: "#1d2b4a", socks: "#ff5c8a" };
+export const AWAY = { shirt: "#ff6fa8", shorts: "#151515", socks: "#151515" };
+const KEEPER_HOME = { shirt: "#8e5cf0", shorts: "#1d2b4a", socks: "#8e5cf0" };
 const KEEPER_AWAY = { shirt: "#ff9f1c", shorts: "#2a2a2a", socks: "#ff9f1c" };
 const PIG = { skin: "#ffb3c6", hair: "#ffa3bb" };
 const BOAR = { skin: "#a06a48", hair: "#3b2414" };
@@ -49,31 +34,26 @@ function looks(): Look[] {
   return out;
 }
 
-/** Rolling to one of theirs: there's something to contest. Anything in the air
- * or loose is a ball to play, and the buttons are for playing it. */
-function theirGroundPass(s: MatchState, team: 0 | 1) {
-  const b = s.ball;
-  if (b.to < 0 || s.players[b.to].team === team) return false;
-  return b.kick === Kick.Pass || b.kick === Kick.Through || b.kick === Kick.GkRoll;
-}
+/** «Пас» held this long (ms) is lofted: a cross or a lob. */
+export const LOFT_MS = 280;
 
 export type GameEnd = { home: string; away: string; g0: number; g1: number; s: MatchState };
 
 export type Hud = {
   g0: number; g1: number; clock: string;
-  /** The human's team has the ball at his feet, or he takes the restart. */
+  /** The human's side has the ball. */
   attack: boolean;
-  /** He stands over a set piece. */
-  setKind: string | null;
-  /** The ball is in his keeper's hands, or he takes the goal kick. */
-  keeper: boolean;
-  /** In front of goal: the lofted ball here is the chip. */
-  chipHere: boolean;
-  /** The human's man's super strike, 0..1 (in twentieths). */
-  power: number;
-  replay: boolean;
+  golden: boolean;
   ended: boolean;
+  /** Our super strike's charge, 0..1. */
+  power: number;
+  /** Our keeper has it in his hands: a tap on a team-mate throws it to him. */
+  keeper: boolean;
+  /** Playing by itself: the button it just pressed (lit for a moment). */
+  flash: Flash | null;
 };
+
+export type Flash = "big" | "small" | "trick" | "super";
 
 export type GameHooks = {
   onHud: (h: Hud) => void;
@@ -81,161 +61,161 @@ export type GameHooks = {
   onEnd: (e: GameEnd) => void;
 };
 
+/** A touch over its real size, to be seen on a phone. */
+const BALL_SHOWN = 1.15;
+const NEAR_LOD = 40;
 const FPS_SAMPLE = 90;
 const DPR_MIN = 1;
 const DPR_MAX = 2;
-const NEAR_LOD = 46;
-const RING = 420;
-const REC = 3 + 7 * PEOPLE;
-const REPLAY_RATE = 0.5;
-/** Ticks into the celebration when the replay cuts in. */
-const REPLAY_AT = 100;
-/** The whole match runs a touch under real speed: the clips keep their weight. */
-const GAME_SPEED = 0.9;
-const RING_SEGMENTS = 64;
-/** How near a touch has to come to a man to mean him (px). */
-const TOUCH_REACH = 48;
+/** The fireball's tail: this many glows, one every this many ticks. */
+const TRAIL = 12;
+/** Bits of turf a slide throws up (a ring buffer), and their colour on each ground. */
+const SPRAY = 120;
+const SPRAY_COLOUR: Record<Arena, string> = { beach: "#d9b98a", mountains: "#3f7a2e", snow: "#f4f8ff", stadium: "#3d8a3a" };
+const len2 = (x: number, z: number) => Math.sqrt(x * x + z * z);
 
-const shortest = (a: number, b: number) => {
-  let d = b - a;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
+const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
+const shortest = (from: number, to: number) => {
+  let d = (to - from) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
   return d;
 };
-const damp = (k: number, dt: number) => 1 - Math.exp(-k * dt);
 
 export class MatchGame {
   readonly s: MatchState;
-  /** Set by the controls. */
+  /** Set by the controls: the stick (x right, y up the screen), the sprint. */
   readonly stick = { x: 0, y: 0 };
   sprint = false;
-  contain = false;
   paused = false;
+  /** The computer plays our side too (the controls only show what it presses); a touch takes over. */
+  auto = false;
+  private flash: { slot: Flash; at: number } | null = null;
+  private userAct = -1;
 
   private press: Press | null = null;
-  /** The camera's shake after a super strike, decaying. */
-  private shake = 0;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(24, 2, 1, 900);
+  private readonly camera = new THREE.PerspectiveCamera(36, 2, 0.5, 900);
   private readonly stadium: Stadium;
-  private readonly props: Props;
   private readonly squad: Squad;
-  private readonly motion: Motion;
+  private readonly anim: Anim;
   private readonly ball: THREE.Mesh;
   private readonly ballShadow: THREE.Mesh;
   private readonly marker: THREE.Mesh;
   private readonly arrow: THREE.Mesh;
-  /** Who a pass would go to right now. */
   private readonly aim: THREE.Mesh;
-  private aimAt = -1;
-  /** The ring under the human's man is his legs: the arc left is what's left. */
-  private readonly ringBack: THREE.Mesh;
-  private readonly speed = new Float32Array(PEOPLE);
-  private readonly roll = new Float32Array(PEOPLE);
-  private readonly pitch = new Float32Array(PEOPLE);
-  private readonly landing: THREE.Mesh;
-  private readonly trail: { mesh: THREE.Mesh; pos: Float32Array; at: number; attr: THREE.BufferAttribute; fade: Float32Array; fadeAttr: THREE.BufferAttribute; x: Float32Array; y: Float32Array; z: Float32Array; on: number; hot: { value: number }; tint: { value: THREE.Color[] } };
+  /** Rings under our men while our keeper holds it: tap one. */
+  private readonly mates: THREE.Mesh[] = [];
+  private readonly trail: THREE.Mesh[] = [];
+  private readonly trailAt: THREE.Vector3[] = [];
+  /** Turf (sand, snow) kicked up by a slide: x, y, z, vx, vy, vz, life per bit. */
+  private readonly spray: THREE.InstancedMesh;
+  private readonly sprayAt = new Float32Array(SPRAY * 7);
+  private sprayNext = 0;
+  private readonly sprayM = new THREE.Matrix4();
+  private readonly ray = new THREE.Raycaster();
+  private readonly ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private readonly spin = new THREE.Quaternion();
   private readonly px = new Float32Array(PEOPLE);
   private readonly pz = new Float32Array(PEOPLE);
-  private readonly pa = new Float32Array(PEOPLE);
   private readonly yaw = new Float32Array(PEOPLE);
-  private readonly turned = new Uint8Array(PEOPLE);
   private readonly pb = new THREE.Vector3();
-  private readonly focus = new THREE.Vector3(0, 0, 0);
-  private readonly look = new THREE.Vector3(0, 1, 0);
-  private readonly camPos = new THREE.Vector3(0, 20, 60);
-  private readonly spin = new THREE.Quaternion();
-  private readonly ring = new Float32Array(RING * REC);
-  private ringTick = 0;
-  private lastKickTick = 0;
-  private goalTick = -1;
-  private replayF = -1;
-  private replayEnd = 0;
-  private replayed = false;
-  private fov = 24;
+  private readonly lastBall = new THREE.Vector3();
+  private readonly focus = new THREE.Vector3();
+  private readonly look = new THREE.Vector3(0, 0.5, 0);
+  private readonly camPos = new THREE.Vector3(0, 11, 20);
+  private readonly tmp = new THREE.Vector3();
+  private readonly tmpQ = new THREE.Quaternion();
   private acc = 0;
   private last = 0;
   private raf = 0;
   private dead = false;
+  private ended = false;
+  private hudT = 0;
+  private dpr: number;
   private frameN = 0;
   private frameSum = 0;
-  private dpr: number;
-  private hudT = 0;
-  private hudKey = "";
-  private ended = false;
   private width = 2;
   private height = 1;
-  private readonly tmp = new THREE.Vector3();
-  private readonly tmpQ = new THREE.Quaternion();
-  private readonly demo: boolean;
 
-  constructor(canvas: HTMLCanvasElement, assets: MatchAssets, setup: Setup, private readonly hooks: GameHooks, demo = false) {
-    this.demo = demo;
-    this.s = createMatch(setup, demo ? null : 0);
+  constructor(canvas: HTMLCanvasElement, assets: MatchAssets, setup: Setup, private readonly hooks: GameHooks, demo = false, arena: Arena = "beach") {
+    this.s = createMatch(setup, !demo);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
     this.renderer.setPixelRatio(this.dpr);
 
-    this.scene.add(new THREE.HemisphereLight("#eaf4ff", "#d9b98a", 1.6));
-    const sun = new THREE.DirectionalLight("#fff2dc", 2.6);
+    this.stadium = makeStadium(arena);
+    this.spray = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshLambertMaterial({ color: SPRAY_COLOUR[arena] }), SPRAY);
+    this.spray.frustumCulled = false;
+    for (let i = 0; i < SPRAY; i++) this.spray.setMatrixAt(i, this.sprayM.makeScale(0, 0, 0));
+    this.scene.add(this.spray);
+    this.scene.add(this.stadium.group);
+    const light = this.stadium.light;
+    this.renderer.toneMappingExposure = light.exposure;
+    this.scene.add(new THREE.HemisphereLight(light.sky, light.ground, light.hemi));
+    const sun = new THREE.DirectionalLight(light.sun, light.sunI);
     sun.position.copy(SUN).multiplyScalar(100);
     this.scene.add(sun);
-
-    this.stadium = makeStadium();
-    this.scene.add(this.stadium.group);
-    this.props = makeProps();
-    this.scene.add(this.props.group);
     this.squad = makeSquad(assets.near, assets.far, assets.baked, assets.map, assets.hairMap, looks());
     this.scene.add(this.squad.group);
-    this.motion = new Motion(assets.baked, assets.moves, assets.paces, PEOPLE);
+    this.anim = new Anim(assets.baked, assets.moves, assets.paces, PEOPLE);
 
     const geo = ballGeometry();
     geo.computeBoundingSphere();
-    const shown = (BALL_R * BALL_SHOWN) / geo.boundingSphere!.radius;
     this.ball = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
-    this.ball.scale.setScalar(shown);
+    this.ball.scale.setScalar((BALL_R * BALL_SHOWN) / geo.boundingSphere!.radius);
     this.scene.add(this.ball);
-    const blob = new THREE.Mesh(new THREE.CircleGeometry(BALL_R * BALL_SHOWN, 18), new THREE.MeshBasicMaterial({ color: "#5a4022", transparent: true, opacity: 0.45, depthWrite: false }));
-    blob.rotation.x = -Math.PI / 2;
-    this.ballShadow = blob;
-    this.scene.add(blob);
+    this.ballShadow = new THREE.Mesh(new THREE.CircleGeometry(BALL_R * BALL_SHOWN, 18), new THREE.MeshBasicMaterial({ color: "#1d3a12", transparent: true, opacity: 0.4, depthWrite: false }));
+    this.ballShadow.rotation.x = -Math.PI / 2;
+    this.scene.add(this.ballShadow);
 
-    const ring = new THREE.RingGeometry(0.62, 0.88, RING_SEGMENTS, 1, Math.PI / 2, -Math.PI * 2);
-    this.marker = new THREE.Mesh(ring.clone(), new THREE.MeshBasicMaterial({ color: "#d6ff3f", transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    this.marker = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.66, 40), new THREE.MeshBasicMaterial({ color: "#d6ff3f", transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false }));
     this.marker.rotation.x = -Math.PI / 2;
     this.marker.renderOrder = 2;
     this.scene.add(this.marker);
-    this.ringBack = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: "#000000", transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-    this.ringBack.rotation.x = -Math.PI / 2;
-    this.ringBack.renderOrder = 1;
-    this.scene.add(this.ringBack);
-    this.arrow = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.42, 4), new THREE.MeshBasicMaterial({ color: "#d6ff3f", toneMapped: false }));
+    this.arrow = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.34, 4), new THREE.MeshBasicMaterial({ color: "#d6ff3f", toneMapped: false }));
     this.arrow.rotation.x = Math.PI;
     this.scene.add(this.arrow);
-    this.aim = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.68, 28), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }));
+    this.aim = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.58, 28), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false }));
     this.aim.rotation.x = -Math.PI / 2;
     this.aim.renderOrder = 1;
-    this.aim.visible = false;
     this.scene.add(this.aim);
-    this.landing = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.46, 24), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }));
-    this.landing.rotation.x = -Math.PI / 2;
-    this.landing.visible = false;
-    this.scene.add(this.landing);
+    this.marker.visible = this.arrow.visible = this.aim.visible = !demo;
+    for (let i = 0; i < SIDE - 1; i++) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 32), new THREE.MeshBasicMaterial({ color: "#7fd3f0", transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.renderOrder = 1;
+      ring.visible = false;
+      this.scene.add(ring);
+      this.mates.push(ring);
+    }
+    for (let i = 0; i < TRAIL; i++) {
+      // Yellow at the ball, through orange to red at the end of the tail.
+      const colour = new THREE.Color("#ffd23f").lerp(new THREE.Color("#ff2a00"), i / (TRAIL - 1));
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(BALL_R * 1.7, 10, 8), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+      glow.visible = false;
+      this.scene.add(glow);
+      this.trail.push(glow);
+      this.trailAt.push(new THREE.Vector3());
+    }
 
-    this.trail = this.makeTrail();
-    startMusic();
-    this.motion.snap(this.s);
+    for (let i = 0; i < PEOPLE; i++) {
+      const p = this.s.players[i];
+      this.yaw[i] = Math.atan2(p.hx, p.hz);
+      this.anim.update(i, p, this.s, 0);
+    }
     this.savePrev();
-    this.focus.set(this.s.ball.x, 0, this.s.ball.z);
+    this.lastBall.set(this.s.ball.x, this.s.ball.y, this.s.ball.z);
+    this.focus.set(0, 0, 0);
+    startMusic();
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   }
 
-  /** Called with the box's size in CSS pixels (the landscape box, rotated or not). */
   resize(w: number, h: number) {
     this.width = w;
     this.height = h;
@@ -244,33 +224,25 @@ export class MatchGame {
     this.camera.updateProjectionMatrix();
   }
 
-  /** A button was let go. */
-  act(press: Press) {
-    if (this.replayF >= 0) {
-      this.endReplay();
-      return;
-    }
-    this.press = press;
-  }
+  /** A button. */
+  act(press: Press) { this.press = press; }
 
-  /** The team-mate under a touch (box pixels), -1 if there's none near. */
-  mateAt(x: number, y: number, w: number, h: number): number {
-    const s = this.s;
-    if (s.user < 0) return -1;
-    const team = s.players[s.user].team;
-    const v = new THREE.Vector3();
-    let best = -1, top = TOUCH_REACH;
-    for (const m of s.players) {
-      if (m.team !== team || m.i === s.user) continue;
-      v.set(m.x, 1, m.z).project(this.camera);
-      const d = Math.hypot((v.x + 1) * 0.5 * w - x, (1 - v.y) * 0.5 * h - y);
-      if (d < top) { top = d; best = m.i; }
+  /** A tap at (x, y) on the canvas while our keeper holds it: throws it to the team-mate there. */
+  tapAt(x: number, y: number): boolean {
+    const s = this.s, b = s.ball;
+    if (b.held < 0 || s.players[b.held].team !== 0) return false;
+    this.ray.setFromCamera(new THREE.Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1), this.camera);
+    const hit = this.ray.ray.intersectPlane(this.ground, this.tmp);
+    if (!hit) return false;
+    let best = -1, top = 2.6;
+    for (const p of s.players) {
+      if (p.team !== 0 || p.gk) continue;
+      const d = Math.hypot(p.x - hit.x, p.z - hit.z);
+      if (d < top) { top = d; best = p.i; }
     }
-    return best;
-  }
-
-  skipReplay() {
-    if (this.replayF >= 0) this.endReplay();
+    if (best < 0) return false;
+    this.press = { k: "throw", to: best };
+    return true;
   }
 
   dispose() {
@@ -279,42 +251,14 @@ export class MatchGame {
     stopMusic();
     this.squad.dispose();
     this.stadium.dispose();
-    this.props.dispose();
+    this.spray.geometry.dispose();
+    (this.spray.material as THREE.Material).dispose();
     this.renderer.dispose();
-  }
-
-  private makeTrail() {
-    const n = 18;
-    const pos = new Float32Array(n * 2 * 3), fade = new Float32Array(n * 2);
-    const geo = new THREE.BufferGeometry();
-    const attr = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
-    const fadeAttr = new THREE.BufferAttribute(fade, 1).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute("position", attr);
-    geo.setAttribute("aFade", fadeAttr);
-    const index: number[] = [];
-    for (let i = 0; i < n - 1; i++) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-    geo.setIndex(index);
-    const mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      vertexShader: "attribute float aFade; varying float vF; void main(){ vF = aFade; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }",
-      uniforms: { uHot: { value: 0 }, uTint: { value: [new THREE.Color(1, 0.25, 0.05), new THREE.Color(1, 0.85, 0.2)] } },
-      // White for a hard shot, the super strike's own colours for it.
-      fragmentShader: "uniform float uHot; uniform vec3 uTint[2]; varying float vF; void main(){ vec3 c = mix(vec3(1., .95, .75), mix(uTint[0], uTint[1], vF), uHot); gl_FragColor = vec4(c * vF * vF * (.75 + uHot * .6), 1.); }",
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.frustumCulled = false;
-    mesh.visible = false;
-    this.scene.add(mesh);
-    return { mesh, pos, at: 0, attr, fade, fadeAttr, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), on: 0, hot: mat.uniforms.uHot, tint: mat.uniforms.uTint };
   }
 
   private savePrev() {
     const s = this.s;
-    for (let i = 0; i < PEOPLE; i++) {
-      this.px[i] = s.players[i].x;
-      this.pz[i] = s.players[i].z;
-      this.pa[i] = s.players[i].air;
-    }
+    for (let i = 0; i < PEOPLE; i++) { this.px[i] = s.players[i].x; this.pz[i] = s.players[i].z; }
     this.pb.set(s.ball.x, s.ball.y, s.ball.z);
   }
 
@@ -327,144 +271,87 @@ export class MatchGame {
     this.adaptDpr(real);
     if (!this.paused) {
       this.stadium.update(dt);
-      this.props.update(this.s, now / 1000);
-      if (this.replayF >= 0) this.playReplay(dt);
-      else this.live(dt);
+      this.acc += dt;
+      let n = 0;
+      while (this.acc >= TICK && n < 6) { this.acc -= TICK; this.tick(); n += 1; }
+      if (n === 6) this.acc = 0;
+      this.draw(this.acc / TICK, dt);
     }
     this.renderer.render(this.scene, this.camera);
     this.hudT -= dt;
-    if (this.hudT <= 0) {
-      this.hudT = 0.08;
-      this.sendHud();
-    }
+    if (this.hudT <= 0) { this.hudT = 0.1; this.sendHud(); }
   };
-
-  private live(dt: number) {
-    this.acc += dt * GAME_SPEED;
-    while (this.acc >= TICK) {
-      this.acc -= TICK;
-      this.tick();
-      if (this.replayF >= 0) return;
-    }
-    this.draw(this.acc / TICK, dt);
-  }
 
   private tick() {
     const s = this.s;
     this.savePrev();
-    const inp: Input = { mx: this.stick.x, mz: -this.stick.y, sprint: this.sprint, press: this.press, contain: this.contain };
+    // The stick in world axes: right is +x up the pitch, up the screen is −z (away from the camera).
+    let inp: Input | null = { mx: this.stick.x, mz: -this.stick.y, sprint: this.sprint, press: this.press };
     this.press = null;
+    if (this.auto) inp = this.autoInput();
     stepMatch(s, inp);
+    if (this.auto) this.watchUser();
     for (const e of s.ev) this.onEvent(e);
-    for (let i = 0; i < PEOPLE; i++) this.motion.update(i, s.players[i], s, TICK);
-    this.record();
-    if (s.phase === Phase.Goal && !this.replayed && !s.lastGoal?.scene && s.phaseT >= REPLAY_AT) this.startReplay();
-    if (s.phase !== Phase.Goal) this.replayed = false;
-    if (s.phase === Phase.FullTime && !this.ended && s.phaseT > 330) {
+    for (let i = 0; i < PEOPLE; i++) this.anim.update(i, s.players[i], s, TICK);
+    if (s.phase === Phase.FullTime && !this.ended && s.phaseT > 150) {
       this.ended = true;
       this.hooks.onEnd({ home: s.teams[0].name, away: s.teams[1].name, g0: s.teams[0].goals, g1: s.teams[1].goals, s });
     }
   }
 
+  /** Playing by itself: the AI moves our men; only our keeper's ball needs a word (after a moment). */
+  private autoInput(): Input | null {
+    const s = this.s, b = s.ball;
+    if (b.held < 0 || s.players[b.held].team !== 0 || s.players[b.held].actT < 50) return null;
+    this.flash = { slot: "small", at: performance.now() };
+    return { mx: 0, mz: 0, sprint: false, press: { k: "pass" } };
+  }
+
+  /** Playing by itself: what our man just did, as the button that would have done it. */
+  private watchUser() {
+    const s = this.s;
+    if (s.user < 0) return;
+    const p = s.players[s.user];
+    const act = p.act + s.user * 16;
+    if (act === this.userAct) return;
+    this.userAct = act;
+    let slot: Flash | null = null;
+    if (p.act === Act.Kick && p.kick) {
+      const k = p.kick.kind;
+      slot = p.kick.sup ? "super" : k === Kick.Shot || k === Kick.Header || k === Kick.Volley || k === Kick.Bicycle ? "big" : "small";
+    } else if (p.act === Act.Feint) slot = "trick";
+    else if (p.act === Act.Tackle || p.act === Act.Slide) slot = "big";
+    if (slot) this.flash = { slot, at: performance.now() };
+  }
+
   private onEvent(e: MatchEvent) {
     const s = this.s;
-    const you = s.user >= 0 ? s.players[s.user].team : 0;
     switch (e.t) {
-      case "kick":
-        this.lastKickTick = s.tick;
-        if (e.kind === Kick.Super) play("hard");
-        else play("kick", e.speed > 20 ? 0.8 : 1 + (s.tick % 5) * 0.06);
-        if (e.kind === Kick.Super) { this.trail.on = 70; this.trail.hot.value = 1; }
-        else if (e.kind === Kick.Shot && e.speed > 20) { this.trail.on = 40; this.trail.hot.value = 0; }
-        break;
-      case "super": {
-        this.shake = 1;
-        haptics();
-        play("super");
-        const [a, b] = TRICK_FIRE[e.trick] ?? TRICK_FIRE[Trick.Cannon];
-        this.trail.tint.value[0].set(a); this.trail.tint.value[1].set(b);
-        const name = TRICK_NAME[e.trick];
-        this.hooks.onMessage(s.players[e.p].team === you ? `СУПЕРУДАР: ${name}!` : `${name} соперника!`, true);
-        if (e.trick === Trick.Zigzag) play("zigzag");
-        break;
-      }
-      case "item":
-        play("pop");
-        this.hooks.onMessage(e.kind === Item.Melon ? "На песке арбуз 🍉 — суперудар!" : "На песке уточка 🦆 — скорость!");
-        break;
-      case "took": {
-        const mine = s.players[e.p].team === you;
-        play(e.kind === Item.Melon ? "munch" : "quack");
-        this.hooks.onMessage(e.kind === Item.Melon
-          ? (mine ? `№${s.players[e.p].num} съел арбуз: суперудар готов ⚡` : "Соперник съел арбуз!")
-          : (mine ? `№${s.players[e.p].num} поймал уточку: турбо-ноги!` : "Уточка у соперника!"));
-        break;
-      }
-      case "crab":
-        play("crab");
-        this.hooks.onMessage("Краб вышел на поле 🦀");
-        break;
-      case "pinch":
-        play("blown");
-        this.hooks.onMessage("Краб цапнул! 🦀");
-        break;
-      case "meteor":
-        play("meteor");
-        this.shake = 0.7;
-        break;
-      case "blown":
-        play("blown");
-        this.hooks.onMessage(s.players[e.p].role === "GK" ? "Вратаря снесло!" : "Снесло с ног!");
-        break;
-      case "charged":
-        if (s.players[e.p].team === you) play("charged");
-        if (s.players[e.p].team === you) this.hooks.onMessage(`№${s.players[e.p].num}: суперудар заряжен ⚡`);
-        break;
-      case "wall":
-        this.stadium.boardHit(s.ball.x, s.ball.z, e.speed);
-        if (e.speed > 4) play("boing", e.speed > 14 ? 0.8 : 1.2);
-        break;
-      case "golden":
-        play("golden");
-        this.hooks.onMessage("Золотой гол! Кто забьёт — тот победил", true);
-        break;
-      case "post": case "bar":
-        play("post");
-        this.hooks.onMessage(e.t === "post" ? "Штанга!" : "Перекладина!");
-        break;
-      case "net": {
-        const b = s.ball;
-        this.stadium.netHit(b.x > 0 ? 1 : -1, b.y, b.z, Math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz) + 8);
-        play("net");
-        break;
-      }
-      case "goal":
-        this.goalTick = s.tick;
+      case "kick": play(e.speed > 20 ? "hard" : "kick", Math.min(1, e.speed / 20)); break;
+      case "trap": if (e.high) this.anim.chest(e.p); break;
+      case "touch": break;
+      case "super": play("hard", 1); haptic("medium"); this.hooks.onMessage("СУПЕРУДАР!", true); break;
+      case "feint": if (e.p === s.user && e.beat > 0) this.hooks.onMessage("Финт!"); break;
+      case "tackle": if (e.won) play("boing", 0.6); break;
+      case "save": play("save"); if (s.players[e.p].team !== 0) this.hooks.onMessage(e.caught ? "Вратарь ловит" : "Сейв!"); break;
+      case "post": play("post"); this.hooks.onMessage("Штанга!"); break;
+      case "board": this.stadium.boardHit(e.x, e.z, e.speed); if (e.speed > 6) play("boing", Math.min(1, e.speed / 18)); break;
+      case "net": this.stadium.netHit(e.end, e.y, e.z, e.speed); play("net"); break;
+      case "goal": {
+        const ours = e.team === 0;
+        play(ours ? "goal" : "conceded");
         this.stadium.cheer(e.team);
-        play(e.team === you ? "goal" : "conceded");
-        this.hooks.onMessage(e.kind === Kick.Super ? "ГОЛ! СУПЕРУДАР!" : e.long ? "ГОЛ! Издали!" : e.kind === Kick.Header ? "ГОЛ! Пятачком!" : "ГОЛ!", true);
+        if (ours) haptic("heavy");
+        const how = s.ball.kind === Kick.Header ? " Головой!" : s.ball.kind === Kick.Bicycle ? " Через себя!" : s.ball.kind === Kick.Volley ? " С лёта!" : "";
+        this.hooks.onMessage((e.golden ? "Золотой гол!" : "ГОЛ!") + how, true);
         break;
-      case "save":
-        play("save");
-        this.hooks.onMessage(e.held ? "Вратарь забирает" : "Сейв!");
-        break;
+      }
       case "whistle":
         whistle(e.n);
-        break;
-      case "foul":
-        play("foul");
-        this.hooks.onMessage("Без правил! Играем дальше");
-        break;
-      case "feint":
-        if (e.beat >= 0) this.hooks.onMessage("Красивый финт!");
+        if (e.n === 2) this.hooks.onMessage("Золотой гол: кто забьёт — победил", true);
         break;
       default:
     }
-  }
-
-  private place(i: number, x: number, y: number, z: number, yaw: number, a: number, b: number, w: number, roll = 0, pitch = 0) {
-    const dx = x - this.camera.position.x, dz = z - this.camera.position.z;
-    this.squad.set(i, x, y, z, yaw, a, b, w, dx * dx + dz * dz < NEAR_LOD * NEAR_LOD, roll, pitch);
   }
 
   private draw(alpha: number, dt: number) {
@@ -472,246 +359,134 @@ export class MatchGame {
     this.updateCamera(dt);
     for (let i = 0; i < PEOPLE; i++) {
       const p = s.players[i];
-      const target = Math.atan2(p.hx, p.hz);
-      if (this.motion.turning(i)) this.turned[i] = 1;
-      else if (this.turned[i]) { this.turned[i] = 0; this.yaw[i] = target; }
-      else this.yaw[i] += shortest(this.yaw[i], target) * damp(13, dt);
-      // Into the bends, and over the toes when he pushes off.
-      const v = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
-      const free = p.act === Act.None;
-      const dv = dt > 0 ? (v - this.speed[i]) / dt : 0;
-      this.speed[i] = v;
-      this.roll[i] += ((free ? clamp(-shortest(this.yaw[i], target) * v * 0.075, -0.17, 0.17) : 0) - this.roll[i]) * damp(9, dt);
-      this.pitch[i] += ((free ? clamp(dv * 0.018, -0.07, 0.1) : 0) - this.pitch[i]) * damp(7, dt);
-      const pose = this.motion.pose[i];
-      this.place(i, this.px[i] + (p.x - this.px[i]) * alpha, this.pa[i] + (p.air - this.pa[i]) * alpha, this.pz[i] + (p.z - this.pz[i]) * alpha, this.yaw[i], pose.rowA, pose.rowB, pose.w, this.roll[i], this.pitch[i]);
+      const x = this.px[i] + (p.x - this.px[i]) * alpha, z = this.pz[i] + (p.z - this.pz[i]) * alpha;
+      // Turned smoothly and no faster than a man turns: no twitching on the spot.
+      const turn = shortest(this.yaw[i], Math.atan2(p.hx, p.hz)) * damp(9, dt), most = 10 * dt;
+      this.yaw[i] += Math.max(-most, Math.min(most, turn));
+      const dx = x - this.camera.position.x, dz = z - this.camera.position.z;
+      this.squad.set(i, x, 0, z, this.yaw[i], this.anim.pose[i], dx * dx + dz * dz < NEAR_LOD * NEAR_LOD);
     }
     this.squad.commit();
     const b = s.ball;
-    const x = this.pb.x + (b.x - this.pb.x) * alpha, y = this.pb.y + (b.y - this.pb.y) * alpha, z = this.pb.z + (b.z - this.pb.z) * alpha;
-    const held = b.owner >= 0 && (s.players[b.owner].act === Act.Hold || s.players[b.owner].act === Act.Catch);
-    this.placeBall(x, Math.max(y, held ? 0.9 : BALL_R), z, b.vx, b.vz, dt);
-    this.drawTrail(x, y, z, dt);
-    this.drawMarkers(alpha, dt);
+    const bx = this.pb.x + (b.x - this.pb.x) * alpha, by = this.pb.y + (b.y - this.pb.y) * alpha, bz = this.pb.z + (b.z - this.pb.z) * alpha;
+    this.placeBall(bx, Math.max(by, BALL_R), bz);
+    this.drawTrail(bx, Math.max(by, BALL_R), bz);
+    this.drawSpray(dt);
+    this.drawMarkers(alpha);
   }
 
-  private placeBall(x: number, y: number, z: number, vx: number, vz: number, dt: number) {
-    this.ball.position.set(x, y, z);
-    const v = Math.sqrt(vx * vx + vz * vz);
-    if (v > 0.1) {
-      this.tmp.set(vz / v, 0, -vx / v);
-      this.tmpQ.setFromAxisAngle(this.tmp, (v / BALL_R) * dt);
+  /** On the grass it turns by how far it went (it rolls, never slides); in the air it keeps its spin. */
+  private placeBall(x: number, y: number, z: number) {
+    const dx = x - this.lastBall.x, dz = z - this.lastBall.z, d = Math.sqrt(dx * dx + dz * dz);
+    if (d > 1e-4 && d < 3) {
+      this.tmp.set(dz / d, 0, -dx / d);
+      this.tmpQ.setFromAxisAngle(this.tmp, d / (BALL_R * BALL_SHOWN));
       this.spin.premultiply(this.tmpQ);
       this.ball.quaternion.copy(this.spin);
     }
+    this.lastBall.set(x, y, z);
+    this.ball.position.set(x, y, z);
     this.ballShadow.position.set(x - (SUN.x / SUN.y) * y, 0.02, z - (SUN.z / SUN.y) * y);
-    const k = 1 / (1 + y * 0.12);
     this.ballShadow.scale.setScalar(1 + y * 0.05);
-    (this.ballShadow.material as THREE.MeshBasicMaterial).opacity = 0.45 * k;
+    (this.ballShadow.material as THREE.MeshBasicMaterial).opacity = 0.4 / (1 + y * 0.15);
   }
 
-  private drawTrail(x: number, y: number, z: number, dt: number) {
-    const t = this.trail, n = t.x.length;
-    t.on = Math.max(0, t.on - dt * 60);
-    t.mesh.visible = t.on > 0;
-    if (!t.mesh.visible) {
-      t.x.fill(x); t.y.fill(y); t.z.fill(z);
-      return;
-    }
-    for (let i = n - 1; i > 0; i--) { t.x[i] = t.x[i - 1]; t.y[i] = t.y[i - 1]; t.z[i] = t.z[i - 1]; }
-    t.x[0] = x; t.y[0] = y; t.z[0] = z;
-    const cam = this.camera.position;
-    for (let i = 0; i < n; i++) {
-      const j = Math.min(i + 1, n - 1), h = Math.max(i - 1, 0);
-      let dx = t.x[h] - t.x[j], dy = t.y[h] - t.y[j], dz = t.z[h] - t.z[j];
-      const vx = cam.x - t.x[i], vy = cam.y - t.y[i], vz = cam.z - t.z[i];
-      const ox = dy * vz - dz * vy, oy = dz * vx - dx * vz, oz = dx * vy - dy * vx;
-      const l = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1;
-      dx = ox / l; dy = oy / l; dz = oz / l;
-      const f = 1 - i / n, w = BALL_R * 1.1 * f;
-      t.pos.set([t.x[i] + dx * w, t.y[i] + dy * w, t.z[i] + dz * w, t.x[i] - dx * w, t.y[i] - dy * w, t.z[i] - dz * w], i * 6);
-      t.fade[i * 2] = t.fade[i * 2 + 1] = f * Math.min(1, t.on / 12);
-    }
-    t.attr.needsUpdate = true;
-    t.fadeAttr.needsUpdate = true;
-  }
-
-  private drawMarkers(alpha: number, dt: number) {
-    const s = this.s;
-    const show = s.user >= 0 && s.phase !== Phase.FullTime && s.phase !== Phase.Goal;
-    this.marker.visible = show;
-    this.arrow.visible = show;
-    this.ringBack.visible = show;
-    if (s.tick % 6 === 0) this.aimAt = show ? passTarget(s, this.stick.x, -this.stick.y) : -1;
-    this.aim.visible = this.aimAt >= 0;
-    if (this.aimAt >= 0) {
-      const m = s.players[this.aimAt];
-      this.aim.position.set(this.px[m.i] + (m.x - this.px[m.i]) * alpha, 0.03, this.pz[m.i] + (m.z - this.pz[m.i]) * alpha);
-    }
-    if (show) {
-      const p = s.players[s.user];
-      const x = this.px[p.i] + (p.x - this.px[p.i]) * alpha, z = this.pz[p.i] + (p.z - this.pz[p.i]) * alpha;
-      const k = 1 + Math.sin(s.tick * 0.12) * 0.05;
-      this.marker.position.set(x, 0.03, z);
-      this.marker.scale.set(k, k, 1);
-      this.ringBack.position.set(x, 0.025, z);
-      this.ringBack.scale.set(k, k, 1);
-      this.marker.geometry.setDrawRange(0, 6 * Math.max(1, Math.round(RING_SEGMENTS * p.stamina)));
-      (this.marker.material as THREE.MeshBasicMaterial).color.set(p.stamina > 0.5 ? "#d6ff3f" : p.stamina > 0.25 ? "#fbbf24" : "#ef4444");
-      this.arrow.position.set(x, 2.32 + Math.sin(s.tick * 0.09) * 0.06, z);
-      this.arrow.rotation.y += dt * 2.4;
-    }
-    // Where a ball in the air comes down.
-    const b = s.ball;
-    let on = false;
-    if (b.owner < 0 && b.y > 2.2) {
-      const start = Math.max(0, Math.floor((s.tick - s.predFrom) / PRED_STEP));
-      for (let i = start; i < s.predN; i++) {
-        const y = s.pred[i * 3 + 1];
-        if (y < 1.5) {
-          this.landing.position.set(s.pred[i * 3], 0.03, s.pred[i * 3 + 2]);
-          on = true;
-          break;
-        }
+  /** A slide along the ground throws up the turf in front of his boots. */
+  private drawSpray(dt: number) {
+    const a = this.sprayAt;
+    for (const p of this.s.players) {
+      if (p.act !== Act.Slide || p.actT > 26 || len2(p.vx, p.vz) < 4) continue;
+      for (let k = 0; k < 3; k++) {
+        const o = this.sprayNext * 7;
+        this.sprayNext = (this.sprayNext + 1) % SPRAY;
+        const side = (Math.random() - 0.5) * 2;
+        a[o] = p.x + p.hx * 0.5 + side * 0.15; a[o + 1] = 0.05; a[o + 2] = p.z + p.hz * 0.5;
+        a[o + 3] = p.vx * 0.35 - p.hz * side * 1.2 + (Math.random() - 0.5);
+        a[o + 4] = 1.6 + Math.random() * 1.8;
+        a[o + 5] = p.vz * 0.35 + p.hx * side * 1.2 + (Math.random() - 0.5);
+        a[o + 6] = 0.45 + Math.random() * 0.3;
       }
     }
-    this.landing.visible = on;
+    for (let i = 0; i < SPRAY; i++) {
+      const o = i * 7;
+      if (a[o + 6] <= 0) continue;
+      a[o + 6] -= dt;
+      a[o + 4] -= 9.8 * dt;
+      a[o] += a[o + 3] * dt; a[o + 1] = Math.max(0.03, a[o + 1] + a[o + 4] * dt); a[o + 2] += a[o + 5] * dt;
+      const sc = a[o + 6] > 0 ? Math.min(1, a[o + 6] * 3) : 0;
+      this.sprayM.makeScale(sc, sc, sc).setPosition(a[o], a[o + 1], a[o + 2]);
+      this.spray.setMatrixAt(i, this.sprayM);
+    }
+    this.spray.instanceMatrix.needsUpdate = true;
   }
 
+  /** A super strike's fireball: a tail of glows behind it. */
+  private drawTrail(x: number, y: number, z: number) {
+    const on = this.s.ball.fire;
+    for (let i = TRAIL - 1; i > 0; i--) this.trailAt[i].copy(this.trailAt[i - 1]);
+    this.trailAt[0].set(x, y, z);
+    for (let i = 0; i < TRAIL; i++) {
+      const g = this.trail[i];
+      g.visible = on;
+      if (!on) { this.trailAt[i].set(x, y, z); continue; }
+      g.position.copy(this.trailAt[i]);
+      g.scale.setScalar(1.35 - i * 0.08);
+      (g.material as THREE.MeshBasicMaterial).opacity = 0.95 * (1 - i / (TRAIL + 2));
+    }
+  }
+
+  private drawMarkers(alpha: number) {
+    const s = this.s;
+    // Our keeper's ball: rings under the men he can throw to.
+    const k = s.ball.held >= 0 && s.players[s.ball.held].team === 0 && s.user >= 0 && this.marker.visible;
+    let n = 0;
+    for (const p of s.players) {
+      if (p.team !== 0 || p.gk || n >= this.mates.length) continue;
+      const ring = this.mates[n++];
+      ring.visible = k;
+      if (k) { ring.position.set(p.x, 0.04, p.z); ring.scale.setScalar(1 + Math.sin(s.tick * 0.15) * 0.08); }
+    }
+    if (s.user < 0 || !this.marker.visible) return;
+    const p = s.players[s.user];
+    const x = this.px[s.user] + (p.x - this.px[s.user]) * alpha, z = this.pz[s.user] + (p.z - this.pz[s.user]) * alpha;
+    this.marker.position.set(x, 0.03, z);
+    this.arrow.position.set(x, 2.25 + Math.sin(s.tick * 0.12) * 0.06, z);
+    // Who a pass would go to.
+    const sl = Math.hypot(this.stick.x, this.stick.y);
+    const m = s.ball.owner === s.user ? aimedMate(s, p, sl > 0.2 ? this.stick.x : p.hx, sl > 0.2 ? -this.stick.y : p.hz) : null;
+    this.aim.visible = !!m && s.phase === Phase.Play;
+    if (m) this.aim.position.set(m.x, 0.03, m.z);
+  }
+
+  /** A broadcast camera: high on the near touchline, following the play. */
   private updateCamera(dt: number) {
     const s = this.s, b = s.ball;
-    const cam = this.camera;
-    if (s.phase === Phase.Goal && s.lastGoal) {
-      const c = s.players[s.lastGoal.p >= 0 ? s.lastGoal.p : 0];
-      const dir = s.lastGoal.team === 0 ? 1 : -1;
-      this.camPos.lerp(this.tmp.set(c.x - dir * 6, 2.4, c.z + 7), damp(1.8, dt));
-      this.look.lerp(this.tmp.set(c.x, 1.1, c.z), damp(5, dt));
-      this.fov += (26 - this.fov) * damp(2, dt);
-    } else {
-      // Ahead of the play, more so the faster it goes.
-      const ownerV = b.owner >= 0 ? s.players[b.owner] : null;
-      const vx = ownerV ? ownerV.vx : b.vx, vz = ownerV ? ownerV.vz : b.vz;
-      const fx = b.x + clamp(vx * 0.4, -4, 4);
-      const fz = b.z + clamp(vz * 0.25, -2, 2);
-      this.focus.x += (fx - this.focus.x) * damp(2.6, dt);
-      this.focus.z += (fz - this.focus.z) * damp(2, dt);
-      const tx = clamp(this.focus.x * 0.95, -15, 15);
-      const tz = 12.5 + this.focus.z * 0.45;
-      this.camPos.x += (tx - this.camPos.x) * damp(3, dt);
-      this.camPos.y += (7.4 - this.camPos.y) * damp(1.6, dt);
-      this.camPos.z += (tz - this.camPos.z) * damp(1.6, dt);
-      this.look.lerp(this.tmp.set(this.focus.x, 0.6, this.focus.z * 0.8 - 0.6), damp(6, dt));
-      this.fov += (36 - this.fov) * damp(2, dt);
-    }
-    this.shake = Math.max(0, this.shake - dt * 1.8);
-    cam.position.copy(this.camPos);
-    if (this.shake > 0) {
-      const k = this.shake * this.shake * 0.35;
-      cam.position.x += Math.sin(this.s.tick * 1.7) * k;
-      cam.position.y += Math.cos(this.s.tick * 2.3) * k;
-    }
-    cam.lookAt(this.look);
-    if (Math.abs(cam.fov - this.fov) > 0.01) {
-      cam.fov = this.fov;
-      cam.updateProjectionMatrix();
-    }
-  }
-
-  // --- the replay ---------------------------------------------------------------------------------
-
-  private record() {
-    const s = this.s;
-    const at = (s.tick % RING) * REC;
-    const r = this.ring;
-    r[at] = s.ball.x; r[at + 1] = s.ball.y; r[at + 2] = s.ball.z;
-    for (let i = 0; i < PEOPLE; i++) {
-      const k = at + 3 + i * 7;
-      const pose = this.motion.pose[i];
-      const p = s.players[i];
-      r[k] = p.x; r[k + 1] = p.air; r[k + 2] = p.z;
-      r[k + 3] = Math.atan2(p.hx, p.hz);
-      r[k + 4] = pose.rowA; r[k + 5] = pose.rowB; r[k + 6] = pose.w;
-    }
-    this.ringTick = s.tick;
-  }
-
-  private startReplay() {
-    this.replayed = true;
-    if (this.goalTick < 0 || this.demo) return;
-    const oldest = this.ringTick - RING + 2;
-    this.replayF = Math.max(oldest, Math.min(this.goalTick - 150, this.lastKickTick - 70));
-    this.replayEnd = this.goalTick + 36;
-    const s = this.s;
-    const dir = s.ball.x > 0 ? 1 : -1;
-    // Low on the near boards, by the goal.
-    this.camPos.set(dir * (HALF_L - 5), 2.6, HALF_W + 4);
-    this.fov = 30;
-    this.look.set(s.ball.x, 1, s.ball.z);
-    this.sendHud();
-  }
-
-  private endReplay() {
-    this.replayF = -1;
-    this.last = performance.now();
-    const s = this.s;
-    const c = s.players[s.lastGoal && s.lastGoal.p >= 0 ? s.lastGoal.p : 0];
-    this.camPos.set(c.x - Math.sign(c.x || 1) * 6, 2.4, c.z + 7);
-    this.look.set(c.x, 1.3, c.z);
-    this.sendHud();
-  }
-
-  private playReplay(dt: number) {
-    this.replayF += dt * HZ * REPLAY_RATE;
-    if (this.replayF >= this.replayEnd) {
-      this.endReplay();
-      return;
-    }
-    const f0 = Math.floor(this.replayF), t = this.replayF - f0;
-    const a = (f0 % RING) * REC, c = ((f0 + 1) % RING) * REC;
-    const r = this.ring;
-    const bx = r[a] + (r[c] - r[a]) * t, by = r[a + 1] + (r[c + 1] - r[a + 1]) * t, bz = r[a + 2] + (r[c + 2] - r[a + 2]) * t;
-    this.look.lerp(this.tmp.set(bx, by * 0.7 + 0.4, bz), damp(7, dt));
+    const o = b.owner >= 0 ? s.players[b.owner] : null;
+    const vx = o ? o.vx : b.vx, vz = o ? o.vz : b.vz;
+    const fx = clamp(b.x + clamp(vx * 0.35, -3, 3), -HALF_L + 4, HALF_L - 4);
+    const fz = b.z + clamp(vz * 0.2, -1.5, 1.5);
+    this.focus.x += (fx - this.focus.x) * damp(2.4, dt);
+    this.focus.z += (fz - this.focus.z) * damp(1.8, dt);
+    this.camPos.x += (this.focus.x * 0.92 - this.camPos.x) * damp(3, dt);
+    this.camPos.y = 9.6;
+    this.camPos.z += (17 + this.focus.z * 0.45 - this.camPos.z) * damp(2, dt);
     this.camera.position.copy(this.camPos);
+    this.look.lerp(this.tmp.set(this.focus.x, 0.2, this.focus.z * 0.85 - 3.5), damp(5, dt));
     this.camera.lookAt(this.look);
-    this.camera.fov = this.fov;
-    this.camera.updateProjectionMatrix();
-    for (let i = 0; i < PEOPLE; i++) {
-      const k = a + 3 + i * 7, q = c + 3 + i * 7;
-      const yaw = r[k + 3] + shortest(r[k + 3], r[q + 3]) * t;
-      this.place(i, r[k] + (r[q] - r[k]) * t, r[k + 1] + (r[q + 1] - r[k + 1]) * t, r[k + 2] + (r[q + 2] - r[k + 2]) * t, yaw, r[k + 4], r[k + 5], r[k + 6]);
-    }
-    this.squad.commit();
-    this.placeBall(bx, Math.max(by, BALL_R), bz, (r[c] - r[a]) * HZ, (r[c + 2] - r[a + 2]) * HZ, dt * REPLAY_RATE);
-    this.drawTrail(bx, by, bz, dt);
-    this.marker.visible = false;
-    this.arrow.visible = false;
-    this.aim.visible = false;
-    this.ringBack.visible = false;
-    this.landing.visible = false;
   }
-
-  // --- housekeeping -------------------------------------------------------------------------------
 
   private sendHud() {
-    const s = this.s;
-    const u = s.user >= 0 ? s.players[s.user] : null;
-    const set = s.set;
-    const taking = !!(u && set && set.taker === u.i);
-    const hud: Hud = {
+    const s = this.s, b = s.ball;
+    const holder = b.owner >= 0 ? s.players[b.owner] : b.held >= 0 ? s.players[b.held] : null;
+    this.hooks.onHud({
       g0: s.teams[0].goals, g1: s.teams[1].goals, clock: clockText(s),
-      attack: !!(u && (s.ball.owner === u.i || taking || (s.phase === Phase.Play && s.ball.owner < 0 && !theirGroundPass(s, u.team)))),
-      setKind: taking ? set!.kind : null,
-      keeper: !!(u && u.role === "GK" && (s.ball.owner === u.i || taking) && u.act !== Act.None),
-      chipHere: !!u && !set && u.x * (u.team === 0 ? 1 : -1) > HALF_L - 9 && Math.abs(u.z) < 6,
-      power: u && u.role !== "GK" ? Math.round(u.power * 20) / 20 : 0,
-      replay: this.replayF >= 0,
+      attack: !!holder && holder.team === 0,
+      golden: s.golden,
       ended: s.phase === Phase.FullTime,
-    };
-    const key = JSON.stringify(hud);
-    if (key !== this.hudKey) {
-      this.hudKey = key;
-      this.hooks.onHud(hud);
-    }
+      power: s.power[0],
+      keeper: b.held >= 0 && s.players[b.held].team === 0 && s.user >= 0,
+      flash: this.flash && performance.now() - this.flash.at < 420 ? this.flash.slot : null,
+    });
   }
 
   private adaptDpr(real: number) {
@@ -732,3 +507,4 @@ export class MatchGame {
     }
   }
 }
+
