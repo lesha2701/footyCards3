@@ -1302,6 +1302,18 @@ export default function AdminGamesPage() {
               {field("zverobol_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
             </div>
           </AdminSection>
+          <AdminSection title="Аркада 4 на 4" group="Игры и режимы">
+            <p className="mb-3 text-xs text-slate-500">
+              Вратарь и трое с каждой стороны. Матч идёт на телефоне, счёт сервер не видит: плата одна и та же за любой
+              матч, сыгранный до конца.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              {field("arcade_match_coins", "Монет за матч")}
+              {field("arcade_daily_limit", "Наградных матчей в день")}
+              {field("arcade_hourly_limit", "Наградных матчей в час")}
+              {field("arcade_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
+            </div>
+          </AdminSection>
           <AdminSection title="Замес" group="Игры и режимы">
             <p className="mb-3 text-xs text-slate-500">
               Драка идёт на телефоне. Платим базу плюс монеты за каждую зачищенную волну; волн засчитываем не больше,

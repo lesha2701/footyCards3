@@ -45,8 +45,11 @@ from app.schemas.game import (
     FergieStartOut,
     FergieStatusOut,
     ZverobolFinishOut,
+    ArcadeFinishOut,
     ZverobolStartOut,
+    ArcadeStartOut,
     ZverobolStatusOut,
+    ArcadeStatusOut,
     ZamesFinishIn,
     ZamesFinishOut,
     ZamesInfoOut,
@@ -96,6 +99,7 @@ from app.services import (
     one_on_one_service,
     fergie_service,
     zverobol_service,
+    arcade_service,
     zames_service,
     target_range_service,
     otvetka_service,
@@ -377,6 +381,29 @@ async def zverobol_start(db: AsyncSession = Depends(get_db), user: User = Depend
 async def zverobol_finish(session_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"zverobol_finish:{user.id}", max_calls=20, window_seconds=60)
     return await zverobol_service.finish(db, user, session_id)
+
+
+@router.get("/arcade/status", response_model=ArcadeStatusOut)
+async def arcade_status(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await arcade_service.status(db, user)
+
+
+@router.post("/arcade/stars-invoice", response_model=StarsInvoiceCreateOut)
+async def arcade_stars(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"arcade_stars:{user.id}", max_calls=10, window_seconds=60)
+    return await shop_product_service.create_invoice(db, user, *await arcade_service.extra_stars_order(db, user))
+
+
+@router.post("/arcade/start", response_model=ArcadeStartOut)
+async def arcade_start(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"arcade_start:{user.id}", max_calls=20, window_seconds=60)
+    return await arcade_service.start(db, user)
+
+
+@router.post("/arcade/{session_id}/finish", response_model=ArcadeFinishOut)
+async def arcade_finish(session_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"arcade_finish:{user.id}", max_calls=20, window_seconds=60)
+    return await arcade_service.finish(db, user, session_id)
 
 
 # --- «Ферги Тайм» ---

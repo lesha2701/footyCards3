@@ -98,8 +98,10 @@ Main features:
   may depend on it). The 11-a-side «Ферги Тайм» (`lib/match3d`, `components/match3d`) is
   unlinked; its code stays for the arena's set-piece scene, the full game is in the branch
   `archive/fergie-time-2026-12-04`;
-- «Аркада 4 на 4» (`/play/arcade` in «Играть», no server yet, so no limits and no rewards;
-  dev page `frontend/arcade-lab.html`): a keeper and three a side, portrait, camera behind the side;
+- «Аркада 4 на 4» (`/play/arcade` in «Играть», `arcade_service.py` — «Зверобол»'s twin: a flat
+  fee for a match played to the end, `arcade_*` GameConfig caps, one more for Stars
+  "arcade_match:1"; a one-minute match, `MATCH_SECONDS`, so `MIN_SECONDS` 55; dev page
+  `frontend/arcade-lab.html`): a keeper and three a side, portrait, camera behind the side;
   `lib/arcade` is «Хрюкбол»'s pure 60 Hz engine grown apart (quantized input — 16
   directions, gears walk / run / sprint —, a stride cycle per man (`Player.cyc`, the clip frame
   on screen, `STRIDE` = the clip's own metres) with the ball touched on its contact frame and
