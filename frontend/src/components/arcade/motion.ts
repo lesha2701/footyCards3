@@ -4,14 +4,16 @@
  * nothing here feeds back into the simulation. */
 import { CELEBRATIONS, type Moves, type Strike } from "@/components/oneOnOne/moves";
 import { SLIDE_LEN, windupOf } from "@/lib/arcade/actions";
-import { Act, FROM_SLIDE, HZ, Kick, WALK_DRIBBLE, touchFoot, type MatchState, type Player } from "@/lib/arcade/core";
+import { Act, FROM_SLIDE, HZ, Kick, type MatchState, type Player } from "@/lib/arcade/core";
 
 import { BAKE_FPS, type Baked } from "@/components/match3d/baked";
 
 const FADE = 0.2;
-/** A run, a sprint or a sidestep lasts at least this long (s): a body doesn't
- * change gait every other step. */
-const GAIT_MIN = 0.28;
+/** Between the strides: a cut on the same beat, not a cross-fade that skates. */
+const STEP_FADE = 0.06;
+/** A sidestep or a backpedal lasts at least this long (s); the forward gaits
+ * come from the engine, which has its own hysteresis. */
+const GAIT_MIN = 0.12;
 const QUICK = 0.08;
 /** The slide clip (s): where he plants for it, where he starts to get up, and
  * where he is on his feet and running again. */
@@ -21,12 +23,10 @@ const SLIDE_OUT = 1.6;
 /** When the ball leaves the hands or the foot in the match's own clips (s). */
 const CONTACT: Record<string, number> = { throw_in: 0.68, penalty: 0.73, gk_throw: 1.53, gk_roll: 1.13, gk_dropkick: 2.1 };
 
-/** When each foot is furthest forward in the loops a man carries the ball in (s). */
-const FOOT_AT: Record<string, { r: number; l: number }> = {
-  run: { r: 0.55, l: 0.18 }, sprint: { r: 0.42, l: 0.15 }, dribble_jog: { r: 0.7, l: 0.18 },
-};
-/** How hard the loop is pulled on to the engine's touch count (1/s). */
-const LOCK = 7;
+/** The engine's gaits and their loops: the frame shown is the engine's stride
+ * cycle (`Player.cyc`) times the loop's length, so the feet are wherever the
+ * ground he covered puts them. */
+const GAIT_CLIP = ["", "dribble_jog", "run", "sprint"];
 
 /** Natural speed of the loops (m/s). */
 export type Paces = { run: number; sprint: number; back: number; dribble: number };
@@ -168,15 +168,7 @@ export class Motion {
     const along = (p.vx * p.hx + p.vz * p.hz) / v;
     const across = (p.hx * p.vz - p.hz * p.vx) / v;
     const has = s.ball.owner === p.i;
-    if (has) {
-      // Walking it, the close-control take. At a pace he runs like anybody
-      // else, or his feet would skate: the takes were played at under 2 m/s.
-      if (v < (this.clip[p.i] === "dribble_jog" ? WALK_DRIBBLE : WALK_DRIBBLE - 0.3) && this.has("dribble_jog")) {
-        return { name: "dribble_jog", loop: true, speed: Math.max(0.8, Math.min(2, v / this.paces.dribble)), fade: FADE };
-      }
-      if (v > (this.clip[p.i] === "sprint" ? 5.9 : 6.5)) return { name: "sprint", loop: true, speed: v / this.paces.sprint, fade: FADE };
-      return { name: "run", loop: true, speed: Math.max(0.55, v / this.paces.run), fade: FADE };
-    }
+    if (has) return this.forward(p);
     if (along < -0.45 && v < 6.5) return { name: "run_back", loop: true, speed: v / this.paces.back, fade: FADE };
     if (Math.abs(across) > 0.72 && v < 5.5) {
       const side = across > 0 ? "r" : "l";
@@ -185,9 +177,13 @@ export class Motion {
       return { name, loop: true, speed: Math.max(0.8, v / 3.6), fade: FADE };
     }
     if (p.faceBall && v < 3.2 && p.duty === 1 && this.has("jockey")) return { name: "jockey", loop: true, speed: 1, fade: FADE };
-    // Up into a sprint later than down out of it.
-    if (v > (this.clip[p.i] === "sprint" ? 5.9 : 6.5)) return { name: "sprint", loop: true, speed: v / this.paces.sprint, fade: FADE };
-    return { name: "run", loop: true, speed: Math.max(0.55, v / this.paces.run), fade: FADE };
+    return this.forward(p);
+  }
+
+  /** Running the way he faces: the engine's gait, on the engine's stride. */
+  private forward(p: Player): Pick {
+    const name = GAIT_CLIP[p.gait] || "run";
+    return { name: this.has(name) ? name : "run", loop: true, speed: 0, fade: STEP_FADE };
   }
 
   private enter(i: number, pick: Pick) {
@@ -250,24 +246,10 @@ export class Motion {
       }
       if (pick.name !== this.clip[i]) { this.step(i, dt, Math.max(0.55, pick.speed)); return; }
     }
+    // The forward loops don't play at a speed: their frame is his stride.
+    const r = this.baked.rows[this.clip[i]];
+    if (!this.held[i] && r && GAIT_CLIP.includes(this.clip[i]) && p.gait !== 0) this.t[i] = p.cyc * r.duration;
     this.step(i, dt, pick.speed);
-    if (s.ball.owner === i) this.lockStride(i, p);
-  }
-
-  /** The stride follows the ball: his foot is at it on the engine's touch. */
-  private lockStride(i: number, p: Player) {
-    const name = this.clip[i], at = FOOT_AT[name];
-    if (!at || p.act !== Act.None || this.fade[i] < 1) return;
-    const r = this.baked.rows[name];
-    if (!r) return;
-    const u = 1 - p.touch / p.touchLen;
-    const walking = name === "dribble_jog";
-    const span = walking ? r.duration / 2 : r.duration;
-    const want = (walking ? at.l : touchFoot(p) > 0 ? at.r : at.l) + u * span;
-    let d = (want - this.t[i]) % span;
-    if (d > span / 2) d -= span;
-    if (d < -span / 2) d += span;
-    this.t[i] += d * Math.min(1, LOCK / HZ);
   }
 
   /** The officials: only ever walking or running. */

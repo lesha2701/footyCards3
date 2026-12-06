@@ -1,5 +1,5 @@
 /**
- * «Аркада 3 на 3» (arcade): the state of a short arcade match, a keeper and
+ * «Аркада 4 на 4» (arcade): the state of a short arcade match, a keeper and
  * three a side on a small grass pitch walled in by boards (the ball never goes
  * out), no offside, no fouls, one super strike per side charged by play.
  * Grown from «Хрюкбол» (lib/pigball), which grew from «Ферги Тайм».
@@ -120,13 +120,22 @@ export type Player = {
   stamina: number;
   /** His pace going into a feint (m/s): it only sells at a walk. */
   runUp: number;
-  /** Next ball touch in the dribble (ticks). */
+  /** Ticks left of the ball's roll to his next touch in the dribble. */
   touch: number;
-  /** The length of this count, ticks. */
+  /** The length of that roll, ticks. */
   touchLen: number;
   /** Where the last touch left the ball from. */
   touchX: number;
   touchZ: number;
+  /** The roll that touch gave it: how far it goes (m) and along which line,
+   * and which way he himself was going then. */
+  touchU: number; tux: number; tuz: number; pux: number; puz: number;
+  /** The gait he was in at that touch: a new gait plans a new roll. */
+  touchGait: number;
+  /** His stride: the gait (`Gait`) and how far into its cycle he is (0..1),
+   * this tick and the last. The legs on screen are this number, not a guess
+   * from his speed, so a foot that lands stays where it landed. */
+  gait: number; cyc: number; cycPrev: number;
   /** Ticks left of a run in behind, offside if the pass comes late. */
   dash: number;
   /** Attacking runs. */
@@ -304,7 +313,7 @@ export type Setup = {
   level?: 0 | 1 | 2;
   /** Each side's super strikes by slot (else `TRICK_OF_SLOT`). */
   tricks?: readonly [readonly Trick[], readonly Trick[]];
-  /** The match's length in game seconds (else `MATCH_SECONDS`). */
+  /** The match's length on the clock (s), `MATCH_SECONDS` if not given. */
   seconds?: number;
 };
 
@@ -337,14 +346,14 @@ export type Scout = {
 };
 
 export type MatchState = {
+  /** The match's length on the clock (s), from the setup. */
+  length: number;
   tick: number;
   rng: number;
   phase: Phase;
   phaseT: number;
   /** Seconds of the clock since kick-off. */
   clock: number;
-  /** Game seconds to the final whistle (a level score goes on to a golden goal). */
-  length: number;
   /** Level at full time: the next goal wins. */
   golden: boolean;
   players: Player[];
@@ -438,10 +447,22 @@ export function segDist2(ax: number, az: number, bx: number, bz: number, px: num
 
 export const dirOf = (team: 0 | 1) => (team === 0 ? 1 : -1);
 
-/** Under this pace (m/s) a man walks the ball; above it he runs with it. */
 /** `Player.sub` of a Getup that comes out of a slide. */
 export const FROM_SLIDE = 9;
+/** Under this pace (m/s) a man walks the ball; above it he runs with it. */
 export const WALK_DRIBBLE = 2.4;
+/** The stride he is in: standing, walking the ball (the close-control take),
+ * running, sprinting. */
+export const Gait = { Still: 0, Walk: 1, Run: 2, Sprint: 3 } as const;
+/** How far one cycle of each gait's clip carries him (m): the clip's own pace
+ * times its length (dribble_jog 1.13 m/s × 0.967 s, run 4.04 × 0.733,
+ * sprint 5.17 × 0.567). He advances his cycle by the ground he covers over
+ * this, so faster only ever means quicker feet, never skating ones. */
+export const STRIDE = [1, 1.09, 2.96, 2.93];
+/** Where in a cycle the foot meets the ball (0..1): walking it, both feet in
+ * turn; running, once a cycle with his own foot. */
+export const touchAt = (p: Player, second: boolean) =>
+  p.gait === Gait.Walk ? (second ? 0.72 : 0.19) : touchFoot(p) > 0 ? 0.74 : 0.25;
 /** Which foot he plays it with: 1 right, −1 left. One man in four is left-footed. */
 export const touchFoot = (p: Player) => (p.i % 4 === 3 ? -1 : 1);
 export const speedOf = (b: Ball) => Math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz);
@@ -671,7 +692,7 @@ export function freshState(setup: Setup, players: Player[]): MatchState {
   const scout = (): Scout => ({ feints: [0, 0, 0, 0], through: 0, flank: 0, threat: new Array(SIDE).fill(0) });
   const team = (name: string, rating: number): Team => ({ name, rating, goals: 0, shots: 0, onTarget: 0, passes: 0, passesOk: 0, corners: 0, fouls: 0, possTicks: 0, tackles: 0, supers: 0 });
   return {
-    tick: 0, rng: setup.seed | 0, phase: Phase.Kickoff, phaseT: 0, clock: 0, length: setup.seconds ?? MATCH_SECONDS, golden: false,
+    length: setup.seconds ?? MATCH_SECONDS, tick: 0, rng: setup.seed | 0, phase: Phase.Kickoff, phaseT: 0, clock: 0, golden: false,
     players,
     ball: { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, sz: 0, owner: -1, last: -1, kick: Kick.None, kicker: -1, to: -1, since: 0, inNet: false, fromX: 0, fromZ: 0, roll: 0, trick: Trick.None, trickT: 0, trickV: 0, aimX: 0, aimZ: 0, trickA: 0, trickB: 0 },
     energy: [0, 0],

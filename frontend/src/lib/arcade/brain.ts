@@ -27,7 +27,7 @@ export const FORMATIONS: Record<"diamond", Slot[]> = {
 };
 
 const JOG = 3.8;
-const RUN = 6;
+const RUN = 5.2;
 /** A carrier under this pace (m/s) for a while after his touch is standing on it. */
 const STILL = 2.2;
 const STILL_AFTER = 50;

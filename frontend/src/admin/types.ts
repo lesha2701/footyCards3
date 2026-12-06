@@ -640,6 +640,10 @@ export interface GameConfig {
   zverobol_daily_limit: number;
   zverobol_hourly_limit: number;
   zverobol_extra_stars: number;
+  arcade_match_coins: number;
+  arcade_daily_limit: number;
+  arcade_hourly_limit: number;
+  arcade_extra_stars: number;
   zames_base_coins: number;
   zames_wave_coins: number;
   zames_max_waves: number;

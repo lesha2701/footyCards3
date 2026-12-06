@@ -1,4 +1,4 @@
-/** The sounds of «Аркада 3 на 3» (those of «Хрюкбол»), all synthesised with
+/** The sounds of «Аркада 4 на 4» (those of «Хрюкбол»), all synthesised with
  * Web Audio (no files): a cartoon thump for a kick, a «боинг» off the boards,
  * the whoosh and zap of the super strike, a slide whistle for a man knocked
  * down, a fanfare for a goal, a sad trombone for one let in, and a surf-pop loop under

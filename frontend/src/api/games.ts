@@ -314,6 +314,37 @@ export async function finishZverobol(sessionId: number): Promise<ZverobolFinish>
   return data;
 }
 
+// --- «Аркада 4 на 4» ---
+
+export async function startArcade(): Promise<{ session_id: number; bonus: boolean }> {
+  const { data } = await api.post<{ session_id: number; bonus: boolean }>("/games/arcade/start");
+  return data;
+}
+
+export type ArcadeFinish = { reward_coins: number; new_balance: number; daily_cap_reached: boolean; bonus_matches: number };
+
+/** «Аркада 4 на 4»: rewarded matches left today / this hour, bought ones, the price of one more. */
+export type ArcadeStatus = {
+  daily_limit: number; daily_left: number; hourly_limit: number; hourly_left: number;
+  retry_after_seconds: number; bonus_matches: number; extra_stars: number; match_coins: number;
+};
+
+export async function fetchArcadeStatus(): Promise<ArcadeStatus> {
+  const { data } = await api.get<ArcadeStatus>("/games/arcade/status");
+  return data;
+}
+
+/** One more rewarded match: a Telegram Stars invoice (pay via payShopWithStars). */
+export async function createArcadeStarsInvoice(): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>("/games/arcade/stars-invoice");
+  return data;
+}
+
+export async function finishArcade(sessionId: number): Promise<ArcadeFinish> {
+  const { data } = await api.post<ArcadeFinish>(`/games/arcade/${sessionId}/finish`);
+  return data;
+}
+
 // --- «Ферги Тайм» ---
 
 export async function startFergieTime(): Promise<{ session_id: number }> {

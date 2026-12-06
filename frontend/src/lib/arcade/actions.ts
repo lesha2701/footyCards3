@@ -8,7 +8,7 @@ import {
 } from "./core";
 
 /** His top speed (m/s): tired legs lose up to a sixth of it. */
-export const sprintOf = (p: Player) => (7.1 + p.pace * 1.5) * (0.84 + 0.16 * Math.min(1, p.stamina / 0.35)) * (p.boost > 0 ? 1.28 : 1);
+export const sprintOf = (p: Player) => (6.3 + p.pace * 1.2) * (0.84 + 0.16 * Math.min(1, p.stamina / 0.35)) * (p.boost > 0 ? 1.28 : 1);
 
 /** Windups: ticks from the decision to the foot meeting the ball. */
 const WINDUP: Partial<Record<Kick, number>> = {

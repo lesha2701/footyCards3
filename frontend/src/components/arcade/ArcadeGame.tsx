@@ -1,4 +1,4 @@
-/** «Аркада 3 на 3» on screen, the phone upright: the loading, the controls
+/** «Аркада 4 на 4» on screen, the phone upright: the loading, the controls
  * and the HUD over the canvas, the final whistle. A dev prototype: no server,
  * no rewards. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -229,8 +229,8 @@ export default function ArcadeGame({ onExit, demo = false, onGame, onKickOff, on
         {stage === "intro" && (
           <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, background: "linear-gradient(180deg, #0f2740 0%, #1d4a6e 45%, #2f7a3a 46%, #24612e 100%)", color: "#1b2a3a" }}>
             <div style={{ maxWidth: 440, textAlign: "center", padding: "14px 18px", borderRadius: 18, background: "rgba(255,255,255,.78)", boxShadow: "0 6px 24px rgba(0,0,0,.18)" }}>
-              <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.7 }}>{SETUP.home} — {SETUP.away} · 3 на 3 с вратарями · 1 минута</div>
-              <div style={{ fontSize: 26, fontWeight: 900, margin: "4px 0" }}>Аркада 3 на 3</div>
+              <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.7 }}>{SETUP.home} — {SETUP.away} · 4 на 4 с вратарями · 1 минута</div>
+              <div style={{ fontSize: 26, fontWeight: 900, margin: "4px 0" }}>Аркада 4 на 4</div>
               <div style={{ fontSize: 13, lineHeight: 1.4, textAlign: "left" }}>
                 Без аутов и офсайдов — мяч отскакивает от бортов. Стик слева: чуть наклонил — шаг, дальше — бег, до края — рывок. <b>Пас</b> и <b>Разрез</b> идут тому, кто в стороне стика. <b>Удар</b>: держи — сильнее. В обороне — <b>Подкат</b>: попал — соперник оглушён, промахнулся — лежишь сам. Пасы, отборы и удары в створ копят <b>суперудар ⚡</b> — «Молнию», которую вратарю почти не взять. Ничья — золотой гол.
               </div>

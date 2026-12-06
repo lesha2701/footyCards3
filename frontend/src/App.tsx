@@ -137,7 +137,7 @@ const TargetRangePage = lazy(() => import("@/pages/TargetRangePage"));
 const OneOnOnePage = lazy(() => import("@/pages/OneOnOnePage"));
 const OtvetkaPage = lazy(() => import("@/pages/OtvetkaPage"));
 const TeamEpisodesLabPage = lazy(() => import("@/pages/TeamEpisodesLabPage"));
-const ArcadeLabPage = lazy(() => import("@/pages/ArcadeLabPage"));
+const ArcadePage = lazy(() => import("@/pages/ArcadePage"));
 const ZverobolPage = lazy(() => import("@/pages/ZverobolPage"));
 const FreeKickChallengePage = lazy(() => import("@/pages/FreeKickChallengePage"));
 const HangmanGamePage = lazy(() => import("@/pages/HangmanGamePage"));
@@ -428,7 +428,8 @@ export default function App() {
         <Route path="/play/zames" element={<ZamesPage />} />
         <Route path="/play/target-range" element={<TargetRangePage />} />
         {import.meta.env.DEV && <Route path="/play/team-lab" element={<TeamEpisodesLabPage />} />}
-        {import.meta.env.DEV && <Route path="/play/arcade-lab" element={<ArcadeLabPage />} />}
+        <Route path="/play/arcade" element={<ArcadePage />} />
+        <Route path="/play/arcade-lab" element={<Navigate to="/play/arcade" replace />} />
         <Route path="/play/zverobol" element={<ZverobolPage />} />
         <Route path="/play/arcade-toon" element={<Navigate to="/play/zverobol" replace />} />
         <Route path="/play/free-kick/challenge" element={<FreeKickChallengePage />} />

@@ -29,9 +29,8 @@ from app.schemas.game import ZverobolFinishOut, ZverobolStartOut, ZverobolStatus
 from app.services.game_config_service import get_config
 from app.services.wallet_service import credit_coins, lock_user_for_update
 
-# lib/arcade MATCH_SECONDS: 60 s of game time at 60 ticks a second,
-# plus the kick-off and the goals' pauses.
-MIN_SECONDS = 50
+# lib/arcade: a minute of game time (60 ticks a second), plus the goals' pauses.
+MIN_SECONDS = 55
 
 
 def _now() -> datetime:
