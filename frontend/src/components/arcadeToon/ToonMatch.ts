@@ -30,14 +30,18 @@ const KEEPER_KITS: [Kit, Kit] = [
 ];
 
 const PEOPLE = SIDE * 2;
-/** Heroes drawn bigger than the engine's men: they have to read on a phone. */
-const HERO_SCALE = 1.18;
-const BALL_SHOWN = 2.1;
+/** Heroes drawn a little under the engine's men: the whole side has to fit on a phone. */
+const HERO_SCALE = 0.92;
+const BALL_SHOWN = 1.9;
+/** The ring in the side's colour under every man (home red, away blue). */
+const TEAM_RING = ["#ff2e3a", "#2f7bff"];
 const DPR_MAX = 2;
 const RING_SEGMENTS = 64;
 const CAM_BACK = 11.5;
 const CAM_UP = 12.5;
-const CAM_AHEAD = 4;
+const CAM_AHEAD = 2.5;
+/** Of the ball's way across, how much the camera slides and how much it turns. */
+const CAM_SLIDE = 0.8;
 const CAM_FOV = 60;
 const TOUCH_REACH = 52;
 /** From this pace (m/s) a man leaves speed lines. */
@@ -116,6 +120,9 @@ export class ToonMatch {
   private readonly camera = new THREE.PerspectiveCamera(CAM_FOV, 0.5, 0.5, 400);
   private readonly field: Field;
   private readonly rigs: Rig[] = [];
+  private readonly rings: THREE.Mesh[] = [];
+  /** On a narrow (upright) screen the camera sits higher and sees wider: 1 on a wide one. */
+  private reach = 1;
   private readonly anims: Animator[] = [];
   private readonly fx: Fx;
   private readonly sky: THREE.Texture;
@@ -178,6 +185,10 @@ export class ToonMatch {
       const rig = makeHero(CAST[team][slot], kit, slot === 0);
       rig.root.scale.setScalar(HERO_SCALE);
       this.scene.add(rig.root, rig.shadow);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.62, 28), new THREE.MeshBasicMaterial({ color: TEAM_RING[team], transparent: true, opacity: 0.9, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      this.scene.add(ring);
+      this.rings.push(ring);
       this.rigs.push(rig);
       this.anims.push(new Animator(rig));
     }
@@ -227,6 +238,8 @@ export class ToonMatch {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // Upright the view is narrow: back off and up so both touchlines still show.
+    this.reach = clamp(0.8 / (w / h || 1), 1, 1.6);
   }
 
   act(press: Press) {
@@ -440,6 +453,8 @@ export class ToonMatch {
       rig.root.rotation.y = this.yaw[i];
       rig.shadow.position.set(x, 0.015, z);
       rig.shadow.scale.setScalar(HERO_SCALE * (p.act === Act.Down || p.act === Act.Slide ? 1.5 : 1) / (1 + air));
+      this.rings[i].position.set(x, 0.02, z);
+      this.rings[i].scale.setScalar(HERO_SCALE);
       an.update(p, dt, s.ball.owner === i && p.role === "GK");
       const v = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
       if (an.step) this.fx.puff(x - p.hx * 0.2, 0.12, z - p.hz * 0.2, v > SPRINT_LINES ? 0.55 : 0.38, 0.4, -p.vx * 0.08, 0.5, -p.vz * 0.08);
@@ -562,12 +577,17 @@ export class ToonMatch {
       const fz = b.z + clamp(vz * 0.2, -2, 2);
       this.focus.x += (fx - this.focus.x) * damp(3, dt);
       this.focus.z += (fz - this.focus.z) * damp(2.4, dt);
-      const cx = clamp(this.focus.x, -HALF_L + 5, HALF_L - 3);
-      const cz = clamp(this.focus.z * 0.7, -HALF_W + 5.5, HALF_W - 5.5);
-      this.camPos.x += (cx - CAM_BACK - this.camPos.x) * damp(3.2, dt);
-      this.camPos.y += (CAM_UP - this.camPos.y) * damp(1.6, dt);
-      this.camPos.z += (cz - this.camPos.z) * damp(2.6, dt);
-      this.look.lerp(this.tmp.set(cx + CAM_AHEAD, 0, cz), damp(6, dt));
+      // Follows the ball all the way to either touchline: it slides part of the
+      // way across and turns for the rest, so the side of the pitch the ball is
+      // on comes into view; further back and higher on a narrow screen.
+      const cx = clamp(this.focus.x, -HALF_L + 4, HALF_L - 4);
+      const lz = clamp(this.focus.z * 0.85, -HALF_W + 2, HALF_W - 2);
+      const back = CAM_BACK * (1 + (this.reach - 1) * 0.25), up = CAM_UP * (1 + (this.reach - 1) * 0.55);
+      fov = CAM_FOV + (this.reach - 1) * 34;
+      this.camPos.x += (cx - back - this.camPos.x) * damp(3.2, dt);
+      this.camPos.y += (up - this.camPos.y) * damp(1.6, dt);
+      this.camPos.z += (lz * CAM_SLIDE - this.camPos.z) * damp(2.6, dt);
+      this.look.lerp(this.tmp.set(cx + CAM_AHEAD, 0, lz), damp(5, dt));
     }
     this.shake = Math.max(0, this.shake - dt * 1.8);
     cam.position.copy(this.camPos);
