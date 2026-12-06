@@ -392,6 +392,12 @@ async def fergie_stars(db: AsyncSession = Depends(get_db), user: User = Depends(
     return await shop_product_service.create_invoice(db, user, *await fergie_service.extra_stars_order(db, user))
 
 
+@router.post("/fergie-time/arena-invoice/{arena}", response_model=StarsInvoiceCreateOut)
+async def fergie_arena_stars(arena: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"fergie_stars:{user.id}", max_calls=10, window_seconds=60)
+    return await shop_product_service.create_invoice(db, user, *await fergie_service.arena_order(db, user, arena))
+
+
 @router.post("/fergie-time/start", response_model=FergieStartOut)
 async def fergie_start(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"fergie_start:{user.id}", max_calls=20, window_seconds=60)

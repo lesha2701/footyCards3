@@ -658,6 +658,7 @@ class GameConfigOut(BaseModel):
     fergie_daily_limit: int = 5
     fergie_hourly_limit: int = 2
     fergie_extra_stars: int = 1
+    fergie_snow_arena_stars: int = 49
     zames_base_coins: int = 40
     zames_wave_coins: int = 20
     zames_max_waves: int = 6
@@ -1637,6 +1638,7 @@ class GameConfigUpdate(BaseModel):
     fergie_daily_limit: Optional[int] = Field(default=None, ge=0)
     fergie_hourly_limit: Optional[int] = Field(default=None, ge=0)
     fergie_extra_stars: Optional[int] = Field(default=None, ge=1)
+    fergie_snow_arena_stars: Optional[int] = Field(default=None, ge=0)
     zames_base_coins: Optional[int] = Field(default=None, ge=0)
     zames_wave_coins: Optional[int] = Field(default=None, ge=0)
     zames_max_waves: Optional[int] = Field(default=None, ge=1, le=50)

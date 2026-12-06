@@ -18,12 +18,59 @@ export type Merged = {
   index: Uint32Array;
 };
 
-export type ClipRow = { first: number; count: number; duration: number };
+/** `contact`: for a carrying loop, the time (s) his touching foot meets the ball. */
+export type ClipRow = { first: number; count: number; duration: number; contact?: number };
+
+/** A carrying loop made of a locomotion clip: one foot — his strong one — plays
+ * the ball once a cycle, a push with the laces / outside as in the real game
+ * (and in the big football games' per-foot dribble sets), instead of a take
+ * that taps it between both insides. `push` scales the swing (1 at a run). */
+export type Touch = { foot: "Right" | "Left"; push: number };
 /** `columns` frames side by side: phones cap a texture's side at 4096, and the
  * clips are longer than that as one column. */
-export type Baked = { texture: THREE.DataTexture; rows: Record<string, ClipRow>; height: number; columns: number };
+export type Baked = {
+  texture: THREE.DataTexture; rows: Record<string, ClipRow>; height: number; columns: number;
+  /** The bones by name, and where each joint is in the bind pose (x, y, z per bone):
+   * enough to find a joint of any baked frame on the CPU (`jointAt`). */
+  bones: string[]; bind: Float32Array;
+};
+
+/** A drawn pose: up to four baked frames (`r`) and their weights (`w`, summing
+ * to one) — a loop between two frames, a sideways loop blended in, a fade. */
+export type Pose = { r: number[]; w: number[] };
+
+type Vec = { x: number; y: number; z: number; set: (x: number, y: number, z: number) => unknown };
+
+/** Where joint `bone` is (model space, m) in one baked frame. */
+export function jointRow<T extends Vec>(baked: Baked, row: number, bone: number, out: T): T {
+  const d = baked.texture.image.data as unknown as Float32Array;
+  const width = baked.texture.image.width, frame = baked.bones.length * 3;
+  const bx = baked.bind[bone * 3], by = baked.bind[bone * 3 + 1], bz = baked.bind[bone * 3 + 2];
+  let at = (Math.floor(row / baked.columns) * width + (row % baked.columns) * frame + bone * 3) * 4;
+  const x = d[at] * bx + d[at + 1] * by + d[at + 2] * bz + d[at + 3];
+  at += 4;
+  const y = d[at] * bx + d[at + 1] * by + d[at + 2] * bz + d[at + 3];
+  at += 4;
+  const z = d[at] * bx + d[at + 1] * by + d[at + 2] * bz + d[at + 3];
+  out.set(x, y, z);
+  return out;
+}
+
+const scratch = new THREE.Vector3();
+
+/** Where joint `bone` is (model space, m) in a drawn pose. */
+export function jointAt(baked: Baked, pose: Pose, bone: number, out: THREE.Vector3): THREE.Vector3 {
+  let x = 0, y = 0, z = 0;
+  for (let k = 0; k < 4; k++) {
+    if (pose.w[k] <= 0) continue;
+    jointRow(baked, pose.r[k], bone, scratch);
+    x += scratch.x * pose.w[k]; y += scratch.y * pose.w[k]; z += scratch.z * pose.w[k];
+  }
+  return out.set(x, y, z);
+}
 
 const ATLAS_WIDTH = 2048;
+const UP = new THREE.Vector3(0, 1, 0);
 
 /** skin, shirt, shorts, socks, hair, the rest (boots). */
 export const partOf = (name: string) =>
@@ -196,7 +243,10 @@ export function simplify(m: Merged, target: number): Merged {
 }
 
 /** The bone palettes of every clip, row by row (a 3×4 matrix = 3 texels). */
-export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>, boneNames: string[]): Baked {
+/** `turns`: degrees to turn a whole clip about the vertical, round the hips —
+ * for a take whose body faces another way than every other clip's (a blend
+ * between two opposite bodies squashes the model flat). */
+export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>, boneNames: string[], touches: Record<string, Touch> = {}, turns: Record<string, number> = {}): Baked {
   const model = cloneSkinned(gltf.scene);
   const mixer = new THREE.AnimationMixer(model);
   const byName = new Map<string, THREE.Bone>();
@@ -211,6 +261,8 @@ export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>
   const skeleton = (mesh as unknown as THREE.SkinnedMesh).skeleton;
   const restInv = boneNames.map((n) => skeleton.boneInverses[skeleton.bones.findIndex((b) => b.name === n)]);
 
+  const hips = [...byName.values()].find((b) => /Hips$/.test(b.name));
+  const wq = new THREE.Quaternion(), tq = new THREE.Quaternion();
   const rows: Baked["rows"] = {};
   let height = 0;
   for (const [name, clip] of Object.entries(clips)) {
@@ -230,9 +282,17 @@ export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>
     action.clampWhenFinished = true;
     action.play();
     const { first, count } = rows[name];
+    const touch = touches[name] ? toucher(model, byName, mixer, clip, touches[name]) : null;
+    if (touch) rows[name].contact = touch.contact;
     for (let r = 0; r < count; r++) {
       mixer.setTime(Math.min(clip.duration - 1e-4, r / BAKE_FPS));
       model.updateMatrixWorld(true);
+      if (turns[name] && hips) {
+        hips.getWorldQuaternion(wq);
+        hips.quaternion.multiply(tq.setFromAxisAngle(UP.clone().applyQuaternion(wq.invert()), (turns[name] * Math.PI) / 180));
+        hips.updateMatrixWorld(true);
+      }
+      touch?.apply(r / BAKE_FPS);
       const row = first + r;
       let at = (Math.floor(row / columns) * width + (row % columns) * frame) * 4;
       for (let b = 0; b < bones.length; b++) {
@@ -248,5 +308,68 @@ export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>
   const texture = new THREE.DataTexture(data, width, lines, THREE.RGBAFormat, THREE.FloatType);
   texture.minFilter = texture.magFilter = THREE.NearestFilter;
   texture.needsUpdate = true;
-  return { texture, rows, height, columns };
+  const bind = new Float32Array(bones.length * 3);
+  const inv = new THREE.Matrix4();
+  restInv.forEach((r, b) => {
+    const e = inv.copy(r).invert().elements;
+    bind[b * 3] = e[12]; bind[b * 3 + 1] = e[13]; bind[b * 3 + 2] = e[14];
+  });
+  return { texture, rows, height, columns, bones: boneNames, bind };
+}
+
+/** Degrees of the push at its peak: the thigh up, the knee opened, the toe
+ * down (laces) and turned in (the outside of the boot), and how long (s) on
+ * each side of the contact it takes. */
+const PUSH = { hip: 14, knee: 12, toe: 22, turn: 14, half: 0.14 };
+
+function toucher(model: THREE.Object3D, byName: Map<string, THREE.Bone>, mixer: THREE.AnimationMixer, clip: THREE.AnimationClip, t: Touch) {
+  const find = (part: string) => [...byName.values()].find((b) => new RegExp(`${part}$`).test(b.name));
+  const side = t.foot, other = side === "Right" ? "Left" : "Right";
+  const hips = find("Hips"), thigh = find(`${side}UpLeg`), shin = find(`${side}Leg`), foot = find(`${side}Foot`), otherThigh = find(`${other}UpLeg`);
+  if (!hips || !thigh || !shin || !foot || !otherThigh) return null;
+  const up = new THREE.Vector3(0, 1, 0);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), left = new THREE.Vector3(), fwd = new THREE.Vector3();
+  const frame = () => {
+    // His own left and forward in this pose (the hips swing through a stride).
+    const l = side === "Right" ? otherThigh : thigh, r = side === "Right" ? thigh : otherThigh;
+    l.getWorldPosition(a); r.getWorldPosition(b);
+    left.subVectors(a, b).setY(0).normalize();
+    fwd.crossVectors(left, up).normalize();
+  };
+  // The contact: when the touching foot is furthest out in front of him.
+  let contact = 0, best = -1e9;
+  const steps = 90;
+  for (let k = 0; k < steps; k++) {
+    const time = (clip.duration * k) / steps;
+    mixer.setTime(Math.min(clip.duration - 1e-4, time));
+    model.updateMatrixWorld(true);
+    frame();
+    foot.getWorldPosition(a); hips.getWorldPosition(b);
+    const ahead = a.sub(b).dot(fwd);
+    if (ahead > best) { best = ahead; contact = time; }
+  }
+  const q = new THREE.Quaternion(), w = new THREE.Quaternion(), axis = new THREE.Vector3();
+  /** Turns a bone by `deg` about a world axis, round its own joint. */
+  const turn = (bone: THREE.Bone, world: THREE.Vector3, deg: number) => {
+    bone.getWorldQuaternion(w);
+    axis.copy(world).applyQuaternion(w.invert());
+    bone.quaternion.multiply(q.setFromAxisAngle(axis, (deg * Math.PI) / 180));
+    bone.updateMatrixWorld(true);
+  };
+  const toeIn = side === "Right" ? 1 : -1;
+  return {
+    contact,
+    apply(time: number) {
+      let d = Math.abs(time - contact);
+      d = Math.min(d, clip.duration - d);
+      if (d >= PUSH.half) return;
+      const k = 0.5 * (1 + Math.cos((Math.PI * d) / PUSH.half)) * t.push;
+      frame();
+      // Rotating about his left: negative swings a limb forward, positive drops the toe.
+      turn(thigh, left, -PUSH.hip * k);
+      turn(shin, left, -PUSH.knee * k);
+      turn(foot, left, PUSH.toe * k);
+      turn(foot, up, PUSH.turn * k * toeIn);
+    },
+  };
 }

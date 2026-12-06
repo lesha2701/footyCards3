@@ -1287,6 +1287,7 @@ export default function AdminGamesPage() {
               {field("fergie_daily_limit", "Наградных матчей в день")}
               {field("fergie_hourly_limit", "Наградных матчей в час")}
               {field("fergie_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
+              {field("fergie_snow_arena_stars", "Арена «Снег», звёзд (навсегда; 0 — не продаётся)")}
             </div>
           </AdminSection>
           <AdminSection title="Зверобол" group="Игры и режимы">

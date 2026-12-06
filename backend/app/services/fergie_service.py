@@ -12,6 +12,10 @@ the player has bought rewarded matches for Stars (`fergie_extra_stars` ⭐ each,
 shop_product "pigball_match:1", no cap on how many): a bought match is taken
 at the kick-off when the hour's are used up, or at the final whistle when the
 day's are, and pays like any other. A bought match walked out of goes back.
+
+Paid grounds (looks only): the snowy one is bought once for
+`fergie_snow_arena_stars` ⭐ (shop_product "pigball_arena:snow") and kept in
+`users.fergie_arenas`; the client lets the player pick only the ones he owns.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -88,6 +92,7 @@ async def status(db: AsyncSession, user: User) -> FergieStatusOut:
         hourly_limit=config.fergie_hourly_limit, hourly_left=max(0, config.fergie_hourly_limit - used_hour),
         retry_after_seconds=wait, bonus_matches=user.fergie_bonus_matches,
         extra_stars=config.fergie_extra_stars, match_coins=config.fergie_match_coins,
+        arena_stars=_arena_prices(config), arenas=owned_arenas(user),
     )
 
 
@@ -204,3 +209,57 @@ async def deliver_extra_stars(db: AsyncSession, user: User) -> dict:
     locked.fergie_bonus_matches += 1
     db.add(locked)
     return {"kind": "pigball_match", "bonus_matches": locked.fergie_bonus_matches}
+
+
+# --- a paid ground for Stars (shop_product "pigball_arena:<code>") ---
+
+ARENA_NAMES = {"snow": "Снег"}
+
+
+def _arena_prices(config) -> dict[str, int]:
+    """The grounds on sale now and their price in ⭐ (a price of 0 takes one off sale)."""
+    prices = {"snow": config.fergie_snow_arena_stars}
+    return {code: stars for code, stars in prices.items() if stars > 0}
+
+
+def owned_arenas(user: User) -> list[str]:
+    return [code for code in (user.fergie_arenas or "").split(",") if code]
+
+
+async def arena_order(db: AsyncSession, user: User, arena: str) -> tuple[str, int, str, str]:
+    """(product, stars, title, description) for shop_product_service.create_invoice."""
+    config = await get_config(db)
+    stars = _arena_prices(config).get(arena)
+    if stars is None:
+        raise NotFoundError("Такой арены в продаже нет")
+    if arena in owned_arenas(user):
+        raise ConflictError("Эта арена уже твоя")
+    name = ARENA_NAMES[arena]
+    return (
+        f"pigball_arena:{arena}", stars, f"Хрюкбол: арена «{name}»",
+        f"«Хрюкбол»: арена «{name}» навсегда — играй на ней любые матчи. Только вид поля, на награды не влияет.",
+    )
+
+
+async def validate_arena_stars(db: AsyncSession, arena: str, stars_amount: int) -> tuple[bool, str]:
+    """Pre-checkout: the ground is on sale at this price (owning it already is let through:
+    delivery is a no-op then, never a lost payment refused late)."""
+    config = await get_config(db)
+    stars = _arena_prices(config).get(arena)
+    if stars is None:
+        return False, "Эта арена сейчас не продаётся"
+    if stars != stars_amount:
+        return False, "Цена изменилась — открой покупку заново"
+    return True, ""
+
+
+async def deliver_arena_stars(db: AsyncSession, user: User, arena: str) -> dict:
+    """Paid: the ground is the player's for good (idempotent). The caller holds the
+    invoice's row lock and commits."""
+    locked = await lock_user_for_update(db, user.id)
+    owned = owned_arenas(locked)
+    if arena in ARENA_NAMES and arena not in owned:
+        owned.append(arena)
+        locked.fergie_arenas = ",".join(owned)
+        db.add(locked)
+    return {"kind": "pigball_arena", "arena": arena, "arenas": owned}

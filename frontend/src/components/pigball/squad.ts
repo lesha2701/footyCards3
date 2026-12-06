@@ -7,7 +7,7 @@ import { SHIRT_INK_DARK, SHIRT_INK_LIGHT, SHIRT_NUMBER_GLSL, digitAtlas, inkOn }
 
 import { PLAYERS } from "@/lib/pigball/core";
 
-import type { Baked, Merged } from "./baked";
+import type { Baked, Merged, Pose } from "./baked";
 import { PART_DARK, PART_WHITE } from "./pig";
 import { SUN } from "./stadium";
 
@@ -19,7 +19,8 @@ uniform highp sampler2D uBake;
 attribute vec4 aBones;
 attribute vec4 aWeights;
 attribute float aPart;
-attribute vec3 aPose;
+attribute vec4 aPose;
+attribute vec4 aPoseW;
 const int MC_COLUMNS = ${b.columns};
 const int MC_FRAME = ${b.texture.image.width / b.columns};
 mat4 mcBone(int row, int b) {
@@ -30,7 +31,11 @@ mat4 mcBone(int row, int b) {
   return mat4(a.x, c.x, d.x, 0., a.y, c.y, d.y, 0., a.z, c.z, d.z, 0., a.w, c.w, d.w, 1.);
 }
 mat4 mcPose(int b) {
-  return mcBone(int(aPose.x + .5), b) * (1. - aPose.z) + mcBone(int(aPose.y + .5), b) * aPose.z;
+  mat4 m = mcBone(int(aPose.x + .5), b) * aPoseW.x;
+  if (aPoseW.y > 0.) m += mcBone(int(aPose.y + .5), b) * aPoseW.y;
+  if (aPoseW.z > 0.) m += mcBone(int(aPose.z + .5), b) * aPoseW.z;
+  if (aPoseW.w > 0.) m += mcBone(int(aPose.w + .5), b) * aPoseW.w;
+  return m;
 }
 mat4 mcSkin() {
   mat4 s = mat4(0.);
@@ -55,7 +60,7 @@ export type Kit = { shirt: string; shorts: string; socks: string };
 export type Look = { kit: Kit; skin: string; hair: string; bald?: boolean; number: number };
 
 /** Per-instance data of one mesh (an instance slot can hold anyone). */
-type Layer = { mesh: THREE.InstancedMesh; pose: THREE.InstancedBufferAttribute; look: THREE.InstancedBufferAttribute };
+type Layer = { mesh: THREE.InstancedMesh; pose: THREE.InstancedBufferAttribute; poseW: THREE.InstancedBufferAttribute; look: THREE.InstancedBufferAttribute };
 
 /** Colours per person: skin, shirt, shorts, socks, hair, then his number and its
  * ink. In a texture, not in attributes: phones allow 16 of those, and a matrix
@@ -76,9 +81,11 @@ function lookTexture(looks: Look[]) {
 
 function layer(merged: Merged, baked: Baked, map: THREE.Texture | null, hairMap: THREE.Texture | null, looks: THREE.Texture): Layer {
   const geo = geometryOf(merged);
-  const pose = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  const pose = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  const poseW = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * 4), 4).setUsage(THREE.DynamicDrawUsage);
   const look = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE), 1).setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute("aPose", pose);
+  geo.setAttribute("aPoseW", poseW);
   geo.setAttribute("aLook", look);
 
   const mat = new THREE.MeshLambertMaterial({ map });
@@ -112,13 +119,13 @@ ${SHIRT_NUMBER_GLSL}` + sh.fragmentShader).replace(
   const mesh = new THREE.InstancedMesh(geo, mat, PEOPLE);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;
-  return { mesh, pose, look };
+  return { mesh, pose, poseW, look };
 }
 
 export type Squad = {
   group: THREE.Group;
   /** Place someone. `near`: draw him in full detail. */
-  set: (i: number, x: number, y: number, z: number, yaw: number, rowA: number, rowB: number, w: number, near: boolean, roll?: number, pitch?: number) => void;
+  set: (i: number, x: number, y: number, z: number, yaw: number, pose: Pose, near: boolean, roll?: number, pitch?: number) => void;
   commit: () => void;
   dispose: () => void;
   shadow: THREE.InstancedMesh;
@@ -146,9 +153,11 @@ export function makeSquad(near: Merged, far: Merged, baked: Baked, map: THREE.Te
   };
   shadowMat.customProgramCacheKey = () => "pigball-shadow";
   // Everybody is here, in his own slot, whichever detail he's drawn in.
-  const shadowPose = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  const shadowPose = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  const shadowPoseW = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * 4), 4).setUsage(THREE.DynamicDrawUsage);
   const shadowGeo = light.mesh.geometry.clone();
   shadowGeo.setAttribute("aPose", shadowPose);
+  shadowGeo.setAttribute("aPoseW", shadowPoseW);
   const shadow = new THREE.InstancedMesh(shadowGeo, shadowMat, PEOPLE);
   shadow.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   shadow.frustumCulled = false;
@@ -164,26 +173,30 @@ export function makeSquad(near: Merged, far: Merged, baked: Baked, map: THREE.Te
   let nFull = 0, nLight = 0;
   return {
     group, shadow,
-    set: (i, x, y, z, yaw, rowA, rowB, w, close, roll = 0, pitch = 0) => {
+    set: (i, x, y, z, yaw, pose, close, roll = 0, pitch = 0) => {
       q.setFromEuler(e.set(pitch, yaw, roll, "YXZ"));
       m.compose(p.set(x, y, z), q, one);
       const l = close ? full : light;
       const at = close ? nFull++ : nLight++;
       l.mesh.setMatrixAt(at, m);
-      l.pose.setXYZ(at, rowA, rowB, w);
+      l.pose.setXYZW(at, pose.r[0], pose.r[1], pose.r[2], pose.r[3]);
+      l.poseW.setXYZW(at, pose.w[0], pose.w[1], pose.w[2], pose.w[3]);
       l.look.setX(at, i);
       m.toArray(shadow.instanceMatrix.array, i * 16);
-      shadowPose.setXYZ(i, rowA, rowB, w);
+      shadowPose.setXYZW(i, pose.r[0], pose.r[1], pose.r[2], pose.r[3]);
+      shadowPoseW.setXYZW(i, pose.w[0], pose.w[1], pose.w[2], pose.w[3]);
     },
     commit: () => {
       for (const [l, n] of [[full, nFull], [light, nLight]] as const) {
         l.mesh.count = n;
         l.mesh.instanceMatrix.needsUpdate = true;
         l.pose.needsUpdate = true;
+        l.poseW.needsUpdate = true;
         l.look.needsUpdate = true;
       }
       shadow.instanceMatrix.needsUpdate = true;
       shadowPose.needsUpdate = true;
+      shadowPoseW.needsUpdate = true;
       nFull = 0; nLight = 0;
     },
     dispose: () => {

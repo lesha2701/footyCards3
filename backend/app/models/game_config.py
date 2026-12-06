@@ -420,6 +420,9 @@ class GameConfig(TimestampMixin, Base):
     fergie_daily_limit: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     fergie_hourly_limit: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
     fergie_extra_stars: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # The snowy ground of «Хрюкбол» is bought once for this many ⭐ (0 = not sold);
+    # the other grounds are free. Looks only: nothing in the match depends on it.
+    fergie_snow_arena_stars: Mapped[int] = mapped_column(Integer, default=49, nullable=False)
     # «Замес» (zames_service): the brawl runs on the phone; a finished run pays
     # a base fee plus a fee per cleared wave (waves capped by zames_max_waves).
     zames_base_coins: Mapped[int] = mapped_column(Integer, default=40, nullable=False)
