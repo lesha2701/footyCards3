@@ -32,10 +32,10 @@ FENCE_TOP = 3.3
 FENCE_BOTTLES_X = (6.6, 8.3)
 RIDGE_Y = 6.27
 RIDGE_X = (-3.0, 1.8)  # clear of the chimney
-# The spider hangs 1.3 m in from the post, 1.5 m under the bar (as drawn:
-# a glowing web 2.6 m across, the spider ~0.6 m).
-SPIDER_X = fk.GOAL_HALF_WIDTH - 0.06 - 1.29
-SPIDER_Y = fk.GOAL_HEIGHT - 1.51
+# The spider hangs 1.1 m in from the post, 1.28 m under the bar (as drawn:
+# a glowing web 2.2 m across, the spider ~0.5 m).
+SPIDER_X = fk.GOAL_HALF_WIDTH - 0.06 - 1.10
+SPIDER_Y = fk.GOAL_HEIGHT - 1.28
 WINDOW = {"x0": 2.8, "x1": 4.6, "y0": 2.45, "y1": 3.65}
 # Swipe lean → aim, fitted to the camera: a swipe pointed at a target on the
 # screen sends the ball to it. The yard's camera sees the ground from above, so a
@@ -203,17 +203,20 @@ def day_layout(day_key: str) -> list[dict]:
         for i, x in enumerate(FENCE_BOTTLES_X):
             targets.append(_t(f"fence_bottle{'l' if side < 0 else 'r'}{i}", "fence_bottle", side * x, FENCE_TOP + 0.5, BACK_Z + 0.3, 0.3))
     targets.append(_t("roof_pigeon", "roof_pigeon", round(rnd.uniform(*RIDGE_X), 2), RIDGE_Y + 0.22, BACK_Z + 0.3, 0.34))
+    if rnd.random() < 0.6:
+        # On the fence top between the two bottles of its side.
+        rnd.uniform(1.0, 5.0)  # (keeps the day's later draws as they were)
+        cat_x = rnd.choice((-1, 1)) * sum(FENCE_BOTTLES_X) / 2
+        targets.append(_t("cat", "cat", cat_x, FENCE_TOP + 0.3, BACK_Z + 0.3, 0.25))
+    if rnd.random() < 0.6:
+        targets.append(_t("pigeon", "pigeon", rnd.choice((-1, 1)) * rnd.uniform(0.8, 2.8), fk.GOAL_HEIGHT + 0.2, GOAL_Z, 0.17))
     # The spider in a top corner of the goal (the side changes by the day):
     # the target is the spider; `wx/wy/wr` — the web above, toward the corner.
     side = rnd.choice((-1, 1))
     targets.append(_t(
-        "spider", "spider", side * SPIDER_X, SPIDER_Y, GOAL_Z + 0.05, 0.29,
-        wx=side * 0.6, wy=0.85, wr=0.62,
+        "spider", "spider", side * SPIDER_X, SPIDER_Y, GOAL_Z + 0.05, 0.25,
+        wx=side * 0.51, wy=0.72, wr=0.53,
     ))
-    if rnd.random() < 0.6:
-        targets.append(_t("cat", "cat", rnd.choice((-1, 1)) * rnd.uniform(1.0, 5.0), BACK_HEIGHT + 0.22, BACK_Z + 0.25, 0.25))
-    if rnd.random() < 0.6:
-        targets.append(_t("pigeon", "pigeon", rnd.choice((-1, 1)) * rnd.uniform(0.8, 2.8), fk.GOAL_HEIGHT + 0.2, GOAL_Z, 0.17))
     return targets
 
 

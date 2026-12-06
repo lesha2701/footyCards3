@@ -850,7 +850,7 @@ function Model({ t }: { t: RangeTarget }) {
     case "drone":
       return <Sprite art="drone" w={1.1} y={t.y} center />;
     case "cat":
-      // On the top of the lower wall.
+      // On the fence top, between the bottles.
       return <Sprite art="cat" h={0.62} y={t.y - 0.31} />;
     case "pigeon":
       return (
@@ -867,8 +867,8 @@ function Model({ t }: { t: RangeTarget }) {
       // The drawn web's corner sits on the post-bar joint; mirrored on the right.
       const side = t.x < 0 ? -1 : 1;
       return (
-        <group position={[side * 0.157, t.y + 0.62, 0]} scale={[-side, 1, 1]}>
-          <Sprite art="spider" h={1.813} center />
+        <group position={[side * 0.133, t.y + 0.527, 0]} scale={[-side, 1, 1]}>
+          <Sprite art="spider" h={1.541} center />
         </group>
       );
     }
