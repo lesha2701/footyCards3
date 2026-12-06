@@ -98,6 +98,14 @@ Main features:
   may depend on it). The 11-a-side «Ферги Тайм» (`lib/match3d`, `components/match3d`) is
   unlinked; its code stays for the arena's set-piece scene, the full game is in the branch
   `archive/fergie-time-2026-12-04`;
+- «Аркада 3 на 3» (dev prototype, no server, no rewards: `/play/arcade-lab` and
+  `frontend/arcade-lab.html`): a keeper and three a side, portrait, camera behind the side;
+  `lib/arcade` is «Хрюкбол»'s pure 60 Hz engine grown apart (quantized input — 16
+  directions, gears walk / run / sprint —, the ball glued in front of the carrier, slide
+  tackles that stun or leave the slider down, one super strike charged per side by passes,
+  tackles and shots on target), drawn by `components/arcade` with «Ферги Тайм»'s
+  footballers and crowd; meant to be replayed by a server later, so the same rules hold:
+  + − × ÷ and Math.sqrt only, its own generator;
 - clubs: squad/tournaments/league plus emblem constructor (`club_emblem_service`,
   paid layers for budget coins or Stars), «Казна за Stars» (`club_treasury_service`),
   spare-card sale/exchange (`club_market_service`), roles (vice-captain, treasurer),
