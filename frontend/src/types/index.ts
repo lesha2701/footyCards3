@@ -1773,6 +1773,8 @@ export interface Task {
   route?: string | null;
   /** A pinned must-do premium subscription (the game's channel / chat). */
   is_required?: boolean;
+  /** A line under the task: how a friend counts, who is on the way. */
+  note?: string | null;
 }
 
 export interface TaskChest {

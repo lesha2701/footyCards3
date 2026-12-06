@@ -114,6 +114,8 @@ class TaskOut(BaseModel):
     # Where «Играть →» leads (a Mini App path), None = nowhere to go.
     route: Optional[str] = None
     is_required: bool = False
+    # A line under the task (friend tasks: how a friend counts, who is on the way).
+    note: Optional[str] = None
 
 
 class TaskChestOut(BaseModel):

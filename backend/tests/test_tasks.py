@@ -645,10 +645,10 @@ async def test_counted_friend_playing_today_completes_daily_task(client, db_sess
     await client.post("/api/v1/auth/session", headers=friend_headers)
     friend = await get_user_by_telegram_id(db_session, 810022)
 
-    task = next(t for t in (await client.get("/api/v1/tasks", headers=referrer_headers)).json()["regular"]
-                if t["code"] == "friend_today_test")
-    # Not counted yet (fewer than referral_active_days days): today's visit doesn't count.
-    assert task["is_completed"] is False
+    # No counted friend yet (fewer than referral_active_days days): the task
+    # could never be done, so it isn't handed out at all.
+    regular = (await client.get("/api/v1/tasks", headers=referrer_headers)).json()["regular"]
+    assert all(t["code"] != "friend_today_test" for t in regular)
 
     friend.referral_reward_granted = True
     friend.last_seen_at = datetime.now(timezone.utc) - timedelta(days=1)
@@ -666,6 +666,63 @@ async def test_counted_friend_playing_today_completes_daily_task(client, db_sess
     await task_service._assign(db_session, referrer, definition, row.slot_index, row.period_key, {definition.id: row})
     await db_session.commit()
     assert row.progress == 1 and row.completed_at is not None
+
+
+async def test_friend_task_leaves_a_player_without_counted_friends(client, db_session, bot_token):
+    """A «Друг в игре» already in today's set of a player with no counted
+    friend gives its slot to another task."""
+    from app.services import task_service
+
+    friend_def = TaskDefinition(
+        code="friend_today_gone", name="Друг в игре", description="test", category=TaskCategory.regular,
+        condition_type=TaskConditionType.metric_counter, metric="friends_active_today", target_value=1,
+        reward_coins=50,
+    )
+    db_session.add(friend_def)
+    await _create_regular_tasks(db_session, 6)
+    user = await _register(client, db_session, 810031, bot_token)
+    await db_session.commit()
+    await task_service._assign(db_session, user, friend_def, 0, task_service.day_key(), {})
+    await db_session.commit()
+
+    regular = (await client.get("/api/v1/tasks", headers=telegram_headers(810031, bot_token))).json()["regular"]
+    assert all(t["code"] != "friend_today_gone" for t in regular)
+    assert any(t["code"] != "friend_today_gone" for t in regular)
+
+
+async def test_invite_task_shows_friends_on_the_way(client, db_session, bot_token):
+    """«Пригласи друга» says how a friend counts and who is on the way."""
+    from datetime import timedelta
+
+    from app.core.timeutil import local_today
+    from app.models.user_activity import UserDailyActivity
+
+    db_session.add(TaskDefinition(
+        code="invite_note_test", name="Пригласи друга", description="test", category=TaskCategory.regular,
+        condition_type=TaskConditionType.metric_counter, metric="referrals_count", target_value=1,
+        reward_coins=50,
+    ))
+    await db_session.commit()
+    referrer_headers = telegram_headers(810041, bot_token)
+    await client.post("/api/v1/auth/session", headers=referrer_headers)
+    referrer = await get_user_by_telegram_id(db_session, 810041)
+
+    def note(tasks):
+        return next(t for t in tasks["regular"] + tasks["weekly"] if t["code"] == "invite_note_test")["note"]
+
+    first = note((await client.get("/api/v1/tasks", headers=referrer_headers)).json())
+    assert first.startswith("Друг засчитается, когда поиграет") and "В пути" not in first
+
+    friend_headers = telegram_headers(810042, bot_token)
+    friend_headers["X-Referral-Code"] = str(referrer.telegram_id)
+    await client.post("/api/v1/auth/session", headers=friend_headers)
+    friend = await get_user_by_telegram_id(db_session, 810042)
+    friend.first_name, friend.last_name = "Вася", None
+    db_session.add(UserDailyActivity(user_id=friend.id, day=local_today() - timedelta(days=1)))
+    await db_session.commit()
+
+    second = note((await client.get("/api/v1/tasks", headers=referrer_headers)).json())
+    assert "В пути: Вася 2/" in second
 
 
 async def test_claim_stores_reward_coins_granted_snapshot(client, db_session, bot_token):
