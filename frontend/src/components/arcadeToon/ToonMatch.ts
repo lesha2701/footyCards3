@@ -19,7 +19,7 @@ import { haptic } from "@/lib/telegram";
 import { Animator } from "./animate";
 import { makeField, type Field } from "./field";
 import { Fx } from "./fx";
-import { CAST, CAST_TRICKS, makeHero, type Kit, type Rig } from "./heroes";
+import { castOf, makeHero, tricksOf, type HeroDef, type Kit, type Rig } from "./heroes";
 import { canvasTexture, inked, merge, paint, toon } from "./toon";
 
 export const HOME_KIT: Kit = { shirt: "#e63946", shorts: "#ffffff", trim: "#ffd23f", gloves: "#ffffff" };
@@ -124,6 +124,8 @@ export class ToonMatch {
   /** On a narrow (upright) screen the camera sits higher and sees wider: 1 on a wide one. */
   private reach = 1;
   private readonly anims: Animator[] = [];
+  /** Who plays tonight, by side and slot. */
+  private readonly cast: readonly [readonly HeroDef[], readonly HeroDef[]];
   private readonly fx: Fx;
   private readonly sky: THREE.Texture;
   private readonly ball: THREE.Group;
@@ -164,7 +166,8 @@ export class ToonMatch {
   private time = 0;
 
   constructor(canvas: HTMLCanvasElement, setup: Setup, private readonly hooks: ToonHooks, demo = false) {
-    this.s = createMatch({ ...setup, tricks: CAST_TRICKS }, demo ? null : 0);
+    this.cast = castOf(setup.seed);
+    this.s = createMatch({ ...setup, tricks: tricksOf(this.cast) }, demo ? null : 0);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
@@ -182,7 +185,7 @@ export class ToonMatch {
     for (let i = 0; i < PEOPLE; i++) {
       const team = i < SIDE ? 0 : 1, slot = i % SIDE;
       const kit = slot === 0 ? KEEPER_KITS[team] : team ? AWAY_KIT : HOME_KIT;
-      const rig = makeHero(CAST[team][slot], kit, slot === 0);
+      const rig = makeHero(this.cast[team][slot], kit, slot === 0);
       rig.root.scale.setScalar(HERO_SCALE);
       this.scene.add(rig.root, rig.shadow);
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.62, 28), new THREE.MeshBasicMaterial({ color: TEAM_RING[team], transparent: true, opacity: 0.9, depthWrite: false }));
@@ -347,7 +350,7 @@ export class ToonMatch {
       }
       case "super": {
         const p = s.players[e.p];
-        const hero = CAST[p.team][p.slot];
+        const hero = this.cast[p.team][p.slot];
         this.shake = 1;
         haptic("heavy");
         play("super");
@@ -359,6 +362,16 @@ export class ToonMatch {
         const name = TRICK_NAME[e.trick];
         this.hooks.onMessage(p.team === you ? `${hero.name}: «${name}»!` : `«${name}» соперника!`, true);
         if (e.trick === Trick.Zigzag) play("zigzag");
+        break;
+      }
+      case "fly": {
+        const p = s.players[e.p];
+        const hero = this.cast[p.team][p.slot];
+        haptic("medium");
+        play("buzz");
+        this.fx.ring(p.x, p.z, 7, 0.5, 2.4);
+        this.fx.puff(p.x, 0.2, p.z, 0.8);
+        this.hooks.onMessage(p.team === you ? `${hero.name} взлетает!` : "Пчела летит к воротам!", true);
         break;
       }
       case "hop":
@@ -445,7 +458,7 @@ export class ToonMatch {
     for (let i = 0; i < PEOPLE; i++) {
       const p = s.players[i], rig = this.rigs[i], an = this.anims[i];
       const target = Math.atan2(p.hx, p.hz);
-      const sharp = p.act === Act.Slide || p.act === Act.Dive || p.act === Act.Kick ? 30 : 16;
+      const sharp = p.act === Act.Slide || p.act === Act.Dive || p.act === Act.Kick || p.act === Act.Fly ? 30 : 16;
       this.yaw[i] += shortest(this.yaw[i], target) * damp(sharp, dt);
       const x = this.px[i] + (p.x - this.px[i]) * alpha, z = this.pz[i] + (p.z - this.pz[i]) * alpha;
       const air = this.pa[i] + (p.air - this.pa[i]) * alpha;
@@ -459,6 +472,7 @@ export class ToonMatch {
       const v = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
       if (an.step) this.fx.puff(x - p.hx * 0.2, 0.12, z - p.hz * 0.2, v > SPRINT_LINES ? 0.55 : 0.38, 0.4, -p.vx * 0.08, 0.5, -p.vz * 0.08);
       if (an.landed) this.fx.ring(x, z, 5, 0.4, 1.5);
+      if (p.act === Act.Fly && p.air > 0.3 && (s.tick + i) % 4 === 0) this.fx.puff(x - p.hx * 0.4, air * 1.4 + 0.7, z - p.hz * 0.4, 0.35, 0.4, -p.vx * 0.1, 0.1, -p.vz * 0.1, this.cast[p.team][p.slot].fire[1]);
       if (p.act === Act.Slide && p.actT < 26 && (s.tick + i) % 3 === 0) this.fx.puff(x + p.hx * 0.6, 0.15, z + p.hz * 0.6, 0.6, 0.5, -p.vx * 0.2, 0.9, -p.vz * 0.2);
       if (v > SPRINT_LINES && p.act === Act.None) this.fx.speedLines(x, z, p.vx / v, p.vz / v, v, this.time * 8 + i);
       const stars = this.fx.stars[i];

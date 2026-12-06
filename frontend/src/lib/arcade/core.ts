@@ -58,6 +58,8 @@ export type Role = "GK" | "CB" | "FB" | "DM" | "CM" | "W" | "ST";
 export const enum Act {
   None, Kick, Trap, Tackle, Slide, Down, Getup, Header, Volley, Feint,
   Throw, Dive, Catch, Hold, GkThrow, GkKick, Celebrate, Dejected, Stumble,
+  /** «Жало»: up and away with the ball in the arms, thrown at the goal on the wing. */
+  Fly,
 }
 
 export const enum Kick { None, Pass, Through, Lob, Cross, Shot, Clear, Throw, Save, Tackle, Header, Corner, GkRoll, GkPunt, Super }
@@ -181,12 +183,21 @@ export type Ball = {
 
 /** The super strikes the engine knows. The prototype gives every man the
  * zigzag («Молния») unless `Setup.tricks` picks his; later a card's talent will. */
-export const enum Trick { None, Cannon, Zigzag, Meteor, Hop, Spiral, Boomerang }
+export const enum Trick { None, Cannon, Zigzag, Meteor, Hop, Spiral, Boomerang, Fly }
 export const TRICK_OF_SLOT: readonly Trick[] = [Trick.None, Trick.Zigzag, Trick.Zigzag, Trick.Zigzag];
 export const TRICK_NAME: Record<Trick, string> = {
   [Trick.None]: "", [Trick.Cannon]: "Пушка", [Trick.Zigzag]: "Молния", [Trick.Meteor]: "Метеор",
-  [Trick.Hop]: "Попрыгун", [Trick.Spiral]: "Штопор", [Trick.Boomerang]: "Бумеранг",
+  [Trick.Hop]: "Попрыгун", [Trick.Spiral]: "Штопор", [Trick.Boomerang]: "Бумеранг", [Trick.Fly]: "Жало",
 };
+/** «Жало»: the flight with the ball (ticks up, ticks in the air before the throw,
+ * ticks coming down), its pace (m/s), height (`Player.air`) and how near the goal
+ * line it stops and hovers (m). */
+export const FLY_UP = 12;
+export const FLY_THROW = 42;
+export const FLY_LAND = 16;
+export const FLY_PACE = 8.5;
+export const FLY_H = 1.1;
+export const FLY_STOP = 4;
 /** «Попрыгун»: low hops at the goal, re-aimed at every landing (m/s on, m/s up). */
 export const HOP_PACE = 17;
 export const HOP_UP = 3.4;
@@ -305,7 +316,9 @@ export type MatchEvent =
   | { t: "wall"; speed: number } | { t: "super"; p: number; trick: Trick } | { t: "meteor" } | { t: "charged"; team: 0 | 1 } | { t: "stun"; p: number; by: number } | { t: "whiff"; p: number } | { t: "blown"; p: number }
   | { t: "golden" }
   /** «Попрыгун» bounces up again. */
-  | { t: "hop" };
+  | { t: "hop" }
+  /** «Жало» takes off with the ball. */
+  | { t: "fly"; p: number };
 
 export type Setup = {
   seed: number; home: string; away: string; homeRating: number; awayRating: number;
