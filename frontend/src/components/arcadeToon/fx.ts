@@ -1,4 +1,4 @@
-/** The cartoon effects of «Мульт-аркада»: puffs of dust from under the feet,
+/** The cartoon effects of «Зверобол»: puffs of dust from under the feet,
  * speed lines behind a sprint, stars round a stunned head, comic-book bursts
  * («БАЦ!») on hard contacts, a flash and a coloured trail on a strike. Pools
  * made once; nothing is allocated in a frame. */

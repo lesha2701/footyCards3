@@ -1,4 +1,4 @@
-/** The cast of «Мульт-аркада»: eight original cartoon animals, a keeper and
+/** The cast of «Зверобол»: eight original cartoon animals, a keeper and
  * three a side, built from primitives on the spot (no models): a big head, a
  * round body, short legs in big boots, white gloves. Each outfield hero has a
  * super strike of his own (`Trick`), which the engine flies its own way.

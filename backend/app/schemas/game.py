@@ -391,6 +391,7 @@ class GameLimitsOut(BaseModel):
     fergie_time: int = 0
     zames: int = 0
     target_range: int = 0
+    zverobol: int = 0
     lucky_board: int = 0
     lucky_board_hourly_limit: int = 0
     # When a game's hourly cap is used up: the moment it frees up again
@@ -601,6 +602,33 @@ class FergieStartOut(BaseModel):
 
 
 class FergieFinishOut(BaseModel):
+    reward_coins: int
+    new_balance: int
+    daily_cap_reached: bool
+    bonus_matches: int = 0
+
+
+# --- «Зверобол» ---
+
+class ZverobolStatusOut(BaseModel):
+    """Rewarded matches left: today, this hour, bought; what one pays and costs."""
+    daily_limit: int
+    daily_left: int
+    hourly_limit: int
+    hourly_left: int
+    retry_after_seconds: int
+    match_coins: int
+    bonus_matches: int
+    extra_stars: int
+
+
+class ZverobolStartOut(BaseModel):
+    session_id: int
+    # This match is paid for out of the bought ones.
+    bonus: bool = False
+
+
+class ZverobolFinishOut(BaseModel):
     reward_coins: int
     new_balance: int
     daily_cap_reached: bool

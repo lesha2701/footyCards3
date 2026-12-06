@@ -106,6 +106,12 @@ Main features:
   tackles and shots on target), drawn by `components/arcade` with «Ферги Тайм»'s
   footballers and crowd; meant to be replayed by a server later, so the same rules hold:
   + − × ÷ and Math.sqrt only, its own generator;
+- «Зверобол» (`/play/zverobol`, `components/arcadeToon`, `zverobol_service.py`): «Аркада 3 на 3»'s
+  engine in a cel-shaded cartoon look — eight original animal heroes, each with his own super strike
+  (`Setup.tricks`, `Trick` in `lib/arcade/core.ts`), animal fans; like «Хрюкбол» the server pays a
+  flat fee (`zverobol_*` in GameConfig) for a match played to the end, its own hourly and daily caps,
+  one more rewarded match for Stars (key "zverobol_match:1"); the dev page `frontend/arcade-toon.html`
+  (`?demo` = AI vs AI);
 - clubs: squad/tournaments/league plus emblem constructor (`club_emblem_service`,
   paid layers for budget coins or Stars), «Казна за Stars» (`club_treasury_service`),
   spare-card sale/exchange (`club_market_service`), roles (vice-captain, treasurer),
@@ -370,7 +376,7 @@ Main features:
   `CoinTransaction` row; the caller still has to `db.add`/`db.commit`. Any
   coins/cards/packs/exchange mutation should go through this pattern.
 - **Mini-game hourly/daily limits**: each mini-game (memory, arena/match,
-  saboteur, penalty, free_kick, hangman, tactico, pairs, stratego, magnate, otvetka, fergie, magic) has two independent
+  saboteur, penalty, free_kick, hangman, tactico, pairs, stratego, magnate, otvetka, fergie, magic, zverobol) has two independent
   counters on `User`: `<game>_hourly_attempts` / `<game>_hour_started_at`
   (a shared cap, `config.hourly_game_limit`, resets on a rolling 1h window —
   see `game_limits_service.py`) and `<game>_rewarded_attempts_today` /

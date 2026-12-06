@@ -44,6 +44,9 @@ from app.schemas.game import (
     FergieFinishOut,
     FergieStartOut,
     FergieStatusOut,
+    ZverobolFinishOut,
+    ZverobolStartOut,
+    ZverobolStatusOut,
     ZamesFinishIn,
     ZamesFinishOut,
     ZamesInfoOut,
@@ -92,6 +95,7 @@ from app.services import (
     memory_game_service,
     one_on_one_service,
     fergie_service,
+    zverobol_service,
     zames_service,
     target_range_service,
     otvetka_service,
@@ -348,6 +352,31 @@ async def otvetka_episode(
 @router.post("/otvetka/{session_id}/claim", response_model=OtvetkaClaimOut)
 async def otvetka_claim(session_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     return await otvetka_service.claim_reward(db, user, session_id)
+
+
+# --- «Зверобол» ---
+
+@router.get("/zverobol/status", response_model=ZverobolStatusOut)
+async def zverobol_status(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await zverobol_service.status(db, user)
+
+
+@router.post("/zverobol/stars-invoice", response_model=StarsInvoiceCreateOut)
+async def zverobol_stars(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"zverobol_stars:{user.id}", max_calls=10, window_seconds=60)
+    return await shop_product_service.create_invoice(db, user, *await zverobol_service.extra_stars_order(db, user))
+
+
+@router.post("/zverobol/start", response_model=ZverobolStartOut)
+async def zverobol_start(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"zverobol_start:{user.id}", max_calls=20, window_seconds=60)
+    return await zverobol_service.start(db, user)
+
+
+@router.post("/zverobol/{session_id}/finish", response_model=ZverobolFinishOut)
+async def zverobol_finish(session_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"zverobol_finish:{user.id}", max_calls=20, window_seconds=60)
+    return await zverobol_service.finish(db, user, session_id)
 
 
 # --- «Ферги Тайм» ---

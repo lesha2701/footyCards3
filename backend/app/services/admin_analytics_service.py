@@ -61,6 +61,7 @@ GAME_TYPE_LABELS: dict[str, str] = {
     "otvetka": "Ответка",
     "fergie_time": "Хрюкбол",
     "zames": "Замес",
+    "zverobol": "Зверобол",
     "club_sequence": "Клубные мини-игры",
     "club_missing_item": "Клубные мини-игры",
     "club_penalty": "Клубные мини-игры",

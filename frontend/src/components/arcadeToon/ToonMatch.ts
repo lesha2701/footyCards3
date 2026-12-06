@@ -1,4 +1,4 @@
-/** «Мульт-аркада» on screen: the same «Аркада 3 на 3» engine stepped at a
+/** «Зверобол» on screen: the same «Аркада 3 на 3» engine stepped at a
  * fixed 60 Hz, drawn as a cartoon — cel-shaded animal heroes with ink lines,
  * a camera behind and above the human's side (the phone upright), dust,
  * speed lines, stars and comic bursts, every hero's own super strike in his
@@ -99,6 +99,9 @@ function skyTexture() {
     c.fillRect(0, 0, 4, 256);
   });
 }
+
+/** From this ball speed (m/s) a kick sounds like a cannon. */
+const HARD_KICK = 18;
 
 export class ToonMatch {
   readonly s: MatchState;
@@ -316,10 +319,13 @@ export class ToonMatch {
     switch (e.t) {
       case "kick": {
         const p = s.players[e.p];
-        this.anims[e.p].kickSquash(e.kind === Kick.Super ? 4 : e.speed > 18 ? 2.5 : 1.2);
-        if (e.kind === Kick.Super) play("hard");
-        else play("kick", e.speed > 20 ? 0.8 : 1 + (s.tick % 5) * 0.06);
-        if (e.kind === Kick.Shot && e.speed > 18) {
+        this.anims[e.p].kickSquash(e.kind === Kick.Super ? 4 : e.speed > HARD_KICK ? 2.5 : 1.2);
+        if (e.kind === Kick.Super) { play("hard"); play("blast", 1); }
+        // A hard one booms, the harder the deeper; a touch is a «бамс».
+        else if (e.speed > HARD_KICK) play("blast", Math.min(1, (e.speed - HARD_KICK) / 12));
+        else play("kick", 1 + (s.tick % 5) * 0.06);
+        if (e.kind === Kick.Shot && e.speed > HARD_KICK) {
+          this.shake = Math.max(this.shake, 0.35);
           this.fx.trail.start(36, "#ffd23f", "#ffffff");
           this.fx.burst(b.x, b.y + 0.4, b.z, null, 1.3, 0.3);
           this.fx.puff(p.x, 0.2, p.z, 0.6);

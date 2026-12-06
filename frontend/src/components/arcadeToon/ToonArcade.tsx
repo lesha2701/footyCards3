@@ -1,7 +1,8 @@
-/** «Мульт-аркада» on screen, the phone upright: the cartoon twin of «Аркада
- * 3 на 3» — same engine, same thumbs (`components/arcade/Controls`) and HUD,
- * its own heroes, each with his own super strike. A dev prototype: no
- * server, no rewards. */
+/** «Зверобол» on screen, the phone upright: the cartoon twin of «Аркада 3 на
+ * 3» — same engine, same thumbs (`components/arcade/Controls`) and HUD, its own
+ * animal heroes, each with his own super strike. The rewards come from the
+ * page (`ZverobolPage`): it is told at the kick-off and at the final whistle,
+ * and shows what the match paid and how many rewarded ones are left. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import Controls from "@/components/arcade/Controls";
@@ -16,7 +17,7 @@ import { AWAY_KIT, HOME_KIT, ToonMatch } from "./ToonMatch";
 
 const SETUP = { home: "VICTOR FC", away: "Гости", homeRating: 0.78, awayRating: 0.76 };
 const LEVELS = ["Лёгкий", "Обычный", "Сложный"];
-const LEVEL_KEY = "arcadeToon.level";
+const LEVEL_KEY = "zverobol.level";
 const savedLevel = (): 0 | 1 | 2 => {
   try {
     const v = localStorage.getItem(LEVEL_KEY);
@@ -28,10 +29,27 @@ const INK = "#1b1420";
 const comic = { border: `3px solid ${INK}`, boxShadow: `4px 4px 0 ${INK}`, borderRadius: 14 } as const;
 const title = { fontWeight: 900, color: "#ffd23f", WebkitTextStroke: `2px ${INK}`, textShadow: `3px 3px 0 ${INK}`, letterSpacing: 1 } as const;
 
+/** What the rewarded matches look like for the player, and the button to buy one more. */
+export type Rewards = { text: string; buy: string | null; onBuy: () => void; busy: boolean };
+
+function RewardsLine({ rewards }: { rewards?: Rewards }) {
+  if (!rewards) return null;
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexWrap: "wrap", marginTop: 8, fontSize: 12, fontWeight: 700, color: INK }}>
+      <span style={{ opacity: 0.8 }}>{rewards.text}</span>
+      {rewards.buy && (
+        <button type="button" disabled={rewards.busy} onClick={rewards.onBuy} style={{ padding: "5px 10px", borderRadius: 9, border: `2px solid ${INK}`, fontSize: 12, fontWeight: 900, background: "#ffd23f", color: INK, opacity: rewards.busy ? 0.6 : 1 }}>
+          {rewards.busy ? "Покупка…" : rewards.buy}
+        </button>
+      )}
+    </div>
+  );
+}
+
 type Box = { w: number; h: number };
 const measure = (): Box => ({ w: window.innerWidth, h: window.innerHeight });
 
-function Final({ end, onAgain, onExit }: { end: GameEnd; onAgain: () => void; onExit: () => void }) {
+function Final({ end, reward, rewards, onAgain, onExit }: { end: GameEnd; reward?: string | null; rewards?: Rewards; onAgain: () => void; onExit: () => void }) {
   const t = end.s.teams;
   const won = end.g0 > end.g1, draw = end.g0 === end.g1;
   const poss = t[0].possTicks + t[1].possTicks || 1;
@@ -52,6 +70,8 @@ function Final({ end, onAgain, onExit }: { end: GameEnd; onAgain: () => void; on
         {row("Суперудары ⚡", t[0].supers, t[1].supers)}
         {row("Владение", `${Math.round((t[0].possTicks / poss) * 100)}%`, `${Math.round((t[1].possTicks / poss) * 100)}%`)}
         {row("Отборы", t[0].tackles, t[1].tackles)}
+        {reward && <div style={{ marginTop: 8, fontSize: 15, fontWeight: 900, color: "#e63946" }}>{reward}</div>}
+        <RewardsLine rewards={rewards} />
         <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
           <button type="button" onClick={onExit} style={{ ...comic, flex: 1, padding: 10, background: "#ffffff", color: INK, fontWeight: 800 }}>Выйти</button>
           <button type="button" onClick={onAgain} style={{ ...comic, flex: 1, padding: 10, background: "#ffd23f", color: INK, fontWeight: 900 }}>Ещё матч!</button>
@@ -78,9 +98,15 @@ function Roster({ team }: { team: 0 | 1 }) {
   );
 }
 
-type Props = { onExit: () => void; demo?: boolean; onGame?: (g: ToonMatch) => void };
+type Props = {
+  onExit: () => void; demo?: boolean; onGame?: (g: ToonMatch) => void;
+  /** A match starts / is played to the end (not called in a demo). */
+  onKickOff?: () => void; onFullTime?: () => void;
+  /** What the last match paid, and the rewarded matches left. */
+  reward?: string | null; rewards?: Rewards;
+};
 
-export default function ToonArcade({ onExit, demo = false, onGame }: Props) {
+export default function ToonArcade({ onExit, demo = false, onGame, onKickOff, onFullTime, reward, rewards }: Props) {
   const [box, setBox] = useState<Box>(measure);
   const [stage, setStage] = useState<"intro" | "play" | "end">(demo ? "play" : "intro");
   const [game, setGame] = useState<ToonMatch | null>(null);
@@ -119,7 +145,7 @@ export default function ToonArcade({ onExit, demo = false, onGame }: Props) {
     const g = new ToonMatch(canvas.current, { ...SETUP, seed, level }, {
       onHud: setHud,
       onMessage: (text, big = false) => setMessage({ text, big, id: performance.now() }),
-      onEnd: (e) => { setEnd(e); setStage("end"); },
+      onEnd: (e) => { setEnd(e); setStage("end"); if (!demo) onFullTime?.(); },
     }, demo);
     g.resize(window.innerWidth, window.innerHeight);
     gameRef.current = g;
@@ -167,9 +193,11 @@ export default function ToonArcade({ onExit, demo = false, onGame }: Props) {
 
   const start = useCallback(() => {
     leave.current = enterImmersive();
+    onKickOff?.();
     setStage("play");
-  }, []);
+  }, [onKickOff]);
   const again = () => {
+    onKickOff?.();
     setEnd(null);
     setSeed((s) => s + 1);
     setStage("play");
@@ -214,7 +242,7 @@ export default function ToonArcade({ onExit, demo = false, onGame }: Props) {
           <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 14, background: "linear-gradient(180deg, #3aa6ff 0%, #8fd3ff 48%, #5cc14a 49%, #4fb03f 100%)", color: INK, overflowY: "auto" }}>
             <div style={{ ...comic, maxWidth: 420, width: "100%", textAlign: "center", padding: "12px 14px", background: "#fff6e0" }}>
               <div style={{ fontSize: 12, fontWeight: 800, opacity: 0.7 }}>VICTOR FC · 3 на 3 с вратарями · 2,5 минуты</div>
-              <div style={{ ...title, fontSize: 34, transform: "rotate(-2deg)", margin: "2px 0 8px" }}>МУЛЬТ-АРКАДА</div>
+              <div style={{ ...title, fontSize: 34, transform: "rotate(-2deg)", margin: "2px 0 8px" }}>ЗВЕРОБОЛ</div>
               <div style={{ display: "flex", gap: 10 }}>
                 <Roster team={0} />
                 <Roster team={1} />
@@ -231,6 +259,7 @@ export default function ToonArcade({ onExit, demo = false, onGame }: Props) {
                 <button type="button" onClick={onExit} style={{ ...comic, padding: "10px 16px", background: "#ffffff", color: INK, fontWeight: 800 }}>Назад</button>
                 <button type="button" onClick={start} style={{ ...comic, padding: "10px 26px", background: "#ffd23f", color: INK, fontWeight: 900, fontSize: 15 }}>На поле!</button>
               </div>
+              <RewardsLine rewards={rewards} />
             </div>
           </div>
         )}
@@ -241,7 +270,7 @@ export default function ToonArcade({ onExit, demo = false, onGame }: Props) {
             <button type="button" onClick={() => pause(false)} style={{ ...comic, padding: "11px 26px", background: "#ffd23f", color: INK, fontWeight: 900 }}>Продолжить</button>
           </div>
         )}
-        {stage === "end" && end && <Final end={end} onAgain={again} onExit={onExit} />}
+        {stage === "end" && end && <Final end={end} reward={reward} rewards={rewards} onAgain={again} onExit={onExit} />}
       </div>
     </div>
   );

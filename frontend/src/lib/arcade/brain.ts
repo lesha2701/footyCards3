@@ -355,7 +355,9 @@ export function thinkCarrier(s: MatchState, p: Player) {
   let bestV = carry, go: (() => void) | null = null;
   for (const q of options) if (q.v > bestV) { bestV = q.v; go = q.go; }
   const closing = o ? ((p.x - o.x) * o.vx + (p.z - o.z) * o.vz) / (near || 1) : 0;
-  if (go && (b.since >= COMPOSED || near - Math.max(closing, 0) * 0.45 < 2.2 || p.role === "GK")) {
+  // A sharper side sees the man coming sooner and lets it go before he gets there.
+  const release = 2.2 + Math.max(0, s.skill[p.team] - 1) * 5;
+  if (go && (b.since >= COMPOSED || near - Math.max(closing, 0) * 0.45 < release || p.role === "GK")) {
     go();
     return;
   }

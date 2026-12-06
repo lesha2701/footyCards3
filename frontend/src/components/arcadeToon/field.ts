@@ -1,4 +1,4 @@
-/** The cartoon ground of «Мульт-аркада»: a striped pitch with chunky white
+/** The cartoon ground of «Зверобол»: a striped pitch with chunky white
  * lines, padded boards in bright colours that wobble when the ball hits them,
  * goals with a drawn net that bulges, stepped stands of round little fans who
  * jump at a goal, a sky with fat clouds. Inked like the heroes. */
@@ -23,16 +23,76 @@ export type Field = {
 const BOARD_H = 0.7;
 const BOARD_T = 0.22;
 const SEG = 3;
+/** A fan's size and his room on the bench (m). */
+const FAN = 1.35;
+const FAN_GAP = 0.95;
 const PANELS = ["#ffd23f", "#e63946", "#2f6fe4", "#ffffff"];
 
 type Board = { g: THREE.Group; wob: number; v: number; nx: number; nz: number };
+
+/** The fans are little animals, five kinds, all facing +z: what is white takes the
+ * fur colour of the instance, the eyes and the nose stay dark. */
+const FUR = "#ffffff", MUZZLE = "#fff1dc", DARK = "#1b1420";
+const KINDS: { fur: string[]; head: () => THREE.BufferGeometry }[] = [
+  { // a bear: round ears, a light muzzle
+    fur: ["#a0663a", "#7a4a2a", "#c98a4e"],
+    head: () => merge([
+      paint(new THREE.SphereGeometry(0.2, 12, 10), FUR),
+      ...[-1, 1].map((s) => paint(new THREE.SphereGeometry(0.075, 8, 6), FUR, { p: [s * 0.14, 0.15, -0.02] })),
+      paint(new THREE.SphereGeometry(0.085, 8, 6), MUZZLE, { p: [0, -0.05, 0.16], s: [1.2, 0.85, 0.8] }),
+    ]),
+  },
+  { // a bunny: long ears
+    fur: ["#ffffff", "#d9d4e4", "#c9b8a0"],
+    head: () => merge([
+      paint(new THREE.SphereGeometry(0.19, 12, 10), FUR),
+      ...[-1, 1].map((s) => paint(new THREE.CapsuleGeometry(0.045, 0.22, 4, 8), FUR, { p: [s * 0.075, 0.3, -0.02], r: [0, 0, -s * 0.18] })),
+      paint(new THREE.SphereGeometry(0.06, 8, 6), MUZZLE, { p: [0, -0.06, 0.16] }),
+    ]),
+  },
+  { // a cat: pointed ears
+    fur: ["#f08a2c", "#8e939e", "#3a3440"],
+    head: () => merge([
+      paint(new THREE.SphereGeometry(0.2, 12, 10), FUR, { s: [1.08, 0.95, 1] }),
+      ...[-1, 1].map((s) => paint(new THREE.ConeGeometry(0.08, 0.16, 4), FUR, { p: [s * 0.12, 0.2, 0], r: [0, Math.PI / 4, -s * 0.35] })),
+      paint(new THREE.SphereGeometry(0.06, 8, 6), MUZZLE, { p: [0, -0.06, 0.17], s: [1.4, 0.8, 0.7] }),
+    ]),
+  },
+  { // a mouse: big round ears
+    fur: ["#9aa0ab", "#c7c2bb", "#6f6a75"],
+    head: () => merge([
+      paint(new THREE.SphereGeometry(0.18, 12, 10), FUR),
+      ...[-1, 1].map((s) => paint(new THREE.CylinderGeometry(0.12, 0.12, 0.03, 14), FUR, { p: [s * 0.16, 0.17, -0.03], r: [Math.PI / 2, 0, -s * 0.5] })),
+      paint(new THREE.ConeGeometry(0.07, 0.14, 8), MUZZLE, { p: [0, -0.03, 0.2], r: [Math.PI / 2, 0, 0] }),
+    ]),
+  },
+  { // a piglet: a snout and flop ears
+    fur: ["#ffb3c1", "#f59aae", "#ffd0d8"],
+    head: () => merge([
+      paint(new THREE.SphereGeometry(0.2, 12, 10), FUR),
+      ...[-1, 1].map((s) => paint(new THREE.ConeGeometry(0.075, 0.14, 4), FUR, { p: [s * 0.13, 0.17, 0.02], r: [0.5, Math.PI / 4, -s * 0.5] })),
+      paint(new THREE.CylinderGeometry(0.075, 0.08, 0.07, 12), MUZZLE, { p: [0, -0.04, 0.2], r: [Math.PI / 2, 0, 0] }),
+    ]),
+  },
+];
+/** Eyes (and a nose) on every head: dark, so the fur tint leaves them dark. */
+function face(kind: number): THREE.BufferGeometry[] {
+  const nose = kind === 4 ? [] : [paint(new THREE.SphereGeometry(0.03, 6, 5), DARK, { p: [0, kind === 3 ? -0.03 : -0.02, kind === 3 ? 0.27 : 0.23] })];
+  return [...[-1, 1].map((s) => paint(new THREE.SphereGeometry(0.032, 6, 5), DARK, { p: [s * 0.075, 0.04, 0.17] })), ...nose];
+}
 
 function boardTexture(bg: string): THREE.Texture {
   return canvasTexture(256, 64, (c) => {
     c.fillStyle = bg;
     c.fillRect(0, 0, 256, 64);
     const dark = bg === "#ffffff" || bg === "#ffd23f";
-    c.font = "900 38px system-ui, sans-serif";
+    // A white piping round the pad, then the name.
+    c.strokeStyle = dark ? "#1b1420" : "#ffffff";
+    c.globalAlpha = 0.35;
+    c.lineWidth = 4;
+    c.strokeRect(6, 6, 244, 52);
+    c.globalAlpha = 1;
+    c.font = "900 34px system-ui, sans-serif";
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.lineWidth = 6;
@@ -80,38 +140,73 @@ export function makeField(): Field {
   lines.push(paint(new THREE.CircleGeometry(0.22, 16), WHITE, { p: [0, Y, 0], r: [-Math.PI / 2, 0, 0] }));
   group.add(new THREE.Mesh(merge(lines), new THREE.MeshBasicMaterial({ vertexColors: true })));
 
-  // The boards: padded blocks with the club's name, in segments that wobble.
+  // The boards: padded panels with the club's name and a soft roll on top, laid
+  // in equal sections from each corner to the goal posts, a round post at every
+  // corner. Each section wobbles on its own.
   const boards: Board[] = [];
   const mats = PANELS.map((c) => {
     const tex = boardTexture(c);
     own.push(tex);
     return new THREE.MeshToonMaterial({ map: tex, gradientMap: toon().gradientMap });
   });
-  const boardGeo = new THREE.BoxGeometry(SEG - 0.06, BOARD_H, BOARD_T, 1, 1, 1);
+  const ROLL = BOARD_T * 0.62;
+  const rollMat = toon("#1b1420");
   const inkLine = ink(0.03);
-  const addBoard = (x: number, z: number, along: "x" | "z", nx: number, nz: number, k: number) => {
+  const geos = new Map<number, { panel: THREE.BufferGeometry; roll: THREE.BufferGeometry }>();
+  const geoOf = (len: number) => {
+    const key = Math.round(len * 100);
+    let g = geos.get(key);
+    if (!g) {
+      g = {
+        panel: new THREE.BoxGeometry(len - 0.08, BOARD_H, BOARD_T),
+        roll: new THREE.CylinderGeometry(ROLL, ROLL, len - 0.08, 12).rotateZ(Math.PI / 2),
+      };
+      geos.set(key, g);
+    }
+    return g;
+  };
+  const addBoard = (x: number, z: number, len: number, along: "x" | "z", nx: number, nz: number, k: number) => {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const m = new THREE.Mesh(boardGeo, mats[k % mats.length]);
-    m.position.y = BOARD_H / 2;
-    if (along === "z") m.rotation.y = Math.PI / 2;
+    const body = new THREE.Group();
     // Facing the pitch.
-    if ((along === "x" && nz > 0) || (along === "z" && nx < 0)) m.rotation.y += Math.PI;
-    const line = new THREE.Mesh(boardGeo, inkLine);
-    line.position.copy(m.position);
-    line.rotation.copy(m.rotation);
-    g.add(m, line);
+    body.rotation.y = along === "z" ? (nx < 0 ? -Math.PI / 2 : Math.PI / 2) : nz > 0 ? 0 : Math.PI;
+    const { panel, roll } = geoOf(len);
+    const m = new THREE.Mesh(panel, mats[k % mats.length]);
+    m.position.y = BOARD_H / 2;
+    const r = new THREE.Mesh(roll, rollMat);
+    r.position.y = BOARD_H + ROLL * 0.4;
+    for (const part of [m, r]) {
+      const line = new THREE.Mesh(part.geometry, inkLine);
+      line.position.copy(part.position);
+      body.add(part, line);
+    }
+    g.add(body);
     group.add(g);
     boards.push({ g, wob: 0, v: 0, nx, nz });
   };
+  const OUT = BOARD_T / 2 + 0.05;
+  const run = (from: number, to: number, put: (at: number, len: number) => void) => {
+    const n = Math.max(1, Math.round((to - from) / SEG));
+    const len = (to - from) / n;
+    for (let i = 0; i < n; i++) put(from + len * (i + 0.5), len);
+  };
   let k = 0;
   for (const side of [-1, 1]) {
-    for (let x = -HALF_L + SEG / 2; x < HALF_L; x += SEG) addBoard(x, side * (HALF_W + BOARD_T / 2 + 0.05), "x", 0, -side, k++);
-    for (let z = -HALF_W + SEG / 2 - 0.5; z < HALF_W; z += SEG) {
-      if (Math.abs(z) < GOAL_HALF + SEG / 2 - 0.1) continue;
-      addBoard(side * (HALF_L + BOARD_T / 2 + 0.05), z, "z", -side, 0, k++);
+    run(-HALF_L, HALF_L, (x, len) => addBoard(x, side * (HALF_W + OUT), len, "x", 0, -side, k++));
+    for (const half of [-1, 1]) {
+      const post = GOAL_HALF + 0.2;
+      run(post, HALF_W, (z, len) => addBoard(side * (HALF_L + OUT), half * z, len, "z", -side, 0, k++));
     }
   }
+  const pillars: THREE.BufferGeometry[] = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const px = sx * (HALF_L + OUT), pz = sz * (HALF_W + OUT);
+    pillars.push(paint(new THREE.CylinderGeometry(0.3, 0.34, BOARD_H + 0.2, 16), "#ffffff", { p: [px, (BOARD_H + 0.2) / 2, pz] }));
+    pillars.push(paint(new THREE.CylinderGeometry(0.31, 0.31, 0.16, 16), "#e63946", { p: [px, BOARD_H * 0.55, pz] }));
+    pillars.push(paint(new THREE.SphereGeometry(0.3, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), "#ffd23f", { p: [px, BOARD_H + 0.2, pz] }));
+  }
+  group.add(inked(merge(pillars), toon(), 0.03));
 
   // The goals: chunky white frames, a drawn net.
   const nets: { g: THREE.Group; v: number; d: number; end: number }[] = [];
@@ -155,7 +250,7 @@ export function makeField(): Field {
 
   // The stands: three tiers all round, little round fans in the club colours.
   const tiers: THREE.BufferGeometry[] = [];
-  const fans: { x: number; y: number; z: number; team: 0 | 1; ph: number }[] = [];
+  const fans: { x: number; y: number; z: number; team: 0 | 1; ph: number; yaw: number; kind: number; at: number }[] = [];
   const TIER = ["#ffe8a8", "#ffd27a", "#f5b85c"];
   const stand = (cx: number, cz: number, len: number, alongX: boolean, out: number) => {
     for (let t = 0; t < 3; t++) {
@@ -164,12 +259,15 @@ export function makeField(): Field {
       const w = alongX ? len : depth, d = alongX ? depth : len;
       const px = alongX ? cx : cx + out * off, pz = alongX ? cz + out * off : cz;
       tiers.push(paint(new THREE.BoxGeometry(w, h, d), TIER[t], { p: [px, h / 2, pz] }));
-      const count = Math.floor(len / 0.75);
+      const count = Math.floor(len / FAN_GAP);
       for (let i = 0; i < count; i++) {
-        const a = -len / 2 + 0.4 + i * 0.75 + (t % 2) * 0.3;
+        const a = -len / 2 + 0.45 + i * FAN_GAP + (t % 2) * 0.35;
         if (Math.abs(a) > len / 2 - 0.3) continue;
         const team: 0 | 1 = (alongX ? cx + a : cx) < 0 ? 0 : 1;
-        fans.push({ x: alongX ? cx + a : px, y: h, z: alongX ? pz : cz + a, team, ph: Math.random() * 7 });
+        // Facing the pitch.
+        const yaw = alongX ? (out > 0 ? Math.PI : 0) : out > 0 ? -Math.PI / 2 : Math.PI / 2;
+        const kind = (fans.length * 7 + t * 3) % KINDS.length;
+        fans.push({ x: alongX ? cx + a : px, y: h, z: alongX ? pz : cz + a, team, ph: Math.random() * 7, yaw, kind, at: 0 });
       }
     }
   };
@@ -180,20 +278,23 @@ export function makeField(): Field {
   group.add(inked(merge(tiers), toon(), 0.04));
 
   const SHIRTS = [["#e63946", "#ffd23f", "#ffffff"], ["#2f6fe4", "#14306e", "#ffffff"]];
-  const SKIN = ["#ffd9b8", "#e8b48c", "#c68a5e", "#8d5a3c", "#d79a55", "#8e939e", "#ef7d22"];
   const bodyGeo = new THREE.CapsuleGeometry(0.2, 0.22, 4, 8);
-  const headGeo = new THREE.SphereGeometry(0.2, 10, 8);
   const bodies = new THREE.InstancedMesh(bodyGeo, toon("#ffffff"), fans.length);
-  const heads = new THREE.InstancedMesh(headGeo, toon("#ffffff"), fans.length);
   const bodyInk = new THREE.InstancedMesh(bodyGeo, ink(0.02), fans.length);
-  const headInk = new THREE.InstancedMesh(headGeo, ink(0.02), fans.length);
   const c = new THREE.Color();
-  fans.forEach((f, i) => {
-    const pal = SHIRTS[f.team];
-    bodies.setColorAt(i, c.set(pal[i % 3]));
-    heads.setColorAt(i, c.set(SKIN[(i * 7) % SKIN.length]));
+  fans.forEach((f, i) => bodies.setColorAt(i, c.set(SHIRTS[f.team][i % 3])));
+  const crowd: THREE.InstancedMesh[] = [bodies, bodyInk];
+  // One instanced head per kind of animal, with its outline.
+  const heads = KINDS.map((kind, n) => {
+    const geo = merge([kind.head(), ...face(n)]);
+    const mine = fans.filter((f) => f.kind === n);
+    const mesh = new THREE.InstancedMesh(geo, toon(), mine.length);
+    const line = new THREE.InstancedMesh(kind.head(), ink(0.02), mine.length);
+    mine.forEach((f, i) => { f.at = i; mesh.setColorAt(i, c.set(kind.fur[(i * 5) % kind.fur.length])); });
+    crowd.push(mesh, line);
+    return { mesh, line };
   });
-  for (const m of [bodies, heads, bodyInk, headInk]) {
+  for (const m of crowd) {
     m.frustumCulled = false;
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(m);
@@ -214,6 +315,7 @@ export function makeField(): Field {
 
   const cheerT = [0, 0];
   const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), size = new THREE.Vector3(FAN, FAN, FAN);
   let time = 0;
   const update = (dt: number) => {
     time += dt;
@@ -222,14 +324,17 @@ export function makeField(): Field {
     fans.forEach((f, i) => {
       const loud = cheerT[f.team] > 0;
       const hop = loud ? Math.abs(Math.sin(time * 9 + f.ph)) * 0.55 : Math.max(0, Math.sin(time * 2.2 + f.ph)) * 0.08;
-      m4.makeTranslation(f.x, f.y + 0.31 + hop, f.z);
+      q.setFromAxisAngle(up, f.yaw);
+      m4.compose(pos.set(f.x, f.y + 0.31 * FAN + hop, f.z), q, size);
       bodies.setMatrixAt(i, m4);
       bodyInk.setMatrixAt(i, m4);
-      m4.makeTranslation(f.x, f.y + 0.75 + hop, f.z);
-      heads.setMatrixAt(i, m4);
-      headInk.setMatrixAt(i, m4);
+      // The head looks at the pitch, and tilts about when they're happy.
+      q.setFromAxisAngle(up, f.yaw + (loud ? Math.sin(time * 7 + f.ph) * 0.35 : Math.sin(time * 0.7 + f.ph) * 0.2));
+      m4.compose(pos.set(f.x, f.y + 0.75 * FAN + hop, f.z), q, size);
+      heads[f.kind].mesh.setMatrixAt(f.at, m4);
+      heads[f.kind].line.setMatrixAt(f.at, m4);
     });
-    for (const m of [bodies, heads, bodyInk, headInk]) m.instanceMatrix.needsUpdate = true;
+    for (const m of crowd) m.instanceMatrix.needsUpdate = true;
     for (const b of boards) {
       if (b.wob === 0 && b.v === 0) continue;
       b.v += (-b.wob * 420 - b.v * 9) * dt;

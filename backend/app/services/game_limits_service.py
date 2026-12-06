@@ -19,7 +19,7 @@ _COLUMNS = {
     "stratego": "stratego", "magnate": "magnate", "mordoboi": "mordoboi", "kontra": "kontra",
     "magic": "magic",
     "one_on_one": "one_on_one", "otvetka": "otvetka", "fergie_time": "fergie",
-    "zames": "zames", "target_range": "range",
+    "zames": "zames", "target_range": "range", "zverobol": "zverobol",
 }
 
 
@@ -79,6 +79,7 @@ def get_remaining_plays(user: User, config: GameConfig) -> GameLimitsOut:
         fergie_time=_remaining(user.fergie_hourly_attempts, user.fergie_hour_started_at, limit),
         zames=_remaining(user.zames_hourly_attempts, user.zames_hour_started_at, limit),
         target_range=_remaining(user.range_hourly_attempts, user.range_hour_started_at, limit),
+        zverobol=_remaining(user.zverobol_hourly_attempts, user.zverobol_hour_started_at, config.zverobol_hourly_limit),
         lucky_board=_remaining(
             user.lucky_board_hourly_attempts, user.lucky_board_hour_started_at, config.lucky_board_hourly_limit,
         ),

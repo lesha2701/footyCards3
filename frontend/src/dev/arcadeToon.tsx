@@ -1,4 +1,4 @@
-/** Dev only: «Мульт-аркада» on its own page (`/arcade-toon.html`), without the
+/** Dev only: «Зверобол» on its own page (`/arcade-toon.html`), without the
  * app around it — no Telegram, no backend, no login. Not part of the build. */
 import { createRoot } from "react-dom/client";
 

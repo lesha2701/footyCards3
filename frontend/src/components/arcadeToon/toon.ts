@@ -1,4 +1,4 @@
-/** The cartoon look of «Мульт-аркада»: flat colours in three bands of light
+/** The cartoon look of «Зверобол»: flat colours in three bands of light
  * (cel shading) and a black ink line round everything (the inverted hull: a
  * copy of the mesh, blown out along its normals, drawn from the back). Parts
  * are built from primitives painted with vertex colours and merged, so a whole

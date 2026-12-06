@@ -55,6 +55,8 @@ const NO_PAD: Pad = { mx: 0, mz: 0, gear: 0, sprint: false, press: null };
 
 const ACCEL = 8.5;
 const BRAKE = 15;
+/** How much quicker off the mark an AI side gets per point of skill over 1. */
+const GRIP_PER_SKILL = 9;
 /** The human's man: up to pace in about a tenth of a second, and stopped as quick. */
 const USER_ACCEL = 52;
 const USER_BRAKE = 64;
@@ -84,6 +86,8 @@ const TACKLE_RUNNING = 0.05;
 const TACKLE_BASE = 0.17;
 /** On top of the tackle's chance against a man standing still on the ball. */
 const STILL_GIFT = 0.4;
+/** A sharper AI side protects the ball: off a tackle's chance per point of skill over 1. */
+const KEEP_IT = 1.1;
 /** A tackle: from how far he goes in (m), how hard, and the tick it arrives on. */
 const TACKLE_FROM = 2.6;
 const LUNGE = 6.8;
@@ -114,7 +118,7 @@ function traitOf(role: Player["role"]): Trait {
 }
 
 /** How sharp the AI side is at each level, and what that does to its ratings. */
-const LEVEL_SKILL = [0.6, 1.15, 1.45];
+const LEVEL_SKILL = [0.6, 1.25, 1.5];
 const LEVEL_RATING = [-0.1, 0.05, 0.12];
 
 export function createMatch(setup: Setup, userTeam: 0 | 1 | null = 0): MatchState {
@@ -569,7 +573,14 @@ function steer(s: MatchState, p: Player, tx: number, tz: number, want: number) {
     dx /= d; dz /= d;
     vx = dx * arrive; vz = dz * arrive;
   }
-  moveToward(p, vx, vz, ACCEL);
+  moveToward(p, vx, vz, ACCEL * gripOf(s, p));
+}
+
+/** A sharper AI side is quicker off the mark: ×1 at the human side's own level,
+ * up to about three times on «Сложный» (the human's man has `USER_ACCEL`). */
+function gripOf(s: MatchState, p: Player) {
+  const k = s.skill[p.team] - 1;
+  return k > 0 ? 1 + k * GRIP_PER_SKILL : 1;
 }
 
 function moveToward(p: Player, vx: number, vz: number, accel: number, brake = BRAKE) {
@@ -618,7 +629,7 @@ function stepTackle(s: MatchState, p: Player) {
       const going = Math.sqrt(c.vx * c.vx + c.vz * c.vz);
       // A man standing on the ball is asking for it to be taken.
       const still = standing(s, c) ? STILL_GIFT : 0;
-      const chance = TACKLE_BASE + p.defend * 0.46 - c.dribble * 0.28 + exposed - Math.min(going, 8) * TACKLE_RUNNING + still;
+      const chance = TACKLE_BASE + p.defend * 0.46 - c.dribble * 0.28 + exposed - Math.min(going, 8) * TACKLE_RUNNING + still - Math.max(0, s.skill[c.team] - 1) * KEEP_IT;
       const behind = c.hx * p.hx + c.hz * p.hz > 0.5;
       if (behind && rnd(s) < 0.22) {
         foul(s, p, c);

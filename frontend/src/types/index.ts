@@ -1092,6 +1092,7 @@ export interface GameLimits {
   fergie_time?: number;
   zames?: number;
   target_range?: number;
+  zverobol?: number;
   /** Exhausted games only: when the hourly cap frees up again. */
   resets_at?: Partial<Record<string, string>>;
   /** Anti-bot «усталость»: games don't pay coins / rating until then. */
