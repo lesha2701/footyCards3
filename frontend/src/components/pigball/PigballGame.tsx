@@ -105,9 +105,11 @@ function Final({ end, reward, rewards, streak, onAgain, onExit }: { end: GameEnd
   );
 }
 
-type Props = { onExit: () => void; demo?: boolean; auto?: boolean; flat?: boolean; onGame?: (g: MatchGame) => void; onKickOff?: () => void; onFullTime?: () => void; reward?: string | null; rewards?: Rewards; arena?: Arena };
+type Props = { onExit: () => void; demo?: boolean; auto?: boolean; flat?: boolean; onGame?: (g: MatchGame) => void; onKickOff?: () => void; onFullTime?: () => void; reward?: string | null; rewards?: Rewards; arena?: Arena;
+  /** Paid grounds not bought yet: their price in ⭐ (0 while it isn't known); a tap buys. */
+  locked?: Partial<Record<Arena, number>>; onBuyArena?: (a: Arena) => void; arenaBusy?: boolean };
 
-export default function PigballGame({ onExit, demo = false, auto = false, flat = false, onGame, onKickOff, onFullTime, reward, rewards, arena: forced }: Props) {
+export default function PigballGame({ onExit, demo = false, auto = false, flat = false, onGame, onKickOff, onFullTime, reward, rewards, arena: forced, locked, onBuyArena, arenaBusy }: Props) {
   const [box, setBox] = useState<Box>(() => measure(flat));
   const [stage, setStage] = useState<"intro" | "loading" | "play" | "end">(demo || auto ? "loading" : "intro");
   const [share, setShare] = useState(0);
@@ -128,8 +130,19 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
   const [level, setLevel] = useState(savedLevel);
   const [streak, setStreak] = useState(savedStreak);
   const [arena, setArena] = useState<Arena>(() => forced ?? savedArena());
-  const pickArena = (a: Arena) => { setArena(a); saveArena(a); };
-  const place = ARENAS.find((a) => a.id === arena) ?? ARENAS[0];
+  // A ground being bought is picked as soon as it's ours.
+  const wanted = useRef<Arena | null>(null);
+  const pickArena = (a: Arena) => {
+    if (locked?.[a] !== undefined) { wanted.current = a; onBuyArena?.(a); return; }
+    setArena(a); saveArena(a);
+  };
+  useEffect(() => {
+    const a = wanted.current;
+    if (a && locked?.[a] === undefined) { wanted.current = null; setArena(a); saveArena(a); }
+  }, [locked]);
+  // A paid ground picked before and not owned (or not known yet): the beach.
+  const played: Arena = locked?.[arena] !== undefined ? "beach" : arena;
+  const place = ARENAS.find((a) => a.id === played) ?? ARENAS[0];
   const streakRef = useRef(streak);
   streakRef.current = streak;
   const pickLevel = (v: 0 | 1 | 2) => {
@@ -165,7 +178,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
           }
           setEnd(e); setStage("end"); onFullTime?.();
         },
-      }, demo, arena);
+      }, demo, played);
       g.auto = auto;
       g.resize(box.w, box.h);
       gameRef.current = g;
@@ -282,8 +295,13 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
               <Streak n={streak} />
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 12 }}>
                 {ARENAS.map((a) => (
-                  <button key={a.id} type="button" onClick={() => pickArena(a.id)} style={{ padding: "6px 4px", borderRadius: 10, border: arena === a.id ? "2px solid #ff5c8a" : "2px solid transparent", fontSize: 12, fontWeight: 700, background: arena === a.id ? "#fff" : "rgba(0,0,0,.08)", color: "#1b2a3a", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                    <span style={{ fontSize: 20, lineHeight: 1 }}>{a.icon}</span>{a.name}
+                  <button key={a.id} type="button" disabled={locked?.[a.id] !== undefined && arenaBusy} onClick={() => pickArena(a.id)} style={{ position: "relative", padding: "6px 4px", borderRadius: 10, border: played === a.id ? "2px solid #ff5c8a" : "2px solid transparent", fontSize: 12, fontWeight: 700, background: played === a.id ? "#fff" : "rgba(0,0,0,.08)", color: "#1b2a3a", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                    <span style={{ fontSize: 20, lineHeight: 1, opacity: locked?.[a.id] !== undefined ? 0.55 : 1 }}>{a.icon}</span>{a.name}
+                    {locked?.[a.id] !== undefined && (
+                      <span style={{ fontSize: 10.5, fontWeight: 800, color: "#fff", background: "#ff9f1c", borderRadius: 6, padding: "1px 5px" }}>
+                        {arenaBusy ? "Покупка…" : locked[a.id] ? `🔒 ${locked[a.id]} ⭐` : "🔒"}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -297,6 +315,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
                 <button type="button" onClick={start} style={{ padding: "11px 26px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>{place.go}</button>
               </div>
               <RewardsLine rewards={rewards} />
+              {reward && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: "#c2410c" }}>{reward}</div>}
             </div>
           </div>
         )}

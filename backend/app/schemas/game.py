@@ -593,6 +593,9 @@ class FergieStatusOut(BaseModel):
     bonus_matches: int
     extra_stars: int
     match_coins: int
+    # Paid grounds: the price of each (⭐) and the ones this player owns.
+    arena_stars: dict[str, int] = {}
+    arenas: list[str] = []
 
 
 class FergieStartOut(BaseModel):

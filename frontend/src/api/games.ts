@@ -327,6 +327,8 @@ export type FergieFinish = { reward_coins: number; new_balance: number; daily_ca
 export type FergieStatus = {
   daily_limit: number; daily_left: number; hourly_limit: number; hourly_left: number;
   retry_after_seconds: number; bonus_matches: number; extra_stars: number; match_coins: number;
+  /** Paid grounds on sale (code → ⭐) and the ones this player owns. */
+  arena_stars: Record<string, number>; arenas: string[];
 };
 
 export async function fetchFergieStatus(): Promise<FergieStatus> {
@@ -337,6 +339,12 @@ export async function fetchFergieStatus(): Promise<FergieStatus> {
 /** One more rewarded match: a Telegram Stars invoice (pay via payShopWithStars). */
 export async function createFergieStarsInvoice(): Promise<StarsInvoiceCreate> {
   const { data } = await api.post<StarsInvoiceCreate>("/games/fergie-time/stars-invoice");
+  return data;
+}
+
+/** A paid ground («snow»), once and for good: a Telegram Stars invoice (pay via payShopWithStars). */
+export async function createFergieArenaInvoice(arena: string): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>(`/games/fergie-time/arena-invoice/${encodeURIComponent(arena)}`);
   return data;
 }
 

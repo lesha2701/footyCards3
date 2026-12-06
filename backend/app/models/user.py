@@ -189,6 +189,8 @@ class User(TimestampMixin, Base):
     fergie_hour_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # Rewarded matches bought for Stars, not yet played (they don't expire).
     fergie_bonus_matches: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Paid «Хрюкбол» grounds bought for Stars, comma-separated codes ("snow").
+    fergie_arenas: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     # «Замес» (zames_service)
     zames_rewarded_attempts_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     zames_attempts_reset_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
