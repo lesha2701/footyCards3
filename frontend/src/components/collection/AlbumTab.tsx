@@ -133,6 +133,9 @@ function availableFromLabel(iso: string): string {
   return new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Moscow" });
 }
 
+/** «Первым собрал коллекцию» medal (backend/static/badges). */
+const FIRST_COLLECTOR_ICON = "badges/first_collector.webp";
+
 function CollectionSpread({ collection, page, onClick }: { collection: AlbumCollectionSummary; page: number; onClick: () => void }) {
   const pct = collection.total_count > 0 ? Math.round((collection.owned_count / collection.total_count) * 100) : 0;
   return (
@@ -158,14 +161,13 @@ function CollectionSpread({ collection, page, onClick }: { collection: AlbumColl
           </span>
         )}
         {collection.first_collector?.is_you && (
-          <span
-            className="absolute bottom-0.5 left-0.5 rounded-md bg-black/70 px-0.5 text-caption leading-tight"
-            aria-label="Первым собрал коллекцию"
+          <img
+            src={staticUrl(FIRST_COLLECTOR_ICON) ?? undefined}
+            alt="Первым собрал коллекцию"
             title="Первым собрал коллекцию"
+            className="absolute bottom-0 left-0 h-6 w-6 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
             data-testid="album-first-collector-mark"
-          >
-            🥇
-          </span>
+          />
         )}
       </div>
       <div className="min-w-0 flex-1">
@@ -350,7 +352,12 @@ function AlbumDetail({
           }`}
           data-testid="album-first-collector"
         >
-          🥇{" "}
+          <img
+            src={staticUrl(FIRST_COLLECTOR_ICON) ?? undefined}
+            alt=""
+            aria-hidden
+            className={`mx-auto mb-1 ${data.first_collector.is_you ? "h-14 w-14" : "h-9 w-9"}`}
+          />
           {data.first_collector.is_you
             ? ownerId ? "Первым собрал эту коллекцию в игре!" : "Ты первым в игре собрал эту коллекцию!"
             : <>Первым коллекцию собрал: <b className="text-ink-chalk">{data.first_collector.name}</b></>}
