@@ -157,6 +157,16 @@ function CollectionSpread({ collection, page, onClick }: { collection: AlbumColl
             ✓
           </span>
         )}
+        {collection.first_collector?.is_you && (
+          <span
+            className="absolute bottom-0.5 left-0.5 rounded-md bg-black/70 px-0.5 text-caption leading-tight"
+            aria-label="Первым собрал коллекцию"
+            title="Первым собрал коллекцию"
+            data-testid="album-first-collector-mark"
+          >
+            🥇
+          </span>
+        )}
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
@@ -329,6 +339,22 @@ function AlbumDetail({
       {data?.is_complete && !ownerId && (
         <div className="rounded-xl bg-accent-lime/10 px-3 py-2.5 text-center text-xs font-semibold text-accent-lime">
           <IconParty size={14} className="mr-1 inline align-[-2px]" />Коллекция собрана{data.reward_coins > 0 ? ` — получено ${data.reward_coins} монет` : ""}!
+        </div>
+      )}
+      {data?.first_collector && (
+        <div
+          className={`rounded-xl px-3 py-2.5 text-center text-xs font-semibold ${
+            data.first_collector.is_you
+              ? "border border-amber-300/40 bg-gradient-to-r from-amber-300/25 via-yellow-200/15 to-amber-300/25 text-amber-200"
+              : "bg-white/5 text-ink-mist"
+          }`}
+          data-testid="album-first-collector"
+        >
+          🥇{" "}
+          {data.first_collector.is_you
+            ? ownerId ? "Первым собрал эту коллекцию в игре!" : "Ты первым в игре собрал эту коллекцию!"
+            : <>Первым коллекцию собрал: <b className="text-ink-chalk">{data.first_collector.name}</b></>}
+          <span className="ml-1 font-normal opacity-70">· {new Date(data.first_collector.at).toLocaleDateString("ru-RU")}</span>
         </div>
       )}
       {data?.is_complete && !search && (
