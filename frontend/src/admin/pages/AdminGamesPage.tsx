@@ -1287,6 +1287,19 @@ export default function AdminGamesPage() {
               {field("fergie_daily_limit", "Наградных матчей в день")}
               {field("fergie_hourly_limit", "Наградных матчей в час")}
               {field("fergie_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
+              {field("fergie_snow_arena_stars", "Арена «Снег», звёзд (навсегда; 0 — не продаётся)")}
+            </div>
+          </AdminSection>
+          <AdminSection title="Зверобол" group="Игры и режимы">
+            <p className="mb-3 text-xs text-slate-500">
+              Зверушки 3 на 3 с вратарями. Матч идёт на телефоне, счёт сервер не видит: плата одна и та же за любой
+              матч, сыгранный до конца.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              {field("zverobol_match_coins", "Монет за матч")}
+              {field("zverobol_daily_limit", "Наградных матчей в день")}
+              {field("zverobol_hourly_limit", "Наградных матчей в час")}
+              {field("zverobol_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
             </div>
           </AdminSection>
           <AdminSection title="Замес" group="Игры и режимы">

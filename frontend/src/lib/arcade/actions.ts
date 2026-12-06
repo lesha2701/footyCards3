@@ -2,7 +2,7 @@
  * released at the contact), tackles and feints. The brain and the human call
  * the same functions, so both play by the same physics and the same odds. */
 import {
-  Act, BALL_R, BOX_D, BOX_HALF, GOAL_H, GOAL_HALF, HALF_L, HALF_W, Kick, ROLL_DECEL, TICK, TRICK_OF_SLOT, Trait, Trick,
+  Act, BALL_R, BOOMERANG_OUT, BOX_D, BOX_HALF, GOAL_H, GOAL_HALF, HALF_L, HALF_W, HOP_PACE, HOP_UP, Kick, ROLL_DECEL, SPIRAL_PACE, SPIRAL_PUSH, TICK, TRICK_OF_SLOT, Trait, Trick,
   clamp, dirOf, dist, launch, predict, rnd, rndN,
   type Feint, type KickPlan, type MatchState, type Player,
 } from "./core";
@@ -109,7 +109,7 @@ export function releaseKick(s: MatchState, p: Player) {
   if (plan.kind === Kick.Super) {
     spend(s, p.team);
     s.teams[p.team].supers += 1;
-    const trick = TRICK_OF_SLOT[p.slot] ?? Trick.Cannon;
+    const trick = p.trick || TRICK_OF_SLOT[p.slot] || Trick.Cannon;
     b.trick = trick; b.trickT = 0; b.aimX = t.tx; b.aimZ = t.tz;
     if (trick === Trick.Cannon) {
       // Straight and flat: whoever is in its way goes over.
@@ -119,6 +119,23 @@ export function releaseKick(s: MatchState, p: Player) {
       b.sx = 0; b.sy = 0; b.sz = 0;
       b.vy = Math.min(b.vy, 0.8);
       b.trickV = b.vz;
+    } else if (trick === Trick.Hop) {
+      // Low and bouncy: it hops at the goal, the keeper never knows where it lands.
+      const l = Math.sqrt(b.vx * b.vx + b.vz * b.vz) || 1;
+      b.vx = (b.vx / l) * HOP_PACE; b.vz = (b.vz / l) * HOP_PACE; b.vy = HOP_UP;
+      b.sx = 0; b.sy = 0; b.sz = 0;
+    } else if (trick === Trick.Spiral) {
+      // Along its line, corkscrewing round it.
+      const l = Math.sqrt(b.vx * b.vx + b.vz * b.vz) || 1;
+      b.vx = (b.vx / l) * SPIRAL_PACE; b.vz = (b.vz / l) * SPIRAL_PACE;
+      // From the bottom of the turn: across first, then up and over.
+      b.trickV = b.vz; b.trickA = SPIRAL_PUSH; b.trickB = 0; b.vz += SPIRAL_PUSH; b.vy = 0.8;
+      b.sx = 0; b.sy = 0; b.sz = 0;
+    } else if (trick === Trick.Boomerang) {
+      // Out wide first (inwards from near a board), then back on to the goal.
+      const out = Math.abs(p.z) > 6 ? (p.z > 0 ? -1 : 1) : p.z >= 0 ? 1 : -1;
+      b.vz += out * BOOMERANG_OUT;
+      b.sx = 0; b.sy = 0; b.sz = 0;
     } else {
       // Up it goes, slowly on its way: the meteor comes down at the top.
       b.vx *= 0.3; b.vz *= 0.3; b.vy = 10;
@@ -142,16 +159,19 @@ export function releaseKick(s: MatchState, p: Player) {
 
 // --- the super strike's charge ------------------------------------------------------------------
 
-/** What fills a side's charge: a pass that reaches its man, a tackle won, a shot on target. */
-export const POWER_PASS = 0.1;
-export const POWER_TACKLE = 0.2;
-export const POWER_SHOT = 0.15;
+/** What fills a side's charge: a pass that reaches its man, a tackle won, a shot on target.
+ * About two or three super strikes a match for a side that plays well. */
+export const POWER_PASS = 0.05;
+export const POWER_TACKLE = 0.08;
+export const POWER_SHOT = 0.1;
+/** After a super strike nothing charges for this long (ticks). */
+export const SUPER_REST = 900;
 
 /** Adds to a side's charge; full, everybody is told. Each man carries a copy
  * (`Player.power`) for the brain and the screen. */
 export function charge(s: MatchState, team: 0 | 1, k: number) {
   const was = s.energy[team];
-  if (was >= 1) return;
+  if (was >= 1 || s.tick - s.spentAt[team] < SUPER_REST) return;
   const now = Math.min(1, was + k);
   s.energy[team] = now;
   for (const m of s.players) if (m.team === team) m.power = m.role === "GK" ? 0 : now;
@@ -160,6 +180,7 @@ export function charge(s: MatchState, team: 0 | 1, k: number) {
 
 function spend(s: MatchState, team: 0 | 1) {
   s.energy[team] = 0;
+  s.spentAt[team] = s.tick;
   for (const m of s.players) if (m.team === team) m.power = 0;
 }
 

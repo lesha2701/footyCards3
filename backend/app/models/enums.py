@@ -344,6 +344,7 @@ class GameType(str, enum.Enum):
     fergie_time = "fergie_time"
     zames = "zames"
     target_range = "target_range"
+    zverobol = "zverobol"
 
 
 class GameSessionStatus(str, enum.Enum):

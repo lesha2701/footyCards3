@@ -11,6 +11,9 @@ import { haptic } from "@/lib/telegram";
 
 import type { Hud, MatchGame } from "./game";
 
+/** What the thumbs drive: «Аркада 3 на 3» or its cartoon twin. */
+export type Pad = Pick<MatchGame, "stick" | "sprint" | "act" | "mateAt">;
+
 /** Maps a touch to the landscape box, whichever way the screen really is. */
 export type ToBox = (x: number, y: number) => { x: number; y: number };
 
@@ -72,7 +75,7 @@ function Super({ power }: { power: number }) {
   );
 }
 
-export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; hud: Hud; w: number; h: number; toBox: ToBox }) {
+export default function Controls({ game, hud, w, h, toBox }: { game: Pad; hud: Hud; w: number; h: number; toBox: ToBox }) {
   const stick = useMemo(() => new Stick(w, h), []); // eslint-disable-line react-hooks/exhaustive-deps -- resized below
   const pad = useMemo(() => new Finger(w, h), []); // eslint-disable-line react-hooks/exhaustive-deps -- resized below
   useEffect(() => { stick.resize(w, h); pad.resize(w, h); }, [stick, pad, w, h]);

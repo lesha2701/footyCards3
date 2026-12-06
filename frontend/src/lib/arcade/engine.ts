@@ -5,9 +5,9 @@
  * interface: the scene reads the state, feeds it one quantized `Input` per
  * tick (16 directions, a gear, a button), and draws what happened. */
 import {
-  Act, BALL_R, CLOCK_RATE, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, HALF_L, HALF_W, HZ, Kick, MATCH_SECONDS, Phase, SIDE, TICK, WALK_DRIBBLE, Gait, STRIDE, touchAt,
+  Act, BALL_R, CLOCK_RATE, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, HALF_L, HALF_W, HZ, Kick, Phase, SIDE, TICK, WALK_DRIBBLE, Gait, STRIDE, touchAt,
   ballAt, clamp, dirOf, dist, dist2, freshState, predAt, predict, rnd, rndN, speedOf, stepBall, touchFoot,
-  FROM_SLIDE, Trait, type Feint, type MatchState, type Player, type SceneKick, type SceneOutcome, type SetKind, type Setup,
+  FROM_SLIDE, TRICK_OF_SLOT, Trait, Trick, type Feint, type MatchState, type Player, type SceneKick, type SceneOutcome, type SetKind, type Setup,
 } from "./core";
 import {
   POWER_PASS, POWER_TACKLE, SLIDE_DRIVE, SLIDE_GETUP_KEEP, SLIDE_STEER, charge, feintBites, fell, inBox, laneMargin, planCross, planLob, planPass, planShot, planSuper, planThrough, releaseKick, rollPace, sprintOf, slideAim, startFeint, startKick, startSlide, startTackle, windupOf,
@@ -54,6 +54,8 @@ export const NO_INPUT: Input = { dir: -1, gear: 0, press: null };
 const NO_PAD: Pad = { mx: 0, mz: 0, gear: 0, sprint: false, press: null };
 
 const BRAKE = 15;
+/** How much quicker off the mark an AI side gets per point of skill over 1. */
+const GRIP_PER_SKILL = 9;
 /** The human's man: up to pace in about a tenth of a second, and stopped as quick. */
 const USER_ACCEL = 52;
 const USER_BRAKE = 64;
@@ -69,7 +71,7 @@ const WALK_BALL = 1.8;
 const RUN = 5.2;
 /** How far in front of him the ball sits when he runs with it (m). */
 /** A slide's reach: a circle this wide (m) round his leading foot. */
-const SLIDE_HIT = 1.05;
+const SLIDE_HIT = 0.82;
 /** Stunned by a slide (ticks), and the man who slid and missed stays down this long. */
 const STUN = 56;
 const WHIFF_GETUP = 56;
@@ -82,8 +84,13 @@ const SET_MIN = 50;
 /** Metres a stride cycle of the run clips, and a step of the walking dribble. */
 /** What a stride of the carrier's pace takes off a tackle's chance, per m/s. */
 const TACKLE_RUNNING = 0.05;
+/** A tackle's chance before who makes it and who is on the ball: low enough that
+ * pressing the button again and again is not a way to win the ball. */
+const TACKLE_BASE = 0.17;
 /** On top of the tackle's chance against a man standing still on the ball. */
 const STILL_GIFT = 0.4;
+/** A sharper AI side protects the ball: off a tackle's chance per point of skill over 1. */
+const KEEP_IT = 1.1;
 /** A tackle: from how far he goes in (m), how hard, and the tick it arrives on. */
 const TACKLE_FROM = 2.6;
 const LUNGE = 6.8;
@@ -116,8 +123,8 @@ function traitOf(role: Player["role"]): Trait {
 }
 
 /** How sharp the AI side is at each level, and what that does to its ratings. */
-const LEVEL_SKILL = [0.6, 1, 1.35];
-const LEVEL_RATING = [-0.1, 0, 0.08];
+const LEVEL_SKILL = [0.6, 1.25, 1.5];
+const LEVEL_RATING = [-0.1, 0.05, 0.12];
 
 export function createMatch(setup: Setup, userTeam: 0 | 1 | null = 0): MatchState {
   const players: Player[] = [];
@@ -144,6 +151,7 @@ export function createMatch(setup: Setup, userTeam: 0 | 1 | null = 0): MatchStat
       beat: 0, beatX: 0, beatZ: 0, off: false, stamina: 1, runUp: 0, dash: 0, touch: 0, touchLen: 1, touchX: 0, touchZ: 0,
       touchU: 0, tux: 0, tuz: 0, pux: 0, puz: 0, touchGait: 0, gait: 0, cyc: 0, cycPrev: 0,
       runT: 0, runX: 0, runZ: 0, duty: 0, mark: -1, react: -1, late: 0, boost: 0, saves: false, hands: 0, power: 0,
+      trick: setup.tricks?.[team]?.[slot] ?? TRICK_OF_SLOT[slot] ?? Trick.Cannon,
     };
   };
   for (const team of [0, 1] as const) for (let n = 0; n < SIDE; n++) players.push(mk(team, n));
@@ -568,7 +576,7 @@ function steer(s: MatchState, p: Player, tx: number, tz: number, want: number) {
   if (d <= 0.15) { drive(p, 0, 0, 0, DRIVE_ACCEL, DRIVE_BRAKE); return; }
   const arrive = d < 2 ? Math.max(1.2, want * (d / 2)) : want;
   dx /= d; dz /= d;
-  drive(p, dx, dz, arrive, DRIVE_ACCEL, DRIVE_BRAKE);
+  drive(p, dx, dz, arrive, Math.min(USER_ACCEL, DRIVE_ACCEL * gripOf(s, p)), DRIVE_BRAKE);
 }
 
 /** Runs along (ux, uz) at `v`, the arcade way: the pace is a number that
@@ -586,6 +594,13 @@ function drive(p: Player, ux: number, uz: number, v: number, accel: number, brak
   if (cur > 1e-6 && (p.vx * ux + p.vz * uz) / cur < 0.35) sp = Math.min(sp, PLANT);
   sp = sp < v ? Math.min(v, sp + accel * TICK) : Math.max(v, sp - brake * TICK);
   p.vx = ux * sp; p.vz = uz * sp;
+}
+
+/** A sharper AI side is quicker off the mark: ×1 at the human side's own level,
+ * up to about three times on «Сложный» (never past the human's man's `USER_ACCEL`). */
+function gripOf(s: MatchState, p: Player) {
+  const k = s.skill[p.team] - 1;
+  return k > 0 ? 1 + k * GRIP_PER_SKILL : 1;
 }
 
 function moveToward(p: Player, vx: number, vz: number, accel: number, brake = BRAKE) {
@@ -635,7 +650,7 @@ function stepTackle(s: MatchState, p: Player) {
       const going = Math.sqrt(c.vx * c.vx + c.vz * c.vz);
       // A man standing on the ball is asking for it to be taken.
       const still = standing(s, c) ? STILL_GIFT : 0;
-      const chance = 0.28 + p.defend * 0.46 - c.dribble * 0.28 + exposed - Math.min(going, 8) * TACKLE_RUNNING + still;
+      const chance = TACKLE_BASE + p.defend * 0.46 - c.dribble * 0.28 + exposed - Math.min(going, 8) * TACKLE_RUNNING + still - Math.max(0, s.skill[c.team] - 1) * KEEP_IT;
       const behind = c.hx * p.hx + c.hz * p.hz > 0.5;
       if (behind && rnd(s) < 0.22) {
         foul(s, p, c);
@@ -1448,7 +1463,7 @@ export function stepMatch(s: MatchState, input: Input) {
     stepBall(s);
     if (s.phaseT >= GOAL_PAUSE) {
       const g = s.lastGoal!;
-      if (s.golden || s.clock >= MATCH_SECONDS) {
+      if (s.golden || s.clock >= s.length) {
         fullTime(s);
         return;
       }
@@ -1502,14 +1517,14 @@ export function stepMatch(s: MatchState, input: Input) {
 
   if (s.phase !== Phase.Play) return;
   const level = s.teams[0].goals === s.teams[1].goals;
-  if (!s.golden && s.clock >= MATCH_SECONDS) {
+  if (!s.golden && s.clock >= s.length) {
     if (!level) fullTime(s);
     else {
       // Level: the next goal wins it.
       s.golden = true;
       s.ev.push({ t: "golden" });
     }
-  } else if (s.golden && s.clock >= MATCH_SECONDS + GOLDEN_SECONDS) fullTime(s);
+  } else if (s.golden && s.clock >= s.length + GOLDEN_SECONDS) fullTime(s);
 }
 
 function fullTime(s: MatchState) {
@@ -1561,7 +1576,7 @@ function resetAfterGoal(s: MatchState) {
 
 /** The clock counts down; in the golden goal it counts what's left of it. */
 export const clockText = (s: MatchState) => {
-  const left = Math.max(0, s.golden ? MATCH_SECONDS + GOLDEN_SECONDS - s.clock : MATCH_SECONDS - s.clock);
+  const left = Math.max(0, s.golden ? s.length + GOLDEN_SECONDS - s.clock : s.length - s.clock);
   const whole = Math.ceil(left - 1e-9);
   const m = Math.floor(whole / 60);
   const sec = whole - m * 60;

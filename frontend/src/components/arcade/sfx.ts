@@ -93,7 +93,7 @@ function noise(ac: AudioContext, o: { f0: number; f1: number; at?: number; len: 
 
 const NOTE = (n: number) => 440 * 2 ** ((n - 69) / 12);
 
-export type PigSound = "kick" | "hard" | "boing" | "super" | "blown" | "oink" | "goal" | "conceded" | "save" | "post" | "charged" | "foul" | "golden" | "net" | "zigzag" | "meteor" | "pop" | "munch" | "quack" | "crab";
+export type PigSound = "kick" | "hard" | "boing" | "super" | "blown" | "oink" | "goal" | "conceded" | "save" | "post" | "charged" | "foul" | "golden" | "net" | "zigzag" | "meteor" | "pop" | "munch" | "quack" | "crab" | "blast";
 
 export function play(name: PigSound, k = 1) {
   const ac = ctx();
@@ -108,6 +108,16 @@ export function play(name: PigSound, k = 1) {
       tone(ac, { type: "square", f0: 160, f1: 55, len: 0.2, vol: 0.28 });
       noise(ac, { f0: 3000, f1: 600, len: 0.12, vol: 0.3 });
       break;
+    case "blast": {
+      // A cannon of a shot (k 0..1, how hard): a deep thud you feel, the crack
+      // of the boot, a rough body to it and a rumble that rolls away.
+      const v = 0.75 + k * 0.25;
+      tone(ac, { type: "sine", f0: 150, f1: 32, len: 0.42 + k * 0.15, vol: 0.95 * v, attack: 0.004 });
+      tone(ac, { type: "square", f0: 190, f1: 48, len: 0.24, vol: 0.22 * v, attack: 0.003 });
+      noise(ac, { f0: 7000, f1: 900, len: 0.16, vol: 0.55 * v, q: 0.6 });
+      noise(ac, { f0: 520, f1: 90, at: 0.04, len: 0.6 + k * 0.3, vol: 0.28 * v, q: 0.9 });
+      break;
+    }
     case "boing":
       tone(ac, { type: "sine", f0: 140 * k, f1: 420 * k, len: 0.09, vol: 0.32 });
       tone(ac, { type: "sine", f0: 420 * k, f1: 160 * k, at: 0.08, len: 0.32, vol: 0.28, vib: 18 });

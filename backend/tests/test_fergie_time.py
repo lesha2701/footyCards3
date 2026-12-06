@@ -253,3 +253,39 @@ async def test_the_stars_product_has_no_cap_and_checks_the_price(db_session):
         assert await fergie_service.validate_extra_stars(db_session, 1) == (True, "")
     assert (await fergie_service.validate_extra_stars(db_session, 2))[0] is False
     assert shop_product_service.LABELS["pigball_match"] == "Хрюкбол: ещё матч"
+
+
+@pytest.mark.asyncio
+async def test_the_snow_arena_is_sold_once_for_stars(db_session):
+    user = await _user(db_session)
+    status = await fergie_service.status(db_session, user)
+    assert status.arena_stars == {"snow": 49} and status.arenas == []
+    product, stars, _, description = await fergie_service.arena_order(db_session, user, "snow")
+    assert (product, stars) == ("pigball_arena:snow", 49) and "на награды не влияет" in description
+    assert await fergie_service.validate_arena_stars(db_session, "snow", 49) == (True, "")
+    assert (await fergie_service.validate_arena_stars(db_session, "snow", 1))[0] is False
+    assert (await fergie_service.validate_arena_stars(db_session, "moon", 49))[0] is False
+    with pytest.raises(NotFoundError):
+        await fergie_service.arena_order(db_session, user, "beach")
+    # Paid: his for good; a second delivery (a retried payment) changes nothing.
+    assert (await fergie_service.deliver_arena_stars(db_session, user, "snow"))["arenas"] == ["snow"]
+    await db_session.commit()
+    assert (await fergie_service.deliver_arena_stars(db_session, user, "snow"))["arenas"] == ["snow"]
+    await db_session.commit()
+    assert (await db_session.get(User, user.id)).fergie_arenas == "snow"
+    assert (await fergie_service.status(db_session, user)).arenas == ["snow"]
+    with pytest.raises(ConflictError):
+        await fergie_service.arena_order(db_session, user, "snow")
+    assert shop_product_service.LABELS["pigball_arena"] == "Хрюкбол: арена"
+
+
+@pytest.mark.asyncio
+async def test_a_price_of_zero_takes_the_snow_arena_off_sale(db_session):
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_snow_arena_stars = 0
+    await db_session.commit()
+    assert (await fergie_service.status(db_session, user)).arena_stars == {}
+    with pytest.raises(NotFoundError):
+        await fergie_service.arena_order(db_session, user, "snow")
+    assert (await fergie_service.validate_arena_stars(db_session, "snow", 49))[0] is False

@@ -189,6 +189,8 @@ class User(TimestampMixin, Base):
     fergie_hour_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # Rewarded matches bought for Stars, not yet played (they don't expire).
     fergie_bonus_matches: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Paid «Хрюкбол» grounds bought for Stars, comma-separated codes ("snow").
+    fergie_arenas: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     # «Замес» (zames_service)
     zames_rewarded_attempts_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     zames_attempts_reset_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -203,6 +205,13 @@ class User(TimestampMixin, Base):
     range_best_score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # Runs bought for Stars, not played yet (skip the hourly limit, always pay).
     range_bonus_runs: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # «Зверобол» (zverobol_service)
+    zverobol_rewarded_attempts_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    zverobol_attempts_reset_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    zverobol_hourly_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    zverobol_hour_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Rewarded matches bought for Stars, not played yet.
+    zverobol_bonus_matches: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # «Зал славы» look: place → cosmetic id, 0 = emptied (hall_decor_service).
     hall_layout: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     # Hero skin (cosmetics kind "zames_hero") — visual only.

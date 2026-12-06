@@ -635,6 +635,11 @@ export interface GameConfig {
   fergie_daily_limit: number;
   fergie_hourly_limit: number;
   fergie_extra_stars: number;
+  fergie_snow_arena_stars: number;
+  zverobol_match_coins: number;
+  zverobol_daily_limit: number;
+  zverobol_hourly_limit: number;
+  zverobol_extra_stars: number;
   zames_base_coins: number;
   zames_wave_coins: number;
   zames_max_waves: number;

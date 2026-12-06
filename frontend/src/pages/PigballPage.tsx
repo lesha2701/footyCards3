@@ -2,8 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { createFergieStarsInvoice, fetchFergieStatus, finishFergieTime, startFergieTime, type FergieStatus } from "@/api/games";
+import { createFergieArenaInvoice, createFergieStarsInvoice, fetchFergieStatus, finishFergieTime, startFergieTime, type FergieStatus } from "@/api/games";
 import PigballGame, { type Rewards } from "@/components/pigball/PigballGame";
+import type { Arena } from "@/components/pigball/stadium";
 import { payShopWithStars } from "@/lib/shopStars";
 import { useAuthStore } from "@/store/authStore";
 
@@ -62,9 +63,28 @@ export default function PigballPage() {
     }
   };
 
+  // Paid grounds (the snow): locked until bought; while the status loads, locked with no price.
+  const [buyingArena, setBuyingArena] = useState(false);
+  const locked: Partial<Record<Arena, number>> = status.data
+    ? Object.fromEntries(Object.entries(status.data.arena_stars).filter(([a]) => !status.data.arenas.includes(a)))
+    : { snow: 0 };
+  const buyArena = async (arena: Arena) => {
+    if (!status.data || !(arena in status.data.arena_stars)) return;
+    setBuyingArena(true);
+    try {
+      if ((await payShopWithStars(() => createFergieArenaInvoice(arena))) === "paid") setReward("Арена «Снег» твоя — выбирай и играй!");
+    } catch (e) {
+      setReward(e instanceof Error ? e.message : "Покупка не прошла");
+    } finally {
+      setBuyingArena(false);
+      refresh();
+    }
+  };
+
   return (
     <PigballGame onExit={() => navigate("/play")} onKickOff={kickOff} onFullTime={fullTime} reward={reward}
-      rewards={status.data ? rewardsOf(status.data, buy, buying) : undefined} />
+      rewards={status.data ? rewardsOf(status.data, buy, buying) : undefined}
+      locked={locked} onBuyArena={(a) => void buyArena(a)} arenaBusy={buyingArena} />
   );
 }
 

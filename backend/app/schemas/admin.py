@@ -658,6 +658,7 @@ class GameConfigOut(BaseModel):
     fergie_daily_limit: int = 5
     fergie_hourly_limit: int = 2
     fergie_extra_stars: int = 1
+    fergie_snow_arena_stars: int = 49
     zames_base_coins: int = 40
     zames_wave_coins: int = 20
     zames_max_waves: int = 6
@@ -666,6 +667,10 @@ class GameConfigOut(BaseModel):
     range_points_per_coin: int = 5
     range_max_coins: int = 150
     range_extra_stars: int = 1
+    zverobol_match_coins: int = 150
+    zverobol_daily_limit: int = 5
+    zverobol_hourly_limit: int = 2
+    zverobol_extra_stars: int = 1
     pairs_daily_limit: int
     pairs_reward_perfect: int
     pairs_reward_min: int
@@ -1633,6 +1638,7 @@ class GameConfigUpdate(BaseModel):
     fergie_daily_limit: Optional[int] = Field(default=None, ge=0)
     fergie_hourly_limit: Optional[int] = Field(default=None, ge=0)
     fergie_extra_stars: Optional[int] = Field(default=None, ge=1)
+    fergie_snow_arena_stars: Optional[int] = Field(default=None, ge=0)
     zames_base_coins: Optional[int] = Field(default=None, ge=0)
     zames_wave_coins: Optional[int] = Field(default=None, ge=0)
     zames_max_waves: Optional[int] = Field(default=None, ge=1, le=50)
@@ -1641,6 +1647,10 @@ class GameConfigUpdate(BaseModel):
     range_points_per_coin: Optional[int] = Field(default=None, ge=1)
     range_max_coins: Optional[int] = Field(default=None, ge=0)
     range_extra_stars: Optional[int] = Field(default=None, ge=1)
+    zverobol_match_coins: Optional[int] = Field(default=None, ge=0)
+    zverobol_daily_limit: Optional[int] = Field(default=None, ge=0)
+    zverobol_hourly_limit: Optional[int] = Field(default=None, ge=0)
+    zverobol_extra_stars: Optional[int] = Field(default=None, ge=1)
     pairs_daily_limit: Optional[int] = Field(default=None, ge=0)
     pairs_reward_perfect: Optional[int] = Field(default=None, ge=0)
     pairs_reward_min: Optional[int] = Field(default=None, ge=0)
