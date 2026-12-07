@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 
@@ -23,6 +24,8 @@ from app.schemas.task import (
 )
 from app.services.telegram_service import check_channel_membership
 from app.services.wallet_service import credit_coins, lock_user_for_update
+
+logger = logging.getLogger(__name__)
 
 REGULAR_SLOT_COUNT = 5  # the default daily set (GameConfig.task_daily_slots)
 # Not a lifetime counter: how many counted friends (referral_service) played
@@ -76,16 +79,32 @@ async def _friends_note(db: AsyncSession, user_id: int, definition: TaskDefiniti
     need = (await get_config(db)).referral_active_days
     since = local_today() - timedelta(days=FRIEND_PENDING_DAYS)
     days = func.count(UserDailyActivity.day)
-    rows = (await db.execute(
-        select(User, days).join(UserDailyActivity, UserDailyActivity.user_id == User.id).where(
-            User.referred_by_id == user_id, User.referral_reward_granted.is_(False),
-        ).group_by(User.id).having(func.max(UserDailyActivity.day) >= since)
-        .order_by(days.desc(), User.id.desc()).limit(FRIENDS_SHOWN)
-    )).all()
+    # Plain columns only: the User entity drags its joined active_badge into
+    # the SELECT, and Postgres refuses those columns under GROUP BY users.id.
     rule = f"Друг засчитается, когда поиграет {need} дн."
+    query = (
+        select(User.first_name, User.last_name, User.username, User.telegram_id, days)
+        .join(UserDailyActivity, UserDailyActivity.user_id == User.id).where(
+            User.referred_by_id == user_id, User.referral_reward_granted.is_(False),
+        ).group_by(User.id, User.first_name, User.last_name, User.username, User.telegram_id)
+        .having(func.max(UserDailyActivity.day) >= since)
+        .order_by(days.desc(), User.id.desc()).limit(FRIENDS_SHOWN)
+    )
+    # A hint must never take the whole task list down: on any failure the
+    # savepoint rolls back and the task shows the rule alone.
+    try:
+        async with db.begin_nested():
+            rows = (await db.execute(query)).all()
+    except Exception:
+        logger.exception("friends note failed for user %s", user_id)
+        return rule
     if not rows:
         return rule
-    return rule + " В пути: " + ", ".join(f"{u.full_display_name()} {min(n, need)}/{need}" for u, n in rows)
+
+    def name(first: Optional[str], last: Optional[str], username: Optional[str], telegram_id: int) -> str:
+        return " ".join(filter(None, [first, last])).strip() or username or f"Player{telegram_id}"
+
+    return rule + " В пути: " + ", ".join(f"{name(*row[:4])} {min(row[4], need)}/{need}" for row in rows)
 
 
 async def _assigned_definition_ids(db: AsyncSession, user_id: int) -> set[int]:
