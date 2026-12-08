@@ -85,6 +85,24 @@ async def test_hire_a_coach_from_the_market_through_talks_then_fire_him(client, 
     assert (await client.get(f"{API}/manager/coaches", headers=headers)).json()["coach"]["source"] == "interim"
 
 
+async def test_a_new_user_coach_shows_on_a_full_npc_market(client, db_session, bot_token):
+    """A fresh user-coach (reputation 10) is listed even when the npc pool
+    has more than 30 better coaches — before, nobody could see him to hire."""
+    config = await get_config(db_session)
+    await _squad(db_session, config.manager_division_rating[-1])
+    uid, headers, club_id = await _setup(client, db_session, bot_token, 897151)
+    for i in range(40):
+        db_session.add(ManagerCoach(kind="npc", name=f"Npc {i}", trait="iron", reputation=80, seasons=10, seeking=True,
+                                    market_key="x", terms={}, orders={}, stats={}, history=[]))
+    await db_session.commit()
+    coach_headers = (await _setup(client, db_session, bot_token, 897152))[1]
+    r = await client.post(f"{API}/manager/coach/career", headers=coach_headers, json={"trait": "iron"})
+    assert r.status_code == 200, r.text
+    view = (await client.get(f"{API}/manager/coaches", headers=headers)).json()
+    users = [c for c in view["market"] if c["kind"] == "user"]
+    assert users and view["market"][0]["kind"] == "user"
+
+
 async def test_a_catalog_footballer_signs_only_through_his_agent(client, db_session, bot_token):
     config = await get_config(db_session)
     await _squad(db_session, config.manager_division_rating[-1])

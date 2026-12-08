@@ -47,6 +47,8 @@ from app.services.notification_service import notify
 
 RELATED = "manager_club"
 LICENCES = ("C", "B", "A", "Pro")
+# Free user-coaches shown on a club's market (all of them, before the npc pool).
+MARKET_USERS = 100
 CONTRACT_SEASONS = (1, 2, 3)
 SPENT_KINDS = ("npc_buy", "npc_loan", "transfer_out", "alumni_buy", "coach_release")
 
@@ -352,10 +354,20 @@ async def market(db: AsyncSession, user: User) -> dict:
     key = await finance.upcoming_key(db, datetime.now(timezone.utc))
     await ensure_market(db, key, config)
     mine = await coach_row(db, club.id)
-    free = (await db.execute(
-        select(ManagerCoach).where(ManagerCoach.club_id.is_(None), ManagerCoach.seeking.is_(True))
+    # Players seeking a club come first and all of them: ranked together with
+    # the npc pool (up to coach_market_max, reputations up to 80) a new
+    # user-coach (reputation 10) never made the top 30 and nobody could hire him.
+    free_users = (await db.execute(
+        select(ManagerCoach).where(ManagerCoach.club_id.is_(None), ManagerCoach.seeking.is_(True),
+                                   ManagerCoach.kind == "user")
+        .order_by(ManagerCoach.reputation.desc(), ManagerCoach.id).limit(MARKET_USERS)
+    )).scalars().all()
+    free_npc = (await db.execute(
+        select(ManagerCoach).where(ManagerCoach.club_id.is_(None), ManagerCoach.seeking.is_(True),
+                                   ManagerCoach.kind != "user")
         .order_by(ManagerCoach.reputation.desc(), ManagerCoach.id).limit(30)
     )).scalars().all()
+    free = [*free_users, *free_npc]
     hired = (await db.execute(
         select(ManagerCoach).where(ManagerCoach.club_id.is_not(None), ManagerCoach.club_id != club.id)
         .order_by(ManagerCoach.reputation.desc(), ManagerCoach.id).limit(8)
