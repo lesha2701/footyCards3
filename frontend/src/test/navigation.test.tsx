@@ -7,6 +7,7 @@ import CardsSectionTabs from "@/components/layout/CardsSectionTabs";
 import TopBar from "@/components/layout/TopBar";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useTelegramBackButton } from "@/lib/useTelegramBackButton";
+import { useUiStore } from "@/store/uiStore";
 
 describe("CardsSectionTabs", () => {
   const renderAt = (url: string) =>
@@ -129,5 +130,17 @@ describe("TopBar back arrow", () => {
     const { path } = renderAt("/play/career/seasons/2/rounds/1/matches/0");
     fireEvent.click(screen.getByRole("button", { name: "Назад" }));
     expect(path()).toBe("/play");
+  });
+
+  it("has the music disc next to «?» that opens the player", () => {
+    renderAt("/collection");
+    fireEvent.click(screen.getByRole("button", { name: "Музыка" }));
+    expect(useUiStore.getState().musicOpen).toBe(true);
+    act(() => useUiStore.getState().setMusicOpen(false));
+  });
+
+  it("hides the music disc in games", () => {
+    renderAt("/play/penalty");
+    expect(screen.queryByRole("button", { name: "Музыка" })).toBeNull();
   });
 });

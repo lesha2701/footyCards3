@@ -50,6 +50,9 @@ interface UiState {
   syncTheme: () => void;
   toggleTheme: () => void;
   setTheme: (theme: Theme) => void;
+  /** The music player (`MenuMusic`), opened from the header's disc. */
+  musicOpen: boolean;
+  setMusicOpen: (open: boolean) => void;
 }
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -72,4 +75,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   toggleTheme: () => get().setPreference(get().theme === "dark" ? "light" : "dark"),
   setTheme: (theme) => get().setPreference(theme),
+  musicOpen: false,
+  setMusicOpen: (musicOpen) => set({ musicOpen }),
 }));

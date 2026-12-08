@@ -1,6 +1,6 @@
-/** The game's soundtrack: «Campeones» opens every launch, then the rest of
- * the playlist in a shuffled order, one track handing over to the next with a
- * crossfade; the «Campeones» choir sings on wins and legendary pulls.
+/** The game's soundtrack: the playlist in a shuffled order from the very
+ * first track, one track handing over to the next with a crossfade (the
+ * player — `MenuMusic` — goes back, skips or picks any track); the «Campeones» choir sings on wins and legendary pulls.
  * The music plays on menu / collection screens and pauses in games (they have
  * their own sounds), when the app is hidden, on the player's ⏸ and with the
  * «Музыка» switch off. Browsers only start audio after a tap, so it waits for
@@ -19,7 +19,6 @@ const TITLES: Record<string, string> = {
   stadium_serenity: "Stadium Serenity",
   triumph_in_the_net: "Triumph in the Net",
 };
-const OPENER = "campeones";
 
 const FILES = import.meta.glob("../assets/music/playlist/*.mp3", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 
@@ -53,6 +52,8 @@ let decks: [Channel, Channel] | null = null;
 let live = 0;
 let current: Track | null = null;
 let queue: Track[] = [];
+/** Tracks played before the current one, for ⏮. */
+let history: Track[] = [];
 let choir: Channel | null = null;
 let unlocked = false;
 let routeAllowed = false;
@@ -109,15 +110,18 @@ export function setMusicVolume(v: number): void {
 export interface MusicState {
   track: Track | null;
   playing: boolean;
+  /** The «Музыка» switch. */
+  enabled: boolean;
 }
 
-let state: MusicState = { track: null, playing: false };
+let state: MusicState = { track: null, playing: false, enabled: true };
 const listeners = new Set<() => void>();
 
 function emit(): void {
   const playing = !!decks && !decks[live].el.paused && !userPaused;
-  if (state.track === current && state.playing === playing) return;
-  state = { track: current, playing };
+  const enabled = musicEnabled();
+  if (state.track === current && state.playing === playing && state.enabled === enabled) return;
+  state = { track: current, playing, enabled };
   listeners.forEach((l) => l());
 }
 
@@ -127,6 +131,7 @@ export function subscribeMusic(listener: () => void): () => void {
 }
 
 export function musicState(): MusicState {
+  if (state.enabled !== musicEnabled()) state = { ...state, enabled: musicEnabled() };
   return state;
 }
 
@@ -197,13 +202,12 @@ function shuffled(tracks: Track[]): Track[] {
   return out;
 }
 
-/** The next track: «Campeones» first, then shuffled rounds, never the same twice in a row. */
+/** The next track: shuffled rounds from the first one, never the same twice in a row. */
 function nextTrack(): Track | null {
   if (!TRACKS.length) return null;
-  if (!current) return TRACKS.find((t) => t.key === OPENER) ?? TRACKS[0];
   if (!queue.length) {
     queue = shuffled(TRACKS);
-    if (queue.length > 1 && queue[0].key === current.key) queue.push(queue.shift()!);
+    if (current && queue.length > 1 && queue[0].key === current.key) queue.push(queue.shift()!);
   }
   return queue.shift() ?? null;
 }
@@ -234,11 +238,12 @@ function onTime(i: number): void {
   if (el.duration && el.duration - el.currentTime <= CROSSFADE) advance(CROSSFADE);
 }
 
-/** Start the next track on the other deck and crossfade to it. */
-function advance(fade: number): void {
+/** Start the next track (or `chosen`) on the other deck and crossfade to it. */
+function advance(fade: number, chosen?: Track, back = false): void {
   const d = ensureDecks();
-  const track = nextTrack();
+  const track = chosen ?? nextTrack();
   if (!d || !track) return;
+  if (current && !back) history = [...history.slice(-30), current];
   handingOver = true;
   const from = d[live];
   live = 1 - live;
@@ -301,6 +306,40 @@ export function nextMusicTrack(): void {
   userPaused = false;
   if (!musicEnabled()) return;
   advance(1);
+}
+
+/** ⏮ in the player: the track before; the current one comes next again. */
+export function prevMusicTrack(): void {
+  unlocked = true;
+  userPaused = false;
+  if (!musicEnabled()) return;
+  const before = history.pop();
+  if (!before) {
+    restartMusicTrack();
+    return;
+  }
+  if (current) queue = [current, ...queue.filter((t) => t.key !== current!.key)];
+  advance(0.6, before, true);
+}
+
+function restartMusicTrack(): void {
+  if (!decks) return;
+  decks[live].el.currentTime = 0;
+  sync(0.3);
+}
+
+/** A track picked from the player's list. */
+export function playMusicTrack(key: string): void {
+  const track = TRACKS.find((t) => t.key === key);
+  unlocked = true;
+  userPaused = false;
+  if (!track || !musicEnabled()) return;
+  if (current?.key === key) {
+    sync(0.3);
+    return;
+  }
+  queue = queue.filter((t) => t.key !== key);
+  advance(0.6, track);
 }
 
 /** The «Campeones» choir — a win, a legendary card. The music steps back

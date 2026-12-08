@@ -593,6 +593,8 @@ export interface GameConfig {
   manager_finance: Record<string, unknown>;
   /** «Воспитанник Академии»: effective numbers (prospect_service.DEFAULTS + overrides). */
   prospect: Record<string, unknown>;
+  /** «Клубные матчи»: effective numbers (club_derby_service.DEFAULTS + overrides). */
+  club_derby: Record<string, unknown>;
   manager_cosmetics: Record<string, unknown>[];
   manager_merch: Record<string, unknown>[];
   player_career_objective_coins: number;

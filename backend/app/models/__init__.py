@@ -10,6 +10,7 @@ from app.models.card_skill import CardSkill, CardSkillLedger, UserSkillToken
 from app.models.career import CareerClub, CareerParticipant, CareerProfile, CareerSeason, Friendship
 from app.models.lifestyle import LifestyleItem, UserLifestyleItem
 from app.models.club_base import ClubBaseLedger, UserBaseCosmetic, UserClubBase
+from app.models.club_derby import ClubDerby, ClubDerbyEntry, ClubDerbyTap, ClubDerbyWeek
 from app.models.town import TownLedger, TownResident, TownVisit, TownWeek, TownWeekResult, UserTownSeasonItem, UserTownVilla, UserTownVillaItem, UserTown, UserTownHouse, UserTownJob, UserTownQuest, UserTownResident
 from app.models.manager_club import (
     ManagerClub,
@@ -234,6 +235,10 @@ __all__ = [
     "PathPrestigeLedger",
     "UserAcademy",
     "UserClubBase",
+    "ClubDerby",
+    "ClubDerbyEntry",
+    "ClubDerbyTap",
+    "ClubDerbyWeek",
     "UserTown",
     "UserTownHouse",
     "UserTownJob",

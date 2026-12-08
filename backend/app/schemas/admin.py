@@ -601,6 +601,17 @@ class GameConfigOut(BaseModel):
 
     # Effective «Воспитанник Академии» numbers: the stored overrides over prospect_service.DEFAULTS.
     prospect: dict = {}
+    # Effective «Клубные матчи» numbers: the stored overrides over club_derby_service.DEFAULTS.
+    club_derby: dict = {}
+
+    @field_validator("club_derby", mode="after")
+    @classmethod
+    def _club_derby_with_defaults(cls, value: dict) -> dict:
+        from types import SimpleNamespace
+
+        from app.services.club_derby_service import cfg
+
+        return cfg(SimpleNamespace(club_derby=value or {}))
 
     @field_validator("prospect", mode="after")
     @classmethod
@@ -1612,6 +1623,7 @@ class GameConfigUpdate(BaseModel):
     manager_slots: Optional[list[str]] = Field(default=None, min_length=1, max_length=8)
     manager_finance: Optional[dict] = None
     prospect: Optional[dict] = None
+    club_derby: Optional[dict] = None
     manager_cosmetics: Optional[list[dict]] = Field(default=None, max_length=200)
     manager_merch: Optional[list[dict]] = Field(default=None, max_length=20)
     player_career_objective_coins: Optional[int] = Field(default=None, ge=0)

@@ -8,6 +8,7 @@ import AdminCareerRivalries from "@/admin/pages/AdminCareerRivalries";
 import { fetchGameConfig, fetchNewbieFunnel, fetchSuspiciousMatches, fetchSuspiciousMemorySessions, updateGameConfig } from "@/admin/api";
 import AdminMagnateBoardEditor from "@/admin/pages/AdminMagnateBoardEditor";
 import ManagerFinanceFields from "@/admin/components/ManagerFinanceFields";
+import ClubDerbyFields from "@/admin/components/ClubDerbyFields";
 import ProspectFields, { ProspectStatsPanel } from "@/admin/components/ProspectFields";
 import LoyaltySettingsPanel from "@/admin/components/LoyaltySettingsPanel";
 import RewardBundleEditor from "@/admin/components/RewardBundleEditor";
@@ -756,6 +757,14 @@ export default function AdminGamesPage() {
               {field("one_on_one_chip_bonus", "Бонус «парашют»")}
               {field("one_on_one_near_coins", "За сейв или штангу")}
             </div>
+          </AdminSection>
+          <AdminSection title="Клубные матчи" group="Игры и режимы">
+            <p className="mb-3 text-xs text-slate-500">
+              Раз в неделю каждый вид: клуб против клуба (пары по рейтингу, нечётный — против NPC-клуба). «Матч Академии» — дуэли
+              заявленных карт Академии, бриллиантов и воспитанников; «Матч сборных» — «Мои игроки» участников одной командой.
+              Онлайн-участники тапают в поддержку: это бонус к силе, но не решает исход.
+            </p>
+            <ClubDerbyFields value={form.club_derby} onChange={(next) => setForm({ ...form, club_derby: next })} />
           </AdminSection>
           <AdminSection title="Воспитанник Академии" group="Игры и режимы">
             <p className="mb-3 text-xs text-slate-500">

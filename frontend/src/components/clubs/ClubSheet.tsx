@@ -7,6 +7,7 @@ import { ClubSheetContext } from "@/lib/clubSheet";
 import type { ClubSheetKey } from "@/lib/clubTabs";
 
 const PAGES: Record<ClubSheetKey, ComponentType> = {
+  derby: lazy(() => import("@/pages/ClubDerbyPage")),
   war: lazy(() => import("@/pages/ClubWarPage")),
   raid: lazy(() => import("@/pages/ClubRaidPage")),
   quests: lazy(() => import("@/pages/ClubQuestsPage")),

@@ -514,6 +514,7 @@ class NotificationType(str, enum.Enum):
     my_player_gift = "my_player_gift"
     my_player_portrait = "my_player_portrait"
     my_player_portrait_order = "my_player_portrait_order"
+    club_derby = "club_derby"
     arena_defense = "arena_defense"
     player_career_event = "player_career_event"
     manager_event = "manager_event"

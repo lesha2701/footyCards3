@@ -80,6 +80,7 @@ from app.routers import (
     path,
     academy,
     club_base,
+    club_derby,
     town,
     prospect,
     career,
@@ -204,6 +205,7 @@ app.include_router(card_skills.router, prefix=API_PREFIX)
 app.include_router(path.router, prefix=API_PREFIX)
 app.include_router(academy.router, prefix=API_PREFIX)
 app.include_router(club_base.router, prefix=API_PREFIX)
+app.include_router(club_derby.router, prefix=API_PREFIX)
 app.include_router(town.router, prefix=API_PREFIX)
 app.include_router(prospect.router, prefix=API_PREFIX)
 app.include_router(bingo.router, prefix=API_PREFIX)

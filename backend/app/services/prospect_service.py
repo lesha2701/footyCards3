@@ -1550,6 +1550,27 @@ async def otvetka_entry(db: AsyncSession, user_id: int) -> SimpleNamespace:
     return SimpleNamespace(rating=match_rating(p, c, today), name=p.name, real_rating=rating_of(p, c, today))
 
 
+async def award_club_match(db: AsyncSession, user_id: int, base: int, won: bool) -> int:
+    """XP for his duel in the weekly club «Матч Академии» (`club_derby_service`
+    sizes `base` by the duel and the owner's support taps). Once a week, so
+    outside the daily match cap; the caller holds the match lock, settles it
+    once and commits."""
+    config = await get_config(db)
+    c = cfg(config)
+    p = (await db.execute(
+        select(AcademyProspect).where(AcademyProspect.user_id == user_id, AcademyProspect.status == GROWING)
+        .with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if p is None or not c["enabled"] or base <= 0:
+        return 0
+    today = local_today()
+    gained = grant_xp(p, base, c, today, await bonus_pct(db, p, config, c), capped=False)
+    if won:
+        _remember(p, today, "club_match_win", "🏟 Победа в дуэли за клуб")
+    db.add(p)
+    return gained
+
+
 async def award_otvetka(db: AsyncSession, user_id: int, goals: int, won: bool) -> int:
     """XP for a finished «Ответка» he played. The caller holds the session
     row lock and marks it rewarded, so this runs once; the caller commits."""
