@@ -18,6 +18,12 @@ const TITLES: Record<string, string> = {
   one_heart_one_sky: "One Heart, One Sky",
   stadium_serenity: "Stadium Serenity",
   triumph_in_the_net: "Triumph in the Net",
+  beautiful_in_the_ordinary: "Beautiful, in the Ordinary",
+  expansive_stereo_synths: "Expansive Stereo Synths",
+  symphonic_pulse: "Symphonic Pulse",
+  the_march_of_the_conde: "The March of the Condé",
+  wistful_piano_trance: "Wistful Piano Trance",
+  puls_v_tishine: "Пульс в тишине",
 };
 
 const FILES = import.meta.glob("../assets/music/playlist/*.mp3", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
