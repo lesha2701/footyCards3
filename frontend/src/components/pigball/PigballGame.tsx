@@ -124,30 +124,52 @@ function RewardsLine({ rewards, dark }: { rewards?: Rewards; dark?: boolean }) {
 function Final({ end, pigs, reward, rewards, streak, onAgain, onExit, onShare }: { end: GameEnd; pigs: boolean; reward?: string | null; rewards?: Rewards; streak: number; onAgain: () => void; onExit: () => void; onShare?: () => void }) {
   const t = end.me ? [end.s.teams[1], end.s.teams[0]] : end.s.teams;
   const won = end.g0 > end.g1, draw = end.g0 === end.g1;
-  const row = (name: string, a: string | number, b: string | number) => (
-    <div key={name} style={{ display: "flex", justifyContent: "space-between", gap: 24, padding: "3px 0", fontSize: 13 }}>
-      <b>{a}</b><span style={{ opacity: 0.75 }}>{name}</span><b>{b}</b>
+  const poss = t[0].possTicks + t[1].possTicks || 1;
+  // One line a stat: ours, the name, theirs — the better side lit.
+  const row = (name: string, a: number, b: number, show = (v: number) => String(v)) => (
+    <div key={name} style={{ display: "grid", gridTemplateColumns: "44px 1fr 44px", alignItems: "center", padding: "2px 0", fontSize: 12 }}>
+      <b style={{ textAlign: "left", color: a > b ? "#ffd23f" : "#fff" }}>{show(a)}</b>
+      <span style={{ opacity: 0.7 }}>{name}</span>
+      <b style={{ textAlign: "right", color: b > a ? "#ffd23f" : "#fff" }}>{show(b)}</b>
     </div>
   );
-  const poss = t[0].possTicks + t[1].possTicks || 1;
+  const feats = featsLine(end.feats);
+  const btn = { padding: "10px 8px", borderRadius: 11, border: 0, fontWeight: 800, fontSize: 14 } as const;
   return (
-    <div style={{ position: "absolute", inset: 0, background: "rgba(40,22,6,.6)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff" }}>
-      <div style={{ width: 340, maxWidth: "90%", padding: 16, borderRadius: 18, background: "linear-gradient(160deg, rgba(31,182,214,.95), rgba(18,60,110,.95))", textAlign: "center", boxShadow: "0 8px 30px rgba(0,0,0,.4)" }}>
+    <div style={{ position: "absolute", inset: 0, background: "rgba(8,20,40,.55)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", padding: 8, boxSizing: "border-box" }}>
+      <div style={{ width: 560, maxWidth: "100%", maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", padding: 14, borderRadius: 18, background: "linear-gradient(160deg, rgba(31,182,214,.96), rgba(18,60,110,.97))", boxShadow: "0 8px 30px rgba(0,0,0,.45)", display: "flex", flexWrap: "wrap", gap: 14, alignItems: "stretch" }}>
         {won && <VictoryChoir />}
-        <div style={{ fontSize: 15, fontWeight: 800, color: won ? "#ffd23f" : draw ? "#fff" : "#ffb3c6" }}>{won ? (pigs ? "Хрю-победа!" : "Победа!") : draw ? "Ничья" : pigs ? "Кабаны сильнее" : "Соперник сильнее"}</div>
-        <div style={{ fontSize: 30, fontWeight: 900, margin: "4px 0 8px" }}>{end.g0} : {end.g1}</div>
-        {row("Удары", t[0].shots, t[1].shots)}
-        {row("Сейвы", t[0].saves, t[1].saves)}
-        {row("Владение", `${Math.round((t[0].possTicks / poss) * 100)}%`, `${Math.round((t[1].possTicks / poss) * 100)}%`)}
-        {row("Отборы", t[0].tackles, t[1].tackles)}
-        {reward && <div style={{ marginTop: 8, fontSize: 13, fontWeight: 700, color: "#ffd23f" }}>{reward}</div>}
-        {won ? <Streak n={streak} pigs={pigs} /> : streak === 0 && <div style={{ marginTop: 8, fontSize: 12, opacity: 0.8 }}>Серия побед прервана</div>}
-        <RewardsLine rewards={rewards} dark />
-        {featsLine(end.feats) && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 700, color: "#ffd23f" }}>✨ {featsLine(end.feats)}</div>}
-        {onShare && <button type="button" onClick={onShare} style={{ marginTop: 10, width: "100%", padding: 9, borderRadius: 10, border: 0, background: "rgba(255,255,255,.22)", color: "#fff", fontWeight: 800 }}>📸 Поделиться счётом</button>}
-        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-          <button type="button" onClick={onExit} style={{ flex: 1, padding: 11, borderRadius: 10, border: 0, background: "rgba(255,255,255,.18)", color: "#fff", fontWeight: 700 }}>Выйти</button>
-          <button type="button" onClick={onAgain} style={{ flex: 1, padding: 11, borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>Ещё матч</button>
+        <div style={{ flex: "1 1 220px", textAlign: "center", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+          <div style={{ fontSize: 15, fontWeight: 900, color: won ? "#ffd23f" : draw ? "#fff" : "#ffb3c6", letterSpacing: 0.3 }}>{won ? (pigs ? "Хрю-победа!" : "Победа!") : draw ? "Ничья" : pigs ? "Кабаны сильнее" : "Соперник сильнее"}</div>
+          <div style={{ fontSize: 40, fontWeight: 900, lineHeight: 1.05, margin: "2px 0" }}>{end.g0} : {end.g1}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, fontSize: 11, fontWeight: 700, opacity: 0.85, marginBottom: 6 }}>
+            <span style={{ textAlign: "left", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{end.home}</span>
+            <span style={{ textAlign: "right", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{end.away}</span>
+          </div>
+          {row("Удары", t[0].shots, t[1].shots)}
+          {row("Сейвы", t[0].saves, t[1].saves)}
+          {row("Владение", Math.round((t[0].possTicks / poss) * 100), Math.round((t[1].possTicks / poss) * 100), (v) => `${v}%`)}
+          {row("Отборы", t[0].tackles, t[1].tackles)}
+        </div>
+        <div style={{ flex: "1 1 220px", display: "flex", flexDirection: "column", justifyContent: "center", gap: 8, textAlign: "center" }}>
+          {reward && <div style={{ fontSize: 13, fontWeight: 800, color: "#ffd23f" }}>{reward}</div>}
+          {won && streak > 0 && (
+            <div style={{ alignSelf: "center", padding: "4px 10px", borderRadius: 999, background: "rgba(8,20,40,.35)", fontSize: 12, fontWeight: 800 }}>
+              🔥 Серия побед: {streak} <span style={{ fontWeight: 600, opacity: 0.75 }}>· {pigs ? "кабаны" : "соперник"} злее (+{Math.min(streak, MAX_ANGER)})</span>
+            </div>
+          )}
+          {!won && streak === 0 && <div style={{ fontSize: 12, opacity: 0.8 }}>Серия побед прервана</div>}
+          {feats && (
+            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 5 }}>
+              {feats.split(" · ").map((f) => <span key={f} style={{ padding: "3px 8px", borderRadius: 999, background: "rgba(8,20,40,.35)", color: "#ffd23f", fontSize: 11, fontWeight: 800 }}>✨ {f}</span>)}
+            </div>
+          )}
+          <RewardsLine rewards={rewards} dark />
+          <div style={{ display: "grid", gridTemplateColumns: onShare ? "auto 1fr 1fr" : "1fr 1fr", gap: 8, marginTop: 2 }}>
+            {onShare && <button type="button" onClick={onShare} aria-label="Поделиться счётом" title="Поделиться счётом" style={{ ...btn, width: 44, background: "rgba(255,255,255,.2)", color: "#fff" }}>📸</button>}
+            <button type="button" onClick={onExit} style={{ ...btn, background: "rgba(255,255,255,.18)", color: "#fff" }}>Выйти</button>
+            <button type="button" onClick={onAgain} style={{ ...btn, background: "#ffd23f", color: "#3a2200" }}>Ещё матч</button>
+          </div>
         </div>
       </div>
     </div>
