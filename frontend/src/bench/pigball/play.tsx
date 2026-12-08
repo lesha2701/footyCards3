@@ -17,4 +17,16 @@ const asked = q.get("breed");
 const breed = asked === "people" || asked === "wolves" || asked === "sharks" || asked === "bees" || asked === "girls" || asked === "penaldo" || asked === "blondes" || asked === "paras" || asked === "pigs" ? asked : undefined;
 // `?shop`: the paid players locked, as for a new player.
 const shop = q.has("shop");
-createRoot(document.getElementById("root")!).render(<PigballGame arena={arena} breed={breed} demo={demo} auto={auto} flat={flat} lockedBreeds={shop ? { wolves: 9, girls: 99, penaldo: 199, blondes: 49, paras: 99 } : undefined} onBuyBreed={(b) => alert(`Покупка: ${b}`)} onExit={() => location.reload()} onGame={(g) => { (window as unknown as { __g: unknown }).__g = g; }} />);
+// `?relay=8010&duel=h3` hosts, `?relay=8010&join=g3` joins: tickets seeded into a test relay on that port.
+const relay = q.get("relay");
+if (relay) (window as unknown as { __pigballApi?: string }).__pigballApi = `http://127.0.0.1:${relay}/api/v1`;
+const seat = (t: string) => ({ code: `TEST${t.slice(1).padStart(2, "0")}`, ticket: t, side: (t[0] === "g" ? 1 : 0) as 0 | 1 });
+const duel = relay ? {
+  name: q.has("join") ? "Петя" : "Вася",
+  create: async () => seat(q.get("duel") ?? "h0"),
+  join: async () => ({ ...seat(q.get("join") ?? "g0"), host_name: "Вася" }),
+  linkOf: (code: string) => `https://t.me/bot?startapp=pigball_${code}`,
+  share: (link: string) => console.log("share", link),
+  joinCode: q.get("join") ?? undefined,
+} : undefined;
+createRoot(document.getElementById("root")!).render(<PigballGame arena={arena} breed={breed} demo={demo} auto={auto} flat={flat} lockedBreeds={shop ? { wolves: 9, girls: 99, penaldo: 199, blondes: 49, paras: 99 } : undefined} onBuyBreed={(b) => alert(`Покупка: ${b}`)} onExit={() => location.reload()} duel={duel} onGame={(g) => { (window as unknown as { __g: unknown }).__g = g; }} />);

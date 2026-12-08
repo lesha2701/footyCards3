@@ -238,6 +238,8 @@ export type Setup = {
   anger?: number;
   /** Our «Удар с ноги» for this match (bought for Stars, taken by the server at the kick-off). */
   kicks?: number;
+  /** A match with a friend (`createMatch` with `versus`): team 1 is a human too, no bought kicks, both sides alike. */
+  versus?: boolean;
   /** Who each man is (`BREED_*`, by index; missing: a pig). */
   breeds?: number[];
   /** Played in the snow: snowballs besides the tomatoes. */
@@ -260,6 +262,8 @@ export type MatchState = {
   teams: [TeamStats, TeamStats];
   /** The man the human plays (always on team 0), or −1 when nobody plays. */
   user: number;
+  /** A match with a friend: the man the second human plays on team 1 (−1: the computer's side). */
+  user1: number;
   /** How sharp each side's AI is, 0..1. */
   skill: [number, number];
   /** Each side's super strike, charging 0..1 (full: ready). */

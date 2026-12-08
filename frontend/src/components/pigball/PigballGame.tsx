@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { enterImmersive } from "@/lib/immersive";
 
 import { loadMatchAssets } from "./assets";
+import { DuelLink, type DuelState } from "./duel";
 import { musicEnabled, setMusicEnabled, startMusic, stopMusic } from "./sfx";
 import Controls from "./Controls";
 import { AWAY, CHARGE_FULL_MS as CHARGE_MS, HOME, MatchGame, type GameEnd, type Hud } from "./game";
@@ -120,7 +121,7 @@ function RewardsLine({ rewards, dark }: { rewards?: Rewards; dark?: boolean }) {
 }
 
 function Final({ end, pigs, reward, rewards, streak, onAgain, onExit }: { end: GameEnd; pigs: boolean; reward?: string | null; rewards?: Rewards; streak: number; onAgain: () => void; onExit: () => void }) {
-  const t = end.s.teams;
+  const t = end.me ? [end.s.teams[1], end.s.teams[0]] : end.s.teams;
   const won = end.g0 > end.g1, draw = end.g0 === end.g1;
   const row = (name: string, a: string | number, b: string | number) => (
     <div key={name} style={{ display: "flex", justifyContent: "space-between", gap: 24, padding: "3px 0", fontSize: 13 }}>
@@ -172,12 +173,26 @@ type Props = { onExit: () => void; demo?: boolean; auto?: boolean; flat?: boolea
   /** Paid grounds not bought yet: their price in ⭐ (0 while it isn't known); a tap buys. */
   locked?: Partial<Record<Arena, number>>; onBuyArena?: (a: Arena) => void; arenaBusy?: boolean;
   /** Paid players not bought yet: their price in ⭐ (0 while it isn't known); never in our lineup, a chip buys. */
-  lockedBreeds?: Partial<Record<Breed, number>>; onBuyBreed?: (b: Breed) => void; breedBusy?: boolean };
+  lockedBreeds?: Partial<Record<Breed, number>>; onBuyBreed?: (b: Breed) => void; breedBusy?: boolean;
+  /** «С другом»: a room for two (`create`), a friend's invite (`joinCode` → `join`), sharing the link. */
+  duel?: DuelHooks };
+
+/** What the page gives for a match with a friend (the server side: `pigball_duel_service.py`). */
+export type DuelHooks = {
+  name: string;
+  create: () => Promise<{ code: string; ticket: string; side: 0 | 1 }>;
+  join: (code: string) => Promise<{ code: string; ticket: string; side: 0 | 1; host_name: string }>;
+  /** The invite link for this room (t.me/<bot>?startapp=pigball_<code>), or null when unknown. */
+  linkOf: (code: string) => string | null;
+  share: (link: string) => void;
+  /** Opened by a friend's invite: this room's code. */
+  joinCode?: string | null;
+};
 
 /** A computer (a mouse, no touch screen): the hint speaks of the keys, not the buttons. */
 const KEYBOARD = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine)").matches && !("ontouchstart" in window);
 
-export default function PigballGame({ onExit, demo = false, auto = false, flat = false, onGame, onKickOff, onFullTime, reward, rewards, kicks, arena: forced, breed: forcedBreed, locked, onBuyArena, arenaBusy, lockedBreeds, onBuyBreed, breedBusy }: Props) {
+export default function PigballGame({ onExit, demo = false, auto = false, flat = false, onGame, onKickOff, onFullTime, reward, rewards, kicks, arena: forced, breed: forcedBreed, locked, onBuyArena, arenaBusy, lockedBreeds, onBuyBreed, breedBusy, duel }: Props) {
   const [box, setBox] = useState<Box>(() => measure(flat));
   const [stage, setStage] = useState<"intro" | "loading" | "play" | "end">(demo || auto ? "loading" : "intro");
   const [share, setShare] = useState(0);
@@ -247,6 +262,44 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
   const leave = useRef<() => void>(() => {});
   const gameRef = useRef<MatchGame | null>(null);
 
+  // --- «С другом» ---
+  const linkRef = useRef<DuelLink | null>(null);
+  const [duelState, setDuelState] = useState<DuelState | null>(null);
+  const [duelRoom, setDuelRoom] = useState<{ code: string; link: string | null; host?: string } | null>(null);
+  const [duelError, setDuelError] = useState<string | null>(null);
+  // The names on the scoreboard in a match with a friend: the host's team on the left.
+  const [duelNames, setDuelNames] = useState<[string, string] | null>(null);
+  const labels = duelNames ? { home: duelNames[0], homeIcon: "👤", away: duelNames[1], awayIcon: "👤" } : SETUP;
+  const openLink = (ticket: string, side: 0 | 1) => {
+    linkRef.current?.close();
+    const l = new DuelLink(ticket, side, { lineup: mine, name: duel?.name ?? "Друг", arena: played }, (x) => {
+      setDuelState(x.state);
+      // Both here and agreed: the match.
+      if (x.state === "ready" && x.setup) { leave.current = enterImmersive(); setStage("loading"); }
+    });
+    linkRef.current = l;
+    l.open();
+  };
+  const hostDuel = async () => {
+    if (!duel) return;
+    setDuelError(null);
+    try {
+      const r = await duel.create();
+      setDuelRoom({ code: r.code, link: duel.linkOf(r.code) });
+      openLink(r.ticket, r.side);
+    } catch (e) { setDuelError(e instanceof Error ? e.message : "Не получилось создать игру"); }
+  };
+  const leaveDuel = () => { linkRef.current?.close(); linkRef.current = null; setDuelState(null); setDuelRoom(null); };
+  const joined = useRef(false);
+  useEffect(() => {
+    if (!duel?.joinCode || joined.current) return;
+    joined.current = true;
+    duel.join(duel.joinCode).then((r) => { setDuelRoom({ code: r.code, link: duel.linkOf(r.code), host: r.host_name }); openLink(r.ticket, r.side); },
+      (e: unknown) => setDuelError(e instanceof Error ? e.message : "Не получилось войти в игру"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the invite it was opened by
+  }, [duel?.joinCode]);
+  useEffect(() => () => { linkRef.current?.close(); }, []);
+
   useEffect(() => {
     const on = () => setBox(measure(flat));
     window.addEventListener("resize", on);
@@ -259,29 +312,39 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
     if (stage !== "loading") return undefined;
     let gone = false;
     setFailed(false);
-    loadMatchAssets(setShare, [...mine, ...theirs]).then((assets) => {
+    const link = linkRef.current?.setup ? linkRef.current : null;
+    const ds = link?.setup;
+    const lineup = ds ? [...ds.lineups[0], ...ds.lineups[1]] : [...mine, ...theirs];
+    loadMatchAssets(setShare, lineup).then((assets) => {
       if (gone) return;
       let granted = 0;
-      const g = new MatchGame(canvas.current!, assets, { home: SETUP.home, away: SETUP.away, seed, level, anger: demo ? 0 : Math.min(streakRef.current, MAX_ANGER) }, {
+      setDuelNames(ds ? ds.names : null);
+      const setup = ds
+        ? { home: ds.names[0], away: ds.names[1], seed: ds.seed, level: 1 as const, anger: 0 }
+        : { home: SETUP.home, away: SETUP.away, seed, level, anger: demo ? 0 : Math.min(streakRef.current, MAX_ANGER) };
+      const g = new MatchGame(canvas.current!, assets, setup, {
         onHud: setHud,
         onMessage: (text, big = false) => setMessage({ text, big, id: performance.now() }),
         onEnd: (e) => {
-          if (!demo && !g.auto) {
+          if (!demo && !g.auto && !link) {
             const next = e.g0 > e.g1 ? streakRef.current + 1 : 0;
             setStreak(next);
             try { localStorage.setItem(STREAK_KEY, String(next)); } catch { /* the run just isn't remembered */ }
           }
-          setEnd(e); setStage("end"); onFullTime?.(Math.max(0, granted - g.s.boots[0]));
+          setEnd(e); setStage("end"); onFullTime?.(link ? 0 : Math.max(0, granted - g.s.boots[0]));
+          if (link) { link.close(); linkRef.current = null; setDuelState(null); }
         },
-      }, demo, played, [...mine, ...theirs]);
+      }, demo, ds ? ds.arena : played, lineup, link);
       g.auto = auto;
       g.resize(box.w, box.h);
       gameRef.current = g;
       onGame?.(g);
       setGame(g);
       setStage("play");
-      // The bought kicks come with the server's answer, a moment into the match.
-      void onKickOff?.()?.then((n) => { if (!gone && n > 0) { granted = n; g.s.boots[0] = n; } });
+      link?.started();
+      // The bought kicks come with the server's answer, a moment into the match (not with a friend:
+      // both phones must play the same match).
+      void onKickOff?.()?.then((n) => { if (!gone && n > 0 && !link) { granted = n; g.s.boots[0] = n; } });
     }).catch(() => { if (!gone) setFailed(true); });
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per match
@@ -339,6 +402,12 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
     setStage("loading");
   }, []);
   const again = () => {
+    if (duelRoom) {
+      // With a friend: back to the start, to call him again.
+      gameRef.current?.dispose(); gameRef.current = null;
+      setGame(null); setHud(null); setEnd(null); leaveDuel(); setStage("intro");
+      return;
+    }
     gameRef.current?.dispose();
     gameRef.current = null;
     setGame(null);
@@ -350,7 +419,8 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
 
   const pause = (v: boolean) => {
     setPaused(v);
-    if (game) game.paused = v;
+    // With a friend the match can't stop for one: only the menu shows.
+    if (game && !linkRef.current) game.paused = v;
   };
   const live = stage === "play" && hud && !hud.ended;
 
@@ -365,9 +435,9 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
 
         {hud && (
           <div style={{ position: "absolute", top: 6, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", borderRadius: 9, overflow: "hidden", fontWeight: 800, fontSize: 13, pointerEvents: "none", boxShadow: "0 1px 6px rgba(0,0,0,.35)" }}>
-            <span style={{ padding: "4px 9px", background: HOME.shirt, color: "#3a2200" }}>{SETUP.homeIcon} {SETUP.home}</span>
+            <span style={{ padding: "4px 9px", background: HOME.shirt, color: "#3a2200" }}>{labels.homeIcon} {labels.home}</span>
             <span style={{ padding: "4px 10px", background: "#123c6e", fontVariantNumeric: "tabular-nums" }}>{hud.g0} : {hud.g1}</span>
-            <span style={{ padding: "4px 9px", background: AWAY.shirt, color: "#151515" }}>{SETUP.away} {SETUP.awayIcon}</span>
+            <span style={{ padding: "4px 9px", background: AWAY.shirt, color: "#151515" }}>{labels.away} {labels.awayIcon}</span>
             <span style={{ padding: "4px 9px", background: hud.clock.startsWith("0:") && hud.clock < "0:11" ? "#d6283a" : "rgba(18,40,70,.85)", fontVariantNumeric: "tabular-nums", fontWeight: 700 }}>{hud.clock}</span>
           </div>
         )}
@@ -414,7 +484,9 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
                 <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 8 }}>
                   <button type="button" onClick={onExit} style={{ padding: "9px 16px", borderRadius: 10, border: 0, background: "rgba(0,0,0,.08)", color: "#1b2a3a", fontWeight: 700 }}>Назад</button>
                   <button type="button" onClick={start} style={{ padding: "9px 22px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>{place.go}</button>
+                  {duel && <button type="button" onClick={() => void hostDuel()} style={{ padding: "9px 12px", borderRadius: 10, border: 0, background: "#1fb6d6", color: "#fff", fontWeight: 800 }}>👥 С другом</button>}
                 </div>
+                {duelError && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: "#c2410c" }}>{duelError}</div>}
                 <RewardsLine rewards={rewards} />
                 <KicksLine kicks={kicks} />
                 {reward && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: "#c2410c" }}>{reward}</div>}
@@ -478,6 +550,34 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
                   <div style={{ width: `${Math.round(share * 100)}%`, height: "100%", background: "#ffd23f" }} />
                 </div>
               </>
+            )}
+          </div>
+        )}
+        {stage === "intro" && duelRoom && duelState && (
+          <div style={{ position: "absolute", inset: 0, background: "rgba(5,20,34,.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+            <div style={{ background: "#fff", borderRadius: 16, padding: "16px 18px", maxWidth: 360, textAlign: "center", color: "#1b2a3a" }}>
+              <div style={{ fontSize: 18, fontWeight: 900 }}>👥 Матч с другом</div>
+              {duelRoom.host ? (
+                <div style={{ marginTop: 8, fontSize: 13 }}>Игра {duelRoom.host}: {duelState === "failed" ? "не удалось подключиться" : "подключаемся…"}</div>
+              ) : (
+                <>
+                  <div style={{ marginTop: 8, fontSize: 13 }}>Отправь другу ссылку — как только он откроет её, начнётся матч. Ты играешь за свой состав, он — за свой.</div>
+                  <div style={{ marginTop: 8, fontSize: 22, fontWeight: 900, letterSpacing: 3 }}>{duelRoom.code}</div>
+                  {duelRoom.link && (
+                    <button type="button" onClick={() => duel?.share(duelRoom.link!)} style={{ marginTop: 8, padding: "9px 16px", borderRadius: 10, border: 0, background: "#1fb6d6", color: "#fff", fontWeight: 800 }}>Позвать друга в Telegram</button>
+                  )}
+                  <div style={{ marginTop: 8, fontSize: 12, opacity: 0.75 }}>{duelState === "failed" ? "Нет связи с сервером — попробуй ещё раз" : "Ждём друга…"}</div>
+                </>
+              )}
+              <button type="button" onClick={leaveDuel} style={{ marginTop: 10, padding: "8px 16px", borderRadius: 10, border: 0, background: "rgba(0,0,0,.08)", color: "#1b2a3a", fontWeight: 700 }}>Отмена</button>
+            </div>
+          </div>
+        )}
+        {stage === "play" && (duelState === "gone" || (hud?.waiting ?? 0) > 1) && (
+          <div style={{ position: "absolute", left: "50%", top: 56, transform: "translateX(-50%)", background: "rgba(5,20,34,.85)", color: "#fff", padding: "8px 14px", borderRadius: 10, fontWeight: 800, fontSize: 13, display: "flex", gap: 10, alignItems: "center" }}>
+            {duelState === "gone" || (hud?.waiting ?? 0) > 12 ? "Друг вышел из матча" : "Ждём друга…"}
+            {(duelState === "gone" || (hud?.waiting ?? 0) > 12) && (
+              <button type="button" onClick={onExit} style={{ padding: "5px 10px", borderRadius: 8, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>Выйти</button>
             )}
           </div>
         )}

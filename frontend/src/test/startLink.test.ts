@@ -12,6 +12,10 @@ describe("parseStartLink", () => {
     expect(parseStartLink("ad_meta")).toEqual({ source: "ad_meta", path: undefined });
   });
 
+  it("takes a friend's «Хрюкбол» call straight into his room", () => {
+    expect(parseStartLink("pigball_ab3xyz")).toEqual({ source: "pigball_duel", path: "/play/pigball?duel=AB3XYZ" });
+  });
+
   it("ignores anything outside Telegram's alphabet", () => {
     expect(parseStartLink("../admin")).toEqual({});
     expect(parseStartLink(null)).toEqual({});

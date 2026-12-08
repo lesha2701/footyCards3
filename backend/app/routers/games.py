@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, WebSocket
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -430,6 +430,31 @@ async def fergie_arena_stars(arena: str, db: AsyncSession = Depends(get_db), use
 async def fergie_breed_stars(breed: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"fergie_stars:{user.id}", max_calls=10, window_seconds=60)
     return await shop_product_service.create_invoice(db, user, *await fergie_service.breed_order(db, user, breed))
+
+
+@router.post("/fergie-time/duel")
+async def fergie_duel_create(user: User = Depends(get_current_user)):
+    """«Хрюкбол» с другом: a room (a code to share) and the host's ticket for the relay."""
+    await check_rate_limit(f"fergie_duel:{user.id}", max_calls=20, window_seconds=60)
+    from app.services import pigball_duel_service
+
+    return await pigball_duel_service.create(user)
+
+
+@router.post("/fergie-time/duel/{code}/join")
+async def fergie_duel_join(code: str, user: User = Depends(get_current_user)):
+    await check_rate_limit(f"fergie_duel:{user.id}", max_calls=20, window_seconds=60)
+    from app.services import pigball_duel_service
+
+    return await pigball_duel_service.join(user, code)
+
+
+@router.websocket("/fergie-time/duel/ws")
+async def fergie_duel_ws(ws: WebSocket, ticket: str = ""):
+    """The relay between the two phones of a room (the ticket says which side this is)."""
+    from app.services import pigball_duel_service
+
+    await pigball_duel_service.relay(ws, ticket)
 
 
 @router.post("/fergie-time/kick-invoice", response_model=StarsInvoiceCreateOut)

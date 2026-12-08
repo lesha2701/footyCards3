@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { createFergieArenaInvoice, createFergieBreedInvoice, createFergieKickInvoice, createFergieStarsInvoice, fetchFergieStatus, finishFergieTime, startFergieTime, type FergieStatus } from "@/api/games";
-import PigballGame, { type Rewards } from "@/components/pigball/PigballGame";
+import { fetchMyProfile } from "@/api/profile";
+import { createFergieArenaInvoice, createFergieBreedInvoice, createPigballDuel, joinPigballDuel, createFergieKickInvoice, createFergieStarsInvoice, fetchFergieStatus, finishFergieTime, startFergieTime, type FergieStatus } from "@/api/games";
+import PigballGame, { type DuelHooks, type Rewards } from "@/components/pigball/PigballGame";
 import type { Breed } from "@/components/pigball/squad";
 import type { Arena } from "@/components/pigball/stadium";
 import { payShopWithStars } from "@/lib/shopStars";
+import { openTelegramLink } from "@/lib/telegram";
 import { useAuthStore } from "@/store/authStore";
 
 const STATUS_KEY = ["pigball-status"];
@@ -119,11 +121,25 @@ export default function PigballPage() {
     }
   };
 
+  // «С другом»: the invite link opens this page with ?duel=<code>.
+  const [params] = useSearchParams();
+  const user = useAuthStore((s) => s.user);
+  const profile = useQuery({ queryKey: ["profile", "me"], queryFn: fetchMyProfile, staleTime: 5 * 60_000 });
+  const bot = profile.data?.telegram_bot_username;
+  const duel: DuelHooks = {
+    name: user?.first_name || user?.username || "Игрок",
+    create: createPigballDuel,
+    join: joinPigballDuel,
+    linkOf: (code) => (bot ? `https://t.me/${bot}?startapp=pigball_${code}` : null),
+    share: (link) => openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent("🐷⚽ Сыграем в Хрюкбол? Жду тебя на поле!")}`),
+    joinCode: params.get("duel"),
+  };
+
   return (
     <PigballGame onExit={() => navigate("/play")} onKickOff={kickOff} onFullTime={fullTime} reward={reward}
       rewards={status.data ? rewardsOf(status.data, buy, buying) : undefined} kicks={kicks}
       locked={locked} onBuyArena={(a) => void buyArena(a)} arenaBusy={buyingArena}
-      lockedBreeds={lockedBreeds} onBuyBreed={(b) => void buyBreed(b)} breedBusy={buyingBreed} />
+      lockedBreeds={lockedBreeds} onBuyBreed={(b) => void buyBreed(b)} breedBusy={buyingBreed} duel={duel} />
   );
 }
 

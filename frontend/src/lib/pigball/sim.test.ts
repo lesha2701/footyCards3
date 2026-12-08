@@ -435,3 +435,42 @@ describe("pigball passes to the human", () => {
     });
   }
 });
+
+describe("a match with a friend", () => {
+  const script = (t: number, team: number): Input => {
+    // A made-up but busy player: runs about, sprints, presses buttons now and then.
+    const a = (t * (team ? 0.037 : 0.051)) % (Math.PI * 2);
+    const keys: (Press | null)[] = [null, { k: "pass" }, { k: "shot", power: 0.8 }, { k: "tackle" }, { k: "switch" }, { k: "super" }];
+    return { mx: Math.cos(a), mz: Math.sin(a), sprint: t % 90 < 40, press: t % 23 === 0 ? keys[(t / 23 + team) % keys.length] : null };
+  };
+  const play = (seed: number) => {
+    const s = createMatch({ home: "A", away: "B", seed, level: 1, versus: true, kicks: 3 }, true);
+    for (let t = 0; t < 60 * 70 && s.phase !== Phase.FullTime; t++) stepMatch(s, script(t, 0), script(t, 1));
+    return s;
+  };
+
+  it("has a human on each side and no bought kicks", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 1, level: 2, versus: true, kicks: 3 }, true);
+    expect(s.players[s.user].team).toBe(0);
+    expect(s.players[s.user1].team).toBe(1);
+    expect(s.players[s.user1].human).toBe(true);
+    expect(s.boots).toEqual([0, 0]);
+    expect(s.skill[0]).toBe(s.skill[1]);
+  });
+
+  it("plays out the same on both phones from the same inputs", () => {
+    const a = play(77), b = play(77);
+    expect(a.tick).toBeGreaterThan(60 * 60);
+    expect(JSON.stringify({ ...a, ev: [] })).toBe(JSON.stringify({ ...b, ev: [] }));
+  });
+
+  it("moves team 1's man by the second input", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 3, level: 1, versus: true }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null, null);
+    const me = s.players[s.user1];
+    Object.assign(s.ball, { x: 0, z: 6, owner: -1, held: -1, vx: 0, vz: 0 });
+    const z0 = me.z;
+    for (let t = 0; t < 40; t++) stepMatch(s, null, { mx: 0, mz: -1, sprint: false, press: null });
+    expect(me.z).toBeLessThan(z0 - 1.5);
+  });
+});

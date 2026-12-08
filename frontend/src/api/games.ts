@@ -389,6 +389,18 @@ export async function createFergieBreedInvoice(breed: string): Promise<StarsInvo
   return data;
 }
 
+/** «Хрюкбол» с другом: a room (a code to share) and this phone's ticket for the relay. */
+export async function createPigballDuel(): Promise<{ code: string; ticket: string; side: 0 | 1 }> {
+  const { data } = await api.post<{ code: string; ticket: string; side: 0 | 1 }>("/games/fergie-time/duel");
+  return data;
+}
+
+/** Into a friend's room by its code. */
+export async function joinPigballDuel(code: string): Promise<{ code: string; ticket: string; side: 0 | 1; host_name: string }> {
+  const { data } = await api.post<{ code: string; ticket: string; side: 0 | 1; host_name: string }>(`/games/fergie-time/duel/${encodeURIComponent(code)}/join`);
+  return data;
+}
+
 export async function finishFergieTime(sessionId: number, kicksUsed = 0): Promise<FergieFinish> {
   const { data } = await api.post<FergieFinish>(`/games/fergie-time/${sessionId}/finish`, { kicks_used: kicksUsed });
   return data;

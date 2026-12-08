@@ -185,13 +185,16 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
       { name: setup.away, goals: 0, shots: 0, onTarget: 0, passes: 0, tackles: 0, saves: 0, possTicks: 0 },
     ],
     user: human ? 3 : -1,
-    skill: [0.72, clamp([0.48, 0.64, 0.8][level] + (setup.anger ?? 0) * 0.025, 0, 0.95)],
+    user1: setup.versus ? SIDE + 2 : -1,
+    // A friend's match: the computer helps both sides alike.
+    skill: [0.72, setup.versus ? 0.72 : clamp([0.48, 0.64, 0.8][level] + (setup.anger ?? 0) * 0.025, 0, 0.95)],
     power: [0, 0],
     critters: [], tomatoes: [], fists: [0, 0], ammo: [0, 0], snowballs: [0, 0], boots: [0, 0],
     rng: setup.seed | 0,
     ev: [],
   };
-  newCritters(s, setup.kicks ?? 0, !!setup.snow);
+  newCritters(s, setup.versus ? 0 : setup.kicks ?? 0, !!setup.snow);
+  if (setup.versus) s.boots = [0, 0];
   kickoff(s, 0);
   return s;
 }
@@ -213,17 +216,22 @@ function kickoff(s: MatchState, team: 0 | 1) {
     Object.assign(p, { x, z, vx: 0, vz: 0, hx: d, hz: 0, act: Act.None, actT: 0, actLen: 0, kick: null, touchCool: 0, tackleCool: 0, think: 10, sprint: false, queue: 0 });
   }
   if (s.user >= 0) setUser(s, team === 0 ? 3 : 2);
+  if (s.user1 >= 0) setUser(s, SIDE + (team === 1 ? 3 : 2));
   s.ev.push({ t: "kickoff" });
 }
 
+/** The man a human plays on `team` (−1: none). */
+export const userOf = (s: MatchState, team: number) => (team === 0 ? s.user : s.user1);
+
 function setUser(s: MatchState, i: number) {
-  if (s.user >= 0) s.players[s.user].human = false;
-  s.user = i;
-  s.players[i].human = true;
+  const p = s.players[i], was = userOf(s, p.team);
+  if (was >= 0) s.players[was].human = false;
+  if (p.team === 0) s.user = i; else s.user1 = i;
+  p.human = true;
 }
 
-/** One tick of the match. */
-export function stepMatch(s: MatchState, input: Input | null) {
+/** One tick of the match. `input1`: the second human's (team 1) in a friend's match. */
+export function stepMatch(s: MatchState, input: Input | null, input1: Input | null = null) {
   s.ev = [];
   s.tick += 1;
   s.phaseT += 1;
@@ -261,11 +269,16 @@ export function stepMatch(s: MatchState, input: Input | null) {
 
   s.power[0] = Math.min(1, s.power[0] + POWER_TIME * TICK);
   s.power[1] = Math.min(1, s.power[1] + POWER_TIME * TICK);
-  // Our keeper with it in his hands: the human's tap (or a button) says where it goes.
-  if (input?.press && s.user >= 0 && b.held >= 0 && s.players[b.held].team === 0 && keeperPress(s, s.players[b.held], input)) input = { ...input, press: null };
-  if (input && s.user >= 0) humanSwitch(s, input);
-  // No input this tick (the computer plays our side): the human's man is the AI's like the rest.
-  if (s.user >= 0) s.players[s.user].human = input !== null;
+  const inputs: [Input | null, Input | null] = [input, input1];
+  for (const team of [0, 1] as const) {
+    let inp = inputs[team];
+    if (userOf(s, team) < 0) continue;
+    // Our keeper with it in his hands: the human's tap (or a button) says where it goes.
+    if (inp?.press && b.held >= 0 && s.players[b.held].team === team && keeperPress(s, s.players[b.held], inp)) inp = inputs[team] = { ...inp, press: null };
+    if (inp) humanSwitch(s, inp, s.players[userOf(s, team)]);
+    // No input this tick (the computer plays our side): the human's man is the AI's like the rest.
+    s.players[userOf(s, team)].human = inp !== null;
+  }
   for (const p of s.players) {
     if (p.touchCool > 0) p.touchCool -= 1;
     if (p.tackleCool > 0) p.tackleCool -= 1;
@@ -274,13 +287,19 @@ export function stepMatch(s: MatchState, input: Input | null) {
   // goes for the ball, presses its man — until the stick moves again.
   // And a pass (a cross, a lob) on its way to him: he goes to meet it by himself, whatever the
   // stick says — steered, he ran past the ball or stopped short of it.
-  const receiving = !!input && s.user >= 0 && b.to === s.user && b.owner < 0 && b.held < 0 && !input.press;
-  const idle = receiving || (!!input && len(input.mx, input.mz) < 0.2 && !input.press && !input.chase && b.owner !== s.user && s.players[s.user]?.queue === 0);
-  const chasers: [number, number] = [chaserOf(s, 0, idle), chaserOf(s, 1, idle)];
+  const idleOf = (team: 0 | 1) => {
+    const inp = inputs[team], u = userOf(s, team);
+    if (!inp || u < 0) return false;
+    const receiving = b.to === u && b.owner < 0 && b.held < 0 && !inp.press;
+    return receiving || (len(inp.mx, inp.mz) < 0.2 && !inp.press && !inp.chase && b.owner !== u && s.players[u].queue === 0);
+  };
+  const idles: [boolean, boolean] = [idleOf(0), idleOf(1)];
+  const chasers: [number, number] = [chaserOf(s, 0, idles[0]), chaserOf(s, 1, idles[1])];
   for (const p of s.players) {
     if (p.act !== Act.None) { stepAct(s, p); continue; }
-    if (p.human && input && p.queue > 0 && idle && queued(s, p, input.mx || p.hx, input.mz || p.hz)) continue;
-    if (p.human && input && !idle) human(s, p, input);
+    const inp = inputs[p.team], idle = idles[p.team];
+    if (p.human && inp && p.queue > 0 && idle && queued(s, p, inp.mx || p.hx, inp.mz || p.hz)) continue;
+    if (p.human && inp && !idle) human(s, p, inp);
     else if (p.gk) keeper(s, p);
     else outfield(s, p, chasers[p.team] === p.i);
   }
@@ -510,7 +529,7 @@ function firstTouch(s: MatchState, p: Player) {
     p.touchCool = 14;
     if (b.to >= 0 && s.players[b.to].team === p.team) { s.teams[p.team].passes += 1; charge(s, p.team, POWER_PASS); }
     b.to = -1;
-    if (s.user >= 0 && p.team === 0 && !p.gk) setUser(s, p.i);
+    if (userOf(s, p.team) >= 0 && !p.gk) setUser(s, p.i);
     s.ev.push({ t: "trap", p: p.i, high: true });
     return;
   }
@@ -523,7 +542,7 @@ function firstTouch(s: MatchState, p: Player) {
   p.touchCool = 6;
   if (b.to >= 0 && s.players[b.to].team === p.team) { s.teams[p.team].passes += 1; charge(s, p.team, POWER_PASS); }
   b.to = -1;
-  if (s.user >= 0 && p.team === 0 && !p.gk) setUser(s, p.i);
+  if (userOf(s, p.team) >= 0 && !p.gk) setUser(s, p.i);
   s.ev.push({ t: "trap", p: p.i });
 }
 
@@ -580,7 +599,7 @@ function catchBall(s: MatchState, k: Player, quiet = false) {
   const b = s.ball;
   touched(s, k);
   b.held = k.i; b.owner = -1; b.to = -1;
-  k.act = Act.Hold; k.actT = 0; k.actLen = k.team === 0 && s.user >= 0 ? HOLD_HUMAN : HOLD_TICKS; k.vx = 0; k.vz = 0;
+  k.act = Act.Hold; k.actT = 0; k.actLen = userOf(s, k.team) >= 0 ? HOLD_HUMAN : HOLD_TICKS; k.vx = 0; k.vz = 0;
   if (!quiet) s.ev.push({ t: "save", p: k.i, caught: true });
 }
 
@@ -1126,12 +1145,12 @@ function keeperPress(s: MatchState, k: Player, input: Input): boolean {
   }
   if (press.k === "pass") {
     const sl = len(input.mx, input.mz);
-    const me = s.players[s.user];
+    const me = s.players[userOf(s, k.team)];
     const m = sl > 0.3 ? aimedMate(s, k, input.mx / sl, input.mz / sl) : me;
     if (m) distribute(s, k, m);
     return true;
   }
-  if (press.k === "shot" || press.k === "super") { distribute(s, k, s.players[s.user], true); return true; }
+  if (press.k === "shot" || press.k === "super") { distribute(s, k, s.players[userOf(s, k.team)], true); return true; }
   return false;
 }
 
@@ -1503,8 +1522,8 @@ function onBall(s: MatchState, p: Player) {
 
 // --- the human ------------------------------------------------------------------------------------
 
-function humanSwitch(s: MatchState, input: Input) {
-  const b = s.ball, me = s.players[s.user];
+function humanSwitch(s: MatchState, input: Input, me: Player) {
+  const b = s.ball;
   const team = me.team;
   const ours = (b.owner >= 0 && s.players[b.owner].team === team) || (b.held >= 0 && s.players[b.held].team === team);
   const pick = () => {

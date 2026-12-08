@@ -15,6 +15,7 @@ import { Mischief } from "./mischief";
 import { play, setOinks, startMusic, stopMusic } from "./sfx";
 import { BREEDS, PEOPLE, makeSquad, type Breed, type Look, type Squad } from "./squad";
 import { SUN, makeStadium, type Arena, type Stadium } from "./stadium";
+import type { DuelLink } from "./duel";
 import { whistle } from "./whistle";
 
 export const HOME = { shirt: "#ffd23f", shorts: "#1fb6d6", socks: "#ffd23f" };
@@ -73,10 +74,12 @@ export const LOFT_MS = 280;
 /** Holding «Удар» this long (ms) is the hardest shot. */
 export const CHARGE_FULL_MS = 800;
 
-export type GameEnd = { home: string; away: string; g0: number; g1: number; s: MatchState };
+export type GameEnd = { home: string; away: string; g0: number; g1: number; s: MatchState; /** This phone's team. */ me: 0 | 1 };
 
 export type Hud = {
   g0: number; g1: number; clock: string;
+  /** A friend's match stands still, waiting for his phone (since this many seconds). */
+  waiting?: number;
   /** The human's side has the ball. */
   attack: boolean;
   golden: boolean;
@@ -135,6 +138,13 @@ export class MatchGame {
   paused = false;
   /** The computer plays our side too (the controls only show what it presses); a touch takes over. */
   auto = false;
+  /** A match with a friend: the link to his phone (lockstep), and which side this phone plays. */
+  private readonly duel: DuelLink | null;
+  /** This phone's side: 0, or 1 for the friend who joined. */
+  readonly me: 0 | 1;
+  /** The match waits for the friend's input (his phone lags or is gone). */
+  waiting = false;
+  private waitSince = 0;
   private flash: { slot: Flash; at: number } | null = null;
   private userAct = -1;
 
@@ -187,10 +197,12 @@ export class MatchGame {
   private width = 2;
   private height = 1;
 
-  /** `lineup`: who each man is, by index (both sides). */
-  constructor(canvas: HTMLCanvasElement, assets: MatchAssets, setup: Setup, private readonly hooks: GameHooks, demo = false, arena: Arena = "beach", lineup: Breed[] = []) {
+  /** `lineup`: who each man is, by index (both sides). `duel`: a friend's match over this link. */
+  constructor(canvas: HTMLCanvasElement, assets: MatchAssets, setup: Setup, private readonly hooks: GameHooks, demo = false, arena: Arena = "beach", lineup: Breed[] = [], duel: DuelLink | null = null) {
     const breedOf = (i: number): Breed => lineup[i] ?? "pigs";
-    this.s = createMatch({ ...setup, snow: arena === "snow", breeds: Array.from({ length: PEOPLE }, (_, i) => BREED_CODE[breedOf(i)]) }, !demo);
+    this.duel = duel;
+    this.me = duel ? duel.side : 0;
+    this.s = createMatch({ ...setup, versus: !!duel, snow: arena === "snow", breeds: Array.from({ length: PEOPLE }, (_, i) => BREED_CODE[breedOf(i)]) }, !demo);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -286,25 +298,28 @@ export class MatchGame {
     this.camera.updateProjectionMatrix();
   }
 
+  /** The man this phone's player plays (−1: none). */
+  private get uid(): number { return this.me === 0 ? this.s.user : this.s.user1; }
+
   /** A button. */
   act(press: Press) { this.press = press; }
   /** Which way the buttons work now: our keeper's ball, ours, or theirs / loose. */
   mode(): "keeper" | "attack" | "defence" {
     const b = this.s.ball;
-    if (b.held >= 0 && this.s.players[b.held].team === 0 && this.s.user >= 0) return "keeper";
-    return attacking(this.s, 0) ? "attack" : "defence";
+    if (b.held >= 0 && this.s.players[b.held].team === this.me && this.uid >= 0) return "keeper";
+    return attacking(this.s, this.me) ? "attack" : "defence";
   }
 
   /** A tap at (x, y) on the canvas while our keeper holds it: throws it to the team-mate there. */
   tapAt(x: number, y: number): boolean {
     const s = this.s, b = s.ball;
-    if (b.held < 0 || s.players[b.held].team !== 0) return false;
+    if (b.held < 0 || s.players[b.held].team !== this.me) return false;
     this.ray.setFromCamera(new THREE.Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1), this.camera);
     const hit = this.ray.ray.intersectPlane(this.ground, this.tmp);
     if (!hit) return false;
     let best = -1, top = 2.6;
     for (const p of s.players) {
-      if (p.team !== 0 || p.gk) continue;
+      if (p.team !== this.me || p.gk) continue;
       const d = Math.hypot(p.x - hit.x, p.z - hit.z);
       if (d < top) { top = d; best = p.i; }
     }
@@ -342,30 +357,52 @@ export class MatchGame {
       this.stadium.update(dt);
       this.acc += dt;
       let n = 0;
-      while (this.acc >= TICK && n < 6) { this.acc -= TICK; this.tick(); n += 1; }
-      if (n === 6) this.acc = 0;
-      this.draw(this.acc / TICK, dt);
+      this.waiting = false;
+      while (this.acc >= TICK && n < 6) {
+        if (!this.tick()) { this.waiting = true; break; }
+        this.acc -= TICK; n += 1;
+      }
+      // Waiting for the friend: no catching up in a burst after.
+      if (n === 6 || this.waiting) this.acc = Math.min(this.acc, TICK);
+      if (!this.waiting) this.waitSince = 0; else if (!this.waitSince) this.waitSince = now;
+      this.draw(Math.min(1, this.acc / TICK), dt);
     }
     this.renderer.render(this.scene, this.camera);
     this.hudT -= dt;
     if (this.hudT <= 0) { this.hudT = 0.1; this.sendHud(); }
   };
 
-  private tick() {
+  /** One tick; false: not this time (a friend's match waits for his input). */
+  private tick(): boolean {
     const s = this.s;
-    this.savePrev();
     // The stick in world axes: right is +x up the pitch, up the screen is −z (away from the camera).
-    let inp: Input | null = { mx: this.stick.x, mz: -this.stick.y, sprint: this.sprint, press: this.press, chase: this.chase };
-    this.press = null;
-    if (this.auto) inp = this.autoInput();
-    stepMatch(s, inp);
+    const local = (): Input => {
+      const inp: Input = { mx: this.stick.x, mz: -this.stick.y, sprint: this.sprint, press: this.press, chase: this.chase };
+      this.press = null;
+      return inp;
+    };
+    if (this.duel) {
+      const pair = this.duel.inputs(s.tick, local);
+      if (!pair) return false;
+      this.savePrev();
+      stepMatch(s, pair[0], pair[1]);
+      this.duel.check(s.tick, `${s.ball.x.toFixed(4)}|${s.ball.z.toFixed(4)}|${s.teams[0].goals}|${s.teams[1].goals}`);
+    } else {
+      this.savePrev();
+      let inp: Input | null = local();
+      if (this.auto) inp = this.autoInput();
+      stepMatch(s, inp);
+    }
     if (this.auto) this.watchUser();
     for (const e of s.ev) this.onEvent(e);
     for (let i = 0; i < PEOPLE; i++) this.anim.update(i, s.players[i], s, TICK);
     if (s.phase === Phase.FullTime && !this.ended && s.phaseT > 150) {
       this.ended = true;
-      this.hooks.onEnd({ home: s.teams[0].name, away: s.teams[1].name, g0: s.teams[0].goals, g1: s.teams[1].goals, s });
+      // From this phone's side: its own team first.
+      const a = s.teams[this.me], z = s.teams[1 - this.me];
+      this.hooks.onEnd({ home: a.name, away: z.name, g0: a.goals, g1: z.goals, s, me: this.me });
     }
+    return true;
   }
 
   /** Playing by itself: the AI moves our men; only our keeper's ball needs a word (after a moment). */
@@ -379,9 +416,9 @@ export class MatchGame {
   /** Playing by itself: what our man just did, as the button that would have done it. */
   private watchUser() {
     const s = this.s;
-    if (s.user < 0) return;
-    const p = s.players[s.user];
-    const act = p.act + s.user * 16;
+    if (this.uid < 0) return;
+    const p = s.players[this.uid];
+    const act = p.act + this.uid * 16;
     if (act === this.userAct) return;
     this.userAct = act;
     let slot: Flash | null = null;
@@ -405,14 +442,14 @@ export class MatchGame {
         play(e.breed === BREED_WOLF ? "zigzag" : "hard", 1); haptic("medium");
         this.hooks.onMessage(e.breed === BREED_PIG ? "ТАРАН!" : e.breed === BREED_MAN ? "СУХОЙ ЛИСТ!" : e.breed === BREED_SHARK ? "ТОРПЕДА!" : e.breed === BREED_BEE ? "ЖАЛО!" : e.breed === BREED_GIRL ? "БАНАН!" : e.breed === BREED_PENALDO ? "НОЖНИЦЫ!" : e.breed === BREED_BLONDE ? "МОЛНИЯ!" : e.breed === BREED_PARA ? "ДЕСАНТ!" : "ЗИГЗАГ!", true);
         break;
-      case "feint": if (e.p === s.user && e.beat > 0) this.hooks.onMessage("Финт!"); break;
+      case "feint": if (e.p === this.uid && e.beat > 0) this.hooks.onMessage("Финт!"); break;
       case "tackle": if (e.won) play("boing", 0.6); break;
-      case "save": play("save"); if (s.players[e.p].team !== 0) this.hooks.onMessage(e.caught ? "Вратарь ловит" : "Сейв!"); break;
+      case "save": play("save"); if (s.players[e.p].team !== this.me) this.hooks.onMessage(e.caught ? "Вратарь ловит" : "Сейв!"); break;
       case "post": play("post"); this.hooks.onMessage("Штанга!"); break;
       case "board": this.stadium.boardHit(e.x, e.z, e.speed); if (e.speed > 6) play("boing", Math.min(1, e.speed / 18)); break;
       case "net": this.stadium.netHit(e.end, e.y, e.z, e.speed); play("net"); break;
       case "goal": {
-        const ours = e.team === 0;
+        const ours = e.team === this.me;
         play(ours ? "goal" : "conceded");
         this.stadium.cheer(e.team);
         if (ours) haptic("heavy");
@@ -423,22 +460,22 @@ export class MatchGame {
       case "chicken":
         this.mischief.onEvent(e);
         play("quack");
-        if (s.players[e.p].team === 0) { haptic("light"); this.hooks.onMessage("Курица! +⚡ к супер"); }
+        if (s.players[e.p].team === this.me) { haptic("light"); this.hooks.onMessage("Курица! +⚡ к супер"); }
         else this.hooks.onMessage("Соперник сбил курицу");
         break;
-      case "pinch": play("crab"); this.hooks.onMessage(s.players[e.p].team === 0 ? "Краб ущипнул!" : "Краб ущипнул соперника!"); break;
+      case "pinch": play("crab"); this.hooks.onMessage(s.players[e.p].team === this.me ? "Краб ущипнул!" : "Краб ущипнул соперника!"); break;
       case "punch":
         play("boing", 1);
-        if (s.players[e.on].team === 0) haptic("medium");
-        if (e.boot) this.hooks.onMessage(s.players[e.p].team === 0 ? "Удар с ноги! Лежит!" : "С ноги прилетело!", true);
-        else this.hooks.onMessage(s.players[e.p].team === 0 ? "Бац! В звёздочки" : "Тебе прилетело!", true);
+        if (s.players[e.on].team === this.me) haptic("medium");
+        if (e.boot) this.hooks.onMessage(s.players[e.p].team === this.me ? "Удар с ноги! Лежит!" : "С ноги прилетело!", true);
+        else this.hooks.onMessage(s.players[e.p].team === this.me ? "Бац! В звёздочки" : "Тебе прилетело!", true);
         break;
-      case "tomato": play("kick", 0.3); if (s.players[e.p].team === 0) this.flash = { slot: e.snow ? "snowball" : "tomato", at: performance.now() }; break;
+      case "tomato": play("kick", 0.3); if (s.players[e.p].team === this.me) this.flash = { slot: e.snow ? "snowball" : "tomato", at: performance.now() }; break;
       case "splat":
         this.mischief.onEvent(e);
         play("pop");
-        if (e.on >= 0 && e.snow) this.hooks.onMessage(s.players[e.on].team === 0 ? "Снежком в тебя!" : "Снежок попал!");
-        else if (e.on >= 0) this.hooks.onMessage(s.players[e.on].team === 0 ? "Помидором в тебя!" : "Помидор попал!");
+        if (e.on >= 0 && e.snow) this.hooks.onMessage(s.players[e.on].team === this.me ? "Снежком в тебя!" : "Снежок попал!");
+        else if (e.on >= 0) this.hooks.onMessage(s.players[e.on].team === this.me ? "Помидором в тебя!" : "Помидор попал!");
         break;
       case "whistle":
         whistle(e.n);
@@ -534,22 +571,23 @@ export class MatchGame {
   private drawMarkers(alpha: number) {
     const s = this.s;
     // Our keeper's ball: rings under the men he can throw to.
-    const k = s.ball.held >= 0 && s.players[s.ball.held].team === 0 && s.user >= 0 && this.marker.visible;
+    const k = s.ball.held >= 0 && s.players[s.ball.held].team === this.me && this.uid >= 0 && this.marker.visible;
     let n = 0;
     for (const p of s.players) {
-      if (p.team !== 0 || p.gk || n >= this.mates.length) continue;
+      if (p.team !== this.me || p.gk || n >= this.mates.length) continue;
       const ring = this.mates[n++];
       ring.visible = k;
       if (k) { ring.position.set(p.x, 0.04, p.z); ring.scale.setScalar(1 + Math.sin(s.tick * 0.15) * 0.08); }
     }
-    if (s.user < 0 || !this.marker.visible) return;
-    const p = s.players[s.user];
-    const x = this.px[s.user] + (p.x - this.px[s.user]) * alpha, z = this.pz[s.user] + (p.z - this.pz[s.user]) * alpha;
+    const u = this.uid;
+    if (u < 0 || !this.marker.visible) return;
+    const p = s.players[u];
+    const x = this.px[u] + (p.x - this.px[u]) * alpha, z = this.pz[u] + (p.z - this.pz[u]) * alpha;
     this.marker.position.set(x, 0.03, z);
     this.arrow.position.set(x, 2.25 + Math.sin(s.tick * 0.12) * 0.06, z);
     // Who a pass would go to.
     const sl = Math.hypot(this.stick.x, this.stick.y);
-    const m = s.ball.owner === s.user ? aimedMate(s, p, sl > 0.2 ? this.stick.x : p.hx, sl > 0.2 ? -this.stick.y : p.hz) : null;
+    const m = s.ball.owner === u ? aimedMate(s, p, sl > 0.2 ? this.stick.x : p.hx, sl > 0.2 ? -this.stick.y : p.hz) : null;
     this.aim.visible = !!m && s.phase === Phase.Play;
     if (m) this.aim.position.set(m.x, 0.03, m.z);
   }
@@ -576,16 +614,17 @@ export class MatchGame {
     const holder = b.owner >= 0 ? s.players[b.owner] : b.held >= 0 ? s.players[b.held] : null;
     this.hooks.onHud({
       g0: s.teams[0].goals, g1: s.teams[1].goals, clock: clockText(s),
-      attack: (!!holder && holder.team === 0) || (!holder && attacking(s, 0)),
+      waiting: this.waitSince ? (performance.now() - this.waitSince) / 1000 : 0,
+      attack: (!!holder && holder.team === this.me) || (!holder && attacking(s, this.me)),
       golden: s.golden,
       ended: s.phase === Phase.FullTime,
-      power: s.power[0],
-      keeper: b.held >= 0 && s.players[b.held].team === 0 && s.user >= 0,
+      power: s.power[this.me],
+      keeper: b.held >= 0 && s.players[b.held].team === this.me && this.uid >= 0,
       flash: this.flash && performance.now() - this.flash.at < 420 ? this.flash.slot : null,
-      fists: s.fists[0],
-      ammo: s.ammo[0],
-      snowballs: s.snowballs[0],
-      boots: s.boots[0],
+      fists: s.fists[this.me],
+      ammo: s.ammo[this.me],
+      snowballs: s.snowballs[this.me],
+      boots: s.boots[this.me],
     });
   }
 

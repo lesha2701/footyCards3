@@ -7,6 +7,9 @@ const TARGETS: Record<string, string> = { penalty: "/play/penalty/3d" };
 
 export function parseStartLink(param: string | null | undefined): { source?: string; path?: string } {
   if (!param || !/^[A-Za-z0-9_-]{1,64}$/.test(param)) return {};
+  // A friend's call to «Хрюкбол» (pigball_<room code>): straight into his room.
+  const duel = /^pigball_([A-Za-z0-9]{4,12})$/.exec(param);
+  if (duel) return { source: "pigball_duel", path: `/play/pigball?duel=${duel[1].toUpperCase()}` };
   return { source: param, path: TARGETS[param.split("_")[0]] };
 }
 
