@@ -91,18 +91,43 @@ export type GameHooks = {
   onEnd: (e: GameEnd) => void;
 };
 
-const FPS_SAMPLE = 90;
-const DPR_MIN = 1;
+/** Seconds of play the frame rate is averaged over before the resolution moves. */
+const FPS_SAMPLE = 0.75;
+const DPR_MIN = 0.6;
 const DPR_MAX = 2;
-const NEAR_LOD = 46;
+const DPR_START = 1.25;
+/** In a replay's close-up, metres from the camera within which a man wears the
+ * full model. In play everyone wears the light one: on a phone they are a few
+ * dozen pixels tall, it looks the same and skins a quarter of the vertices. */
+const NEAR_LOD = 19;
 const RING = 420;
 const REC = 3 + 7 * PEOPLE;
 const REPLAY_RATE = 0.5;
 /** Ticks into the celebration when the replay cuts in. */
 const REPLAY_AT = 100;
-/** Real speed: an arcade game. */
-const GAME_SPEED = 1;
+/** Real speed: a touch under real time, so the play reads on a phone. */
+const GAME_SPEED = 0.85;
 const RING_SEGMENTS = 64;
+
+/** A renderer the phone can give: weaker phones refuse a smoothed, high-power
+ * context, so ask for less before giving up. */
+function makeRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+  const asks: THREE.WebGLRendererParameters[] = [
+    // Smoothing costs a lot on a dense phone screen and hardly shows there.
+    { antialias: (window.devicePixelRatio || 1) < 1.5, powerPreference: "high-performance" },
+    { antialias: false, powerPreference: "default" },
+    { antialias: false, powerPreference: "low-power", precision: "mediump" },
+  ];
+  let last: unknown = null;
+  for (const ask of asks) {
+    try {
+      return new THREE.WebGLRenderer({ canvas, stencil: false, ...ask });
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last instanceof Error ? last : new Error("WebGL недоступен на этом устройстве");
+}
 /** The camera: metres behind the play, up, the point it looks at ahead of it, its (vertical) field. */
 const CAM_BACK = 12;
 const CAM_UP = 13;
@@ -189,11 +214,12 @@ export class MatchGame {
   constructor(canvas: HTMLCanvasElement, assets: MatchAssets, setup: Setup, private readonly hooks: GameHooks, demo = false) {
     this.demo = demo;
     this.s = createMatch(setup, demo ? null : 0);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false });
+    this.renderer = makeRenderer(canvas);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+    // Start modest; `adaptDpr` sharpens it while the phone keeps up.
+    this.dpr = Math.min(window.devicePixelRatio || 1, DPR_START);
     this.renderer.setPixelRatio(this.dpr);
 
     this.scene.add(new THREE.HemisphereLight("#eaf4ff", "#d9b98a", 1.6));
@@ -486,7 +512,7 @@ export class MatchGame {
 
   private place(i: number, x: number, y: number, z: number, yaw: number, a: number, b: number, w: number, roll = 0, pitch = 0) {
     const dx = x - this.camera.position.x, dz = z - this.camera.position.z;
-    this.squad.set(i, x, y, z, yaw, a, b, w, dx * dx + dz * dz < NEAR_LOD * NEAR_LOD, roll, pitch);
+    this.squad.set(i, x, y, z, yaw, a, b, w, this.replayF >= 0 && dx * dx + dz * dz < NEAR_LOD * NEAR_LOD, roll, pitch);
   }
 
   private draw(alpha: number, dt: number) {
@@ -752,15 +778,18 @@ export class MatchGame {
   }
 
   private adaptDpr(real: number) {
+    if (real <= 0 || real > 1) return; // a hidden tab, not a slow phone
     this.frameN += 1;
     this.frameSum += real;
-    if (this.frameN < FPS_SAMPLE) return;
+    if (this.frameSum < FPS_SAMPLE) return;
     const avg = this.frameSum / this.frameN;
     this.frameN = 0;
     this.frameSum = 0;
     const cap = Math.min(window.devicePixelRatio || 1, DPR_MAX);
     let next = this.dpr;
-    if (avg > 0.0215) next = Math.max(DPR_MIN, this.dpr - 0.2);
+    // Far too slow: drop straight to what the frame time says would fit.
+    if (avg > 0.05) next = Math.max(DPR_MIN, this.dpr * Math.sqrt(0.02 / avg));
+    else if (avg > 0.0215) next = Math.max(DPR_MIN, this.dpr - 0.2);
     else if (avg < 0.0172 && this.dpr < cap) next = Math.min(cap, this.dpr + 0.05);
     if (next !== this.dpr) {
       this.dpr = next;

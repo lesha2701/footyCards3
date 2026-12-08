@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 
@@ -24,6 +25,8 @@ from app.schemas.task import (
 from app.services.telegram_service import check_channel_membership
 from app.services.wallet_service import credit_coins, lock_user_for_update
 
+logger = logging.getLogger(__name__)
+
 REGULAR_SLOT_COUNT = 5  # the default daily set (GameConfig.task_daily_slots)
 # Not a lifetime counter: how many counted friends (referral_service) played
 # today. Its tasks have no baseline and start from today's value (_assign).
@@ -45,6 +48,63 @@ async def friends_active_today(db: AsyncSession, user_id: int, now: Optional[dat
             UserDailyActivity.day == local_today(now),
         )
     )).scalar_one())
+
+
+# «Друг в игре» goes only to a player who has a counted friend seen in the
+# game lately — for anyone else it could never be done.
+FRIEND_RECENT_DAYS = 7
+# Friends still on the way (not counted yet) shown on «Пригласи друга»: those
+# seen in the game within this many days, at most FRIENDS_SHOWN of them.
+FRIEND_PENDING_DAYS = 14
+FRIENDS_SHOWN = 3
+
+
+async def has_recent_friend(db: AsyncSession, user_id: int, now: Optional[datetime] = None) -> bool:
+    since = local_today(now) - timedelta(days=FRIEND_RECENT_DAYS)
+    return (await db.execute(
+        select(UserDailyActivity.user_id).join(User, User.id == UserDailyActivity.user_id).where(
+            User.referred_by_id == user_id, User.referral_reward_granted.is_(True), UserDailyActivity.day >= since,
+        ).limit(1)
+    )).first() is not None
+
+
+async def _friends_note(db: AsyncSession, user_id: int, definition: TaskDefinition, completed: bool) -> Optional[str]:
+    """The line under a friend task: how a friend counts, and who is on the way."""
+    if definition.metric == FRIENDS_ACTIVE_TODAY:
+        return None if completed else "Засчитанный друг должен зайти в игру сегодня"
+    if definition.metric != "referrals_count" or completed:
+        return None
+    from app.services.game_config_service import get_config
+
+    need = (await get_config(db)).referral_active_days
+    since = local_today() - timedelta(days=FRIEND_PENDING_DAYS)
+    days = func.count(UserDailyActivity.day)
+    # Plain columns only: the User entity drags its joined active_badge into
+    # the SELECT, and Postgres refuses those columns under GROUP BY users.id.
+    rule = f"Друг засчитается, когда поиграет {need} дн."
+    query = (
+        select(User.first_name, User.last_name, User.username, User.telegram_id, days)
+        .join(UserDailyActivity, UserDailyActivity.user_id == User.id).where(
+            User.referred_by_id == user_id, User.referral_reward_granted.is_(False),
+        ).group_by(User.id, User.first_name, User.last_name, User.username, User.telegram_id)
+        .having(func.max(UserDailyActivity.day) >= since)
+        .order_by(days.desc(), User.id.desc()).limit(FRIENDS_SHOWN)
+    )
+    # A hint must never take the whole task list down: on any failure the
+    # savepoint rolls back and the task shows the rule alone.
+    try:
+        async with db.begin_nested():
+            rows = (await db.execute(query)).all()
+    except Exception:
+        logger.exception("friends note failed for user %s", user_id)
+        return rule
+    if not rows:
+        return rule
+
+    def name(first: Optional[str], last: Optional[str], username: Optional[str], telegram_id: int) -> str:
+        return " ".join(filter(None, [first, last])).strip() or username or f"Player{telegram_id}"
+
+    return rule + " В пути: " + ", ".join(f"{name(*row[:4])} {min(row[4], need)}/{need}" for row in rows)
 
 
 async def _assigned_definition_ids(db: AsyncSession, user_id: int) -> set[int]:
@@ -156,11 +216,14 @@ async def _assign(db: AsyncSession, user: User, definition: TaskDefinition, slot
     return row
 
 
-async def _pick(db: AsyncSession, period: str, excluded: set[int], config) -> Optional[TaskDefinition]:
+async def _pick(db: AsyncSession, period: str, excluded: set[int], config,
+                has_friend: bool = True) -> Optional[TaskDefinition]:
     conditions = [
         TaskDefinition.is_active.is_(True), TaskDefinition.category == TaskCategory.regular, TaskDefinition.period == period,
     ]
     off = [PLAYED_PREFIX + mode for mode, flag in MODE_SWITCHES.items() if not getattr(config, flag)]
+    if not has_friend:
+        off.append(FRIENDS_ACTIVE_TODAY)
     if off:
         conditions.append(or_(TaskDefinition.metric.is_(None), TaskDefinition.metric.notin_(off)))
     if excluded:
@@ -185,6 +248,7 @@ async def _ensure_slots_filled(db: AsyncSession, user: User, now: Optional[datet
             select(TaskDefinition).where(TaskDefinition.id.in_(list(rows_by_definition) or [0]))
         )).scalars().all()
     }
+    has_friend = await has_recent_friend(db, user.id, now)
     for period in PERIODS:
         key = _period_key(period, now)
         slots = _slots(period, config)
@@ -201,13 +265,18 @@ async def _ensure_slots_filled(db: AsyncSession, user: User, now: Optional[datet
                 row.slot_index = None  # yesterday's / last week's task leaves
                 db.add(row)
                 continue
+            if (definition.metric == FRIENDS_ACTIVE_TODAY and not has_friend
+                    and row.completed_at is None and not row.reward_claimed):
+                row.slot_index = None  # no friend to do it with: another task takes the slot
+                db.add(row)
+                continue
             occupied.add(row.slot_index)
             excluded.add(did)
         await db.flush()
         for slot_index in slots:
             if slot_index in occupied:
                 continue
-            definition = await _pick(db, period, excluded, config)
+            definition = await _pick(db, period, excluded, config, has_friend)
             if definition is None:
                 break
             definitions[definition.id] = definition
@@ -303,6 +372,7 @@ async def _to_task_out(db: AsyncSession, user_task: UserTask, definition: TaskDe
         points=definition.points if regular else 0,
         route=_route(definition),
         is_required=definition.is_required and not regular,
+        note=await _friends_note(db, user_task.user_id, definition, user_task.completed_at is not None) if regular else None,
     )
 
 
@@ -516,7 +586,7 @@ async def reroll_task(db: AsyncSession, user: User, user_task_id: int) -> TaskRe
         for ut in (await db.execute(select(UserTask).where(UserTask.user_id == locked_user.id))).scalars().all()
     }
     excluded = {did for did, ut in rows_by_definition.items() if ut.slot_index is not None}
-    definition = await _pick(db, "daily", excluded, config)
+    definition = await _pick(db, "daily", excluded, config, await has_recent_friend(db, locked_user.id))
     if definition is None:
         raise ConflictError("Других заданий сейчас нет")
     slot_index = user_task.slot_index

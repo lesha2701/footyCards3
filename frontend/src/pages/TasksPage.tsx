@@ -545,6 +545,7 @@ function TaskCard({
               {!!task.points && <span className="flex items-center gap-0.5 font-semibold text-amber-400"><IconFire size={10} />+{task.points}</span>}
               {task.reward_skill_code && !!task.reward_skill_tokens && <TaskSkillReward code={task.reward_skill_code} quantity={task.reward_skill_tokens} />}
             </p>
+            {task.note && <p className="mt-0.5 line-clamp-2 text-micro leading-snug text-ink-mist">{task.note}</p>}
           </>
         )}
       </div>
