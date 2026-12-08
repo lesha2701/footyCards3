@@ -1,9 +1,10 @@
 /** The thumbs of «Хрюкбол»: a floating stick on the left half (pushed to its
  * rim: a sprint), buttons on the right.
- * - With the ball: «Удар» (held: harder; a ball in the air: a header, a volley
- *   or over his head), «Пас» (held: a cross / a lob), «Финт», «Супер» (when charged).
+ * - With the ball (or ours on its way): «Удар» (held: harder; pressed as the ball comes: first
+ *   time — a volley, a header), «Пас» (held: a cross / a lob), «Навес», «Финт», «Супер» (when charged).
  * - Without it: «Отбор» (from further: a slide), «Сменить» (the man nearest the ball),
- *   «Прессинг» (held: our man runs at the ball by himself and pokes at it).
+ *   «Прессинг» (held: our man runs at the ball by himself and pokes at it), «👊» and «🍅»
+ *   (a few a match), «❄️» snowballs in the snow.
  * - Our keeper with it in his hands: a tap on a team-mate throws it to him;
  *   «Бросок» to the man the stick points at (or ours), «Выбить» long. */
 import { useEffect, useMemo, useRef, type CSSProperties, type PointerEvent } from "react";
@@ -23,12 +24,22 @@ const LIME = "#c6e63a";
 /** Holding «Удар» this long (ms) is the hardest shot. */
 const CHARGE_MS = CHARGE_FULL_MS;
 
-type Slot = "big" | "small" | "trick" | "super";
+type Slot = "big" | "small" | "trick" | "super" | "cross" | "punch" | "tomato" | "snowball" | "boot";
+const SIDE_SLOT = { right: 18 + BIG + 14, bottom: 18 + SMALL + 14, size: SMALL };
+const FAR_SLOT = { right: 18 + BIG + 10 + SMALL + 10, bottom: 18, size: SMALL };
 const PLACE: Record<Slot, { right: number; bottom: number; size: number }> = {
   big: { right: 18, bottom: 24, size: BIG },
   small: { right: 18 + BIG + 10, bottom: 18, size: SMALL },
   trick: { right: 27, bottom: 24 + BIG + 12, size: SMALL },
-  super: { right: 18 + BIG + 14, bottom: 18 + SMALL + 14, size: SMALL },
+  super: SIDE_SLOT,
+  cross: FAR_SLOT,
+  // Without the ball the super's and the cross's places are free.
+  punch: SIDE_SLOT,
+  tomato: FAR_SLOT,
+  // Snowballs (the snow arena): beside the tomato.
+  snowball: { right: 18 + BIG + 10 + (SMALL + 10) * 2, bottom: 18, size: SMALL },
+  // «Удар с ноги», bought: beside the punch.
+  boot: { right: 18 + BIG + 10 + SMALL + 14, bottom: 18 + SMALL + 14, size: SMALL },
 };
 
 const face = (bg: string, dim = false): CSSProperties => ({
@@ -53,7 +64,9 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
   const attack = hud.attack && !keeper;
   const ready = hud.power >= 1;
 
-  const shown = (k: Slot) => k === "big" || k === "small" || (!keeper && k === "trick") || (attack && k === "super");
+  const defence = !attack && !keeper;
+  const shown = (k: Slot) => k === "big" || k === "small" || (!keeper && k === "trick") || (attack && (k === "super" || k === "cross"))
+    || (defence && (k === "punch" || k === "tomato" || (k === "boot" && hud.boots > 0) || (k === "snowball" && hud.snowballs > 0)));
   const slotAt = (x: number, y: number): Slot | null => {
     for (const k of Object.keys(PLACE) as Slot[]) {
       if (!shown(k)) continue;
@@ -103,6 +116,11 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
     else if (slot === "small") game.act(a ? { k: "pass", loft: heldMs > LOFT_MS } : { k: "switch" });
     else if (slot === "trick") { if (a) game.act({ k: "feint" }); else game.chase = true; }
     else if (slot === "super" && now.current.power >= 1) { haptic("heavy"); game.act({ k: "super" }); }
+    else if (slot === "cross") game.act({ k: "pass", loft: true });
+    else if (slot === "punch" && now.current.fists > 0) game.act({ k: "punch" });
+    else if (slot === "tomato" && now.current.ammo > 0) game.act({ k: "tomato" });
+    else if (slot === "snowball" && now.current.snowballs > 0) game.act({ k: "snowball" });
+    else if (slot === "boot" && now.current.boots > 0) { haptic("medium"); game.act({ k: "boot" }); }
   };
 
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -159,6 +177,12 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
       {btn("big", keeper ? "Выбить" : attack ? "Удар" : "Отбор", PINK)}
       {btn("small", keeper ? "Бросок" : attack ? "Пас" : "Сменить")}
       {!keeper && btn("trick", attack ? "Финт" : "Прес-\nсинг", attack ? DARK : "rgba(30,110,220,.8)")}
+      {attack && btn("cross", "Навес", "rgba(40,150,190,.8)")}
+      {defence && btn("punch", `👊\n${hud.fists}`, "rgba(150,60,30,.85)", hud.fists === 0)}
+      {defence && btn("tomato", `🍅\n${hud.ammo}`, "rgba(190,30,30,.8)", hud.ammo === 0)}
+      {defence && hud.snowballs > 0 && btn("snowball", `❄️
+${hud.snowballs}`, "rgba(70,140,210,.85)")}
+      {defence && hud.boots > 0 && btn("boot", `🦵\n${hud.boots}`, "rgba(122,60,255,.85)")}
       {attack && (
         <div style={{ ...face(ready ? "linear-gradient(135deg, #ff9f1c, #ff3d3d)" : DARK, !ready), right: PLACE.super.right, bottom: PLACE.super.bottom, width: SMALL, height: SMALL,
           boxShadow: ready ? "0 0 16px 4px rgba(255,120,30,.8)" : face(DARK).boxShadow,

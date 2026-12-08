@@ -13,9 +13,21 @@ shop_product "pigball_match:1", no cap on how many): a bought match is taken
 at the kick-off when the hour's are used up, or at the final whistle when the
 day's are, and pays like any other. A bought match walked out of goes back.
 
+«Удар с ноги» (a roundhouse kick in the match that knocks a man down) is sold for
+`fergie_kick_stars` ⭐ apiece (shop_product "pigball_kick:1") into `users.fergie_kicks`.
+A match takes up to `fergie_kicks_per_match` of them at the kick-off (kept on the
+session); at the final whistle the client says how many it used and the rest go back;
+a match walked out of gives them all back. Only the bot is kicked, so a client that
+claims fewer used gains nothing anyone else pays for.
+
 Paid grounds (looks only): the snowy one is bought once for
 `fergie_snow_arena_stars` ⭐ (shop_product "pigball_arena:snow") and kept in
 `users.fergie_arenas`; the client lets the player pick only the ones he owns.
+
+Paid players (looks and a super strike of their own, the same rules for everyone): the wolf
+cubs `fergie_wolf_stars` ⭐, «Лючия» `fergie_girl_stars` ⭐ and «Пеналду» `fergie_penaldo_stars` ⭐,
+each bought once (shop_product "pigball_breed:<code>") into `users.fergie_breeds`; the client
+puts only the owned ones into the player's own lineup (the rivals may be anyone).
 """
 
 from datetime import datetime, timedelta, timezone
@@ -28,7 +40,7 @@ from app.core.timeutil import ensure_aware, local_today
 from app.models.enums import GameSessionStatus, GameType, TransactionType
 from app.models.game import GameSession
 from app.models.user import User
-from app.schemas.game import FergieFinishOut, FergieStartOut, FergieStatusOut
+from app.schemas.game import FergieFinishIn, FergieFinishOut, FergieStartOut, FergieStatusOut
 from app.services.club_pass_service import extra_rewarded_attempts
 from app.services.game_config_service import get_config
 from app.services.wallet_service import credit_coins, lock_user_for_update
@@ -93,7 +105,14 @@ async def status(db: AsyncSession, user: User) -> FergieStatusOut:
         retry_after_seconds=wait, bonus_matches=user.fergie_bonus_matches,
         extra_stars=config.fergie_extra_stars, match_coins=config.fergie_match_coins,
         arena_stars=_arena_prices(config), arenas=owned_arenas(user),
+        breed_stars=_breed_prices(config), breeds=owned_breeds(user),
+        kicks=user.fergie_kicks, kick_stars=config.fergie_kick_stars, kicks_per_match=config.fergie_kicks_per_match,
     )
+
+
+def _taken_kicks(session: GameSession) -> int:
+    state = session.server_state if isinstance(session.server_state, dict) else {}
+    return int(state.get("kicks") or 0)
 
 
 async def start(db: AsyncSession, user: User) -> FergieStartOut:
@@ -110,6 +129,7 @@ async def start(db: AsyncSession, user: User) -> FergieStartOut:
     for old in stale:
         if isinstance(old.server_state, dict) and old.server_state.get("bonus"):
             locked.fergie_bonus_matches += 1
+        locked.fergie_kicks += _taken_kicks(old)
         old.status = GameSessionStatus.expired
         db.add(old)
     bonus = False
@@ -122,17 +142,24 @@ async def start(db: AsyncSession, user: User) -> FergieStartOut:
             raise
         locked.fergie_bonus_matches -= 1
         bonus = True
+    kicks = max(0, min(locked.fergie_kicks, config.fergie_kicks_per_match))
+    locked.fergie_kicks -= kicks
+    state: dict = {}
+    if bonus:
+        state["bonus"] = True
+    if kicks:
+        state["kicks"] = kicks
     session = GameSession(
         user_id=locked.id, game_type=GameType.fergie_time, status=GameSessionStatus.in_progress,
-        server_state={"bonus": True} if bonus else None,
+        server_state=state or None,
     )
     db.add(session)
     db.add(locked)
     await db.commit()
-    return FergieStartOut(session_id=session.id, bonus=bonus)
+    return FergieStartOut(session_id=session.id, bonus=bonus, kicks=kicks)
 
 
-async def finish(db: AsyncSession, user: User, session_id: int) -> FergieFinishOut:
+async def finish(db: AsyncSession, user: User, session_id: int, body: FergieFinishIn | None = None) -> FergieFinishOut:
     config = await get_config(db)
     locked = await lock_user_for_update(db, user.id)
     session = (await db.execute(
@@ -145,13 +172,16 @@ async def finish(db: AsyncSession, user: User, session_id: int) -> FergieFinishO
     if session.status == GameSessionStatus.won:
         # A retried request: what the first one paid, nothing more.
         await db.commit()
-        return FergieFinishOut(reward_coins=session.reward_coins, new_balance=locked.balance, daily_cap_reached=session.reward_coins == 0)
+        return FergieFinishOut(reward_coins=session.reward_coins, new_balance=locked.balance, daily_cap_reached=session.reward_coins == 0, kicks=locked.fergie_kicks)
     if session.status != GameSessionStatus.in_progress:
         raise ConflictError("Этот матч уже не идёт")
     if _now() - ensure_aware(session.created_at) < timedelta(seconds=MIN_SECONDS):
         raise ConflictError("Матч ещё не мог закончиться")
 
     _ensure_daily_reset(db, locked)
+    # The kicks not used go back.
+    taken = _taken_kicks(session)
+    locked.fergie_kicks += taken - min(taken, (body or FergieFinishIn()).kicks_used)
     bought = isinstance(session.server_state, dict) and bool(session.server_state.get("bonus"))
     capped = False
     if not bought:
@@ -178,7 +208,7 @@ async def finish(db: AsyncSession, user: User, session_id: int) -> FergieFinishO
     db.add(locked)
     await db.commit()
     await db.refresh(locked)
-    return FergieFinishOut(reward_coins=reward, new_balance=locked.balance, daily_cap_reached=capped, bonus_matches=locked.fergie_bonus_matches)
+    return FergieFinishOut(reward_coins=reward, new_balance=locked.balance, daily_cap_reached=capped, bonus_matches=locked.fergie_bonus_matches, kicks=locked.fergie_kicks)
 
 
 # --- a rewarded match for Stars (shop_product "pigball_match:1") ---
@@ -209,6 +239,37 @@ async def deliver_extra_stars(db: AsyncSession, user: User) -> dict:
     locked.fergie_bonus_matches += 1
     db.add(locked)
     return {"kind": "pigball_match", "bonus_matches": locked.fergie_bonus_matches}
+
+
+# --- «Удар с ноги» for Stars (shop_product "pigball_kick:1") ---
+
+async def kick_order(db: AsyncSession, user: User) -> tuple[str, int, str, str]:
+    """(product, stars, title, description) for shop_product_service.create_invoice."""
+    config = await get_config(db)
+    if config.fergie_kick_stars <= 0:
+        raise ConflictError("Сейчас удар с ноги не продаётся")
+    return (
+        "pigball_kick:1", config.fergie_kick_stars, "Хрюкбол: удар с ноги",
+        "«Хрюкбол»: удар с ноги с разворота — сбивает соперника с ног, мяч твой. "
+        f"В матче можно использовать до {config.fergie_kicks_per_match}; не использованный остаётся у тебя.",
+    )
+
+
+async def validate_kick_stars(db: AsyncSession, stars_amount: int) -> tuple[bool, str]:
+    """Pre-checkout: only the price (no cap on bought kicks)."""
+    config = await get_config(db)
+    if config.fergie_kick_stars <= 0 or config.fergie_kick_stars != stars_amount:
+        return False, "Цена изменилась — открой покупку заново"
+    return True, ""
+
+
+async def deliver_kick_stars(db: AsyncSession, user: User) -> dict:
+    """Paid: one more kick (never refuses — the payment is taken). The caller holds the
+    invoice's row lock and commits."""
+    locked = await lock_user_for_update(db, user.id)
+    locked.fergie_kicks += 1
+    db.add(locked)
+    return {"kind": "pigball_kick", "kicks": locked.fergie_kicks}
 
 
 # --- a paid ground for Stars (shop_product "pigball_arena:<code>") ---
@@ -263,3 +324,57 @@ async def deliver_arena_stars(db: AsyncSession, user: User, arena: str) -> dict:
         locked.fergie_arenas = ",".join(owned)
         db.add(locked)
     return {"kind": "pigball_arena", "arena": arena, "arenas": owned}
+
+
+# --- a paid player for Stars (shop_product "pigball_breed:<code>") ---
+
+BREED_NAMES = {"wolves": "Волчата", "girls": "Лючия", "penaldo": "Пеналду"}
+
+
+def _breed_prices(config) -> dict[str, int]:
+    """The players on sale now and their price in ⭐ (a price of 0 takes one off sale)."""
+    prices = {"wolves": config.fergie_wolf_stars, "girls": config.fergie_girl_stars, "penaldo": config.fergie_penaldo_stars}
+    return {code: stars for code, stars in prices.items() if stars > 0}
+
+
+def owned_breeds(user: User) -> list[str]:
+    return [code for code in (user.fergie_breeds or "").split(",") if code]
+
+
+async def breed_order(db: AsyncSession, user: User, breed: str) -> tuple[str, int, str, str]:
+    """(product, stars, title, description) for shop_product_service.create_invoice."""
+    config = await get_config(db)
+    stars = _breed_prices(config).get(breed)
+    if stars is None:
+        raise NotFoundError("Такого игрока в продаже нет")
+    if breed in owned_breeds(user):
+        raise ConflictError("Этот игрок уже твой")
+    name = BREED_NAMES[breed]
+    return (
+        f"pigball_breed:{breed}", stars, f"Хрюкбол: «{name}»",
+        f"«Хрюкбол»: «{name}» навсегда — ставь в свой состав на любые места, со своим суперударом. На награды не влияет.",
+    )
+
+
+async def validate_breed_stars(db: AsyncSession, breed: str, stars_amount: int) -> tuple[bool, str]:
+    """Pre-checkout: the player is on sale at this price (owning one already is let through:
+    delivery is a no-op then, never a lost payment refused late)."""
+    config = await get_config(db)
+    stars = _breed_prices(config).get(breed)
+    if stars is None:
+        return False, "Этот игрок сейчас не продаётся"
+    if stars != stars_amount:
+        return False, "Цена изменилась — открой покупку заново"
+    return True, ""
+
+
+async def deliver_breed_stars(db: AsyncSession, user: User, breed: str) -> dict:
+    """Paid: the player is the user's for good (idempotent). The caller holds the
+    invoice's row lock and commits."""
+    locked = await lock_user_for_update(db, user.id)
+    owned = owned_breeds(locked)
+    if breed in BREED_NAMES and breed not in owned:
+        owned.append(breed)
+        locked.fergie_breeds = ",".join(owned)
+        db.add(locked)
+    return {"kind": "pigball_breed", "breed": breed, "breeds": owned}

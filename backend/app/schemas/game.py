@@ -597,12 +597,25 @@ class FergieStatusOut(BaseModel):
     # Paid grounds: the price of each (⭐) and the ones this player owns.
     arena_stars: dict[str, int] = {}
     arenas: list[str] = []
+    breed_stars: dict[str, int] = {}
+    breeds: list[str] = []
+    # «Удар с ноги»: the player's bought ones, the price of one (0: not sold), how many a match takes.
+    kicks: int = 0
+    kick_stars: int = 0
+    kicks_per_match: int = 0
 
 
 class FergieStartOut(BaseModel):
     session_id: int
     # This match is paid for out of the bought ones.
     bonus: bool = False
+    # Bought kicks this match may use (taken off the player's; the unused come back at the end).
+    kicks: int = 0
+
+
+class FergieFinishIn(BaseModel):
+    # How many of the match's kicks were used (the rest go back).
+    kicks_used: int = Field(default=0, ge=0, le=100)
 
 
 class FergieFinishOut(BaseModel):
@@ -610,6 +623,7 @@ class FergieFinishOut(BaseModel):
     new_balance: int
     daily_cap_reached: bool
     bonus_matches: int = 0
+    kicks: int = 0
 
 
 # --- «Зверобол» ---

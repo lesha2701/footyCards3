@@ -423,6 +423,15 @@ class GameConfig(TimestampMixin, Base):
     # The snowy ground of «Хрюкбол» is bought once for this many ⭐ (0 = not sold);
     # the other grounds are free. Looks only: nothing in the match depends on it.
     fergie_snow_arena_stars: Mapped[int] = mapped_column(Integer, default=49, nullable=False)
+    # «Удар с ноги» (a roundhouse kick that knocks a man down), sold for this many ⭐ apiece
+    # (0 = not sold); a match takes up to fergie_kicks_per_match of the bought ones.
+    fergie_kick_stars: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    fergie_kicks_per_match: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
+    # Paid «Хрюкбол» players, each bought once for this many ⭐ (0 = not sold): the wolf cubs,
+    # «Лючия» (the beach girl) and «Пеналду». Looks and a super strike only, no extra strength.
+    fergie_wolf_stars: Mapped[int] = mapped_column(Integer, default=9, nullable=False)
+    fergie_girl_stars: Mapped[int] = mapped_column(Integer, default=99, nullable=False)
+    fergie_penaldo_stars: Mapped[int] = mapped_column(Integer, default=199, nullable=False)
     # «Замес» (zames_service): the brawl runs on the phone; a finished run pays
     # a base fee plus a fee per cleared wave (waves capped by zames_max_waves).
     zames_base_coins: Mapped[int] = mapped_column(Integer, default=40, nullable=False)

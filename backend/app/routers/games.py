@@ -41,6 +41,7 @@ from app.schemas.game import (
     OtvetkaResultOut,
     OtvetkaStartRequest,
     OtvetkaStartOut,
+    FergieFinishIn,
     FergieFinishOut,
     FergieStartOut,
     FergieStatusOut,
@@ -425,6 +426,18 @@ async def fergie_arena_stars(arena: str, db: AsyncSession = Depends(get_db), use
     return await shop_product_service.create_invoice(db, user, *await fergie_service.arena_order(db, user, arena))
 
 
+@router.post("/fergie-time/breed-invoice/{breed}", response_model=StarsInvoiceCreateOut)
+async def fergie_breed_stars(breed: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"fergie_stars:{user.id}", max_calls=10, window_seconds=60)
+    return await shop_product_service.create_invoice(db, user, *await fergie_service.breed_order(db, user, breed))
+
+
+@router.post("/fergie-time/kick-invoice", response_model=StarsInvoiceCreateOut)
+async def fergie_kick_stars(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"fergie_stars:{user.id}", max_calls=10, window_seconds=60)
+    return await shop_product_service.create_invoice(db, user, *await fergie_service.kick_order(db, user))
+
+
 @router.post("/fergie-time/start", response_model=FergieStartOut)
 async def fergie_start(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"fergie_start:{user.id}", max_calls=20, window_seconds=60)
@@ -432,9 +445,12 @@ async def fergie_start(db: AsyncSession = Depends(get_db), user: User = Depends(
 
 
 @router.post("/fergie-time/{session_id}/finish", response_model=FergieFinishOut)
-async def fergie_finish(session_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def fergie_finish(
+    session_id: int, body: FergieFinishIn | None = None,
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+):
     await check_rate_limit(f"fergie_finish:{user.id}", max_calls=20, window_seconds=60)
-    return await fergie_service.finish(db, user, session_id)
+    return await fergie_service.finish(db, user, session_id, body)
 
 
 

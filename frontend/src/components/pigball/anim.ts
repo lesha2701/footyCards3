@@ -5,6 +5,7 @@
  * engine strikes the ball; nothing here moves him: the engine does. */
 import type { Moves, Strike } from "@/components/oneOnOne/moves";
 import { Act, HZ, Kick, type MatchState, type Player } from "@/lib/pigball/core";
+import { PUNCH_HIT, ROUND_HIT } from "@/lib/pigball/extras";
 
 import { BAKE_FPS, type Baked, type Pose } from "./baked";
 
@@ -18,7 +19,11 @@ const QUICK = 0.08;
 const WALK_TOP = 1.9;
 const SPRINT_FROM = 6.1;
 /** Contact times (s) of clips the moves don't time. */
-const CONTACT: Record<string, number> = { gk_throw: 1.53, gk_roll: 1.13, gk_dropkick: 2.1, chip_r: 0.62, pass_r: 0.6, shot_r: 0.6, power_r: 0.7, header: 0.75, scissor: 0.85 };
+const CONTACT: Record<string, number> = { gk_throw: 1.53, gk_roll: 1.13, gk_dropkick: 2.1, chip_r: 0.62, pass_r: 0.6, shot_r: 0.6, power_r: 0.7, header: 0.75, scissor: 0.85,
+  // The fist (the elbow) furthest out in front (pigball-moves.glb, measured on the bake).
+  hook_punch: 1.1, elbow_punching: 1.27, punching: 0.42, roundhouse_kick: 1.09 };
+/** «Хрюкбол»'s punches, by turns. */
+const PUNCHES = ["hook_punch", "punching", "elbow_punching"];
 /** The overhead kick plays this much faster: he is up again as the engine lets him up. */
 const SCISSOR_RATE = 1.5;
 const TRICKS = ["roulette_r", "stepover_l", "roulette_l", "stepover_r", "dragback"];
@@ -174,6 +179,36 @@ export class Anim {
         return;
       }
       case Act.Celebrate: this.enter(i, this.or(CHEERS[p.i % CHEERS.length], "celebrate"), false, 1, 0, 0.25); return;
+      // The punch (a fist or an elbow, by turns), fitted to the swing; a lunge till the real clip is in.
+      case Act.Punch: {
+        // The fist out on the tick the engine lands it.
+        const name = this.or(PUNCHES[(p.i + s.tick) % PUNCHES.length], "tackle_r");
+        const rate = 1.3;
+        this.enter(i, name, false, rate, Math.max(0, this.contact(name) - (PUNCH_HIT / HZ) * rate), QUICK);
+        return;
+      }
+      case Act.Roundhouse: {
+        const name = this.or("roundhouse_kick", "power_r");
+        const rate = 1.3;
+        this.enter(i, name, false, rate, Math.max(0, this.contact(name) - (ROUND_HIT / HZ) * rate), QUICK);
+        return;
+      }
+      case Act.Knocked: {
+        const name = this.or("stumble_backwards", "trip");
+        this.enter(i, name, false, Math.max(0.9, (this.duration(name) - 0.2) / (p.actLen / HZ)), 0.2, QUICK);
+        return;
+      }
+      // Punched: his head snaps back and he reels (the stars are drawn over him).
+      case Act.Dazed: {
+        const name = this.or("receive_punch_to_the_face", this.or("dejected", "idle"));
+        this.enter(i, name, false, Math.max(1, this.duration(name) / (p.actLen / HZ)), 0, QUICK);
+        return;
+      }
+      case Act.Slip: {
+        const name = this.or("slipping", "trip");
+        this.enter(i, name, false, Math.max(0.8, (this.duration(name) - 0.2) / (p.actLen / HZ)), 0.2, QUICK);
+        return;
+      }
       default:
     }
   }

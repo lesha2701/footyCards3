@@ -95,6 +95,10 @@ const NOTE = (n: number) => 440 * 2 ** ((n - 69) / 12);
 
 export type PigSound = "kick" | "hard" | "boing" | "super" | "blown" | "oink" | "goal" | "conceded" | "save" | "post" | "charged" | "foul" | "golden" | "net" | "zigzag" | "meteor" | "pop" | "munch" | "quack" | "crab";
 
+/** Played by footballers: no squeal after a goal. */
+let oinks = true;
+export function setOinks(on: boolean) { oinks = on; }
+
 export function play(name: PigSound, k = 1) {
   const ac = ctx();
   if (!ac) return;
@@ -133,7 +137,7 @@ export function play(name: PigSound, k = 1) {
       // A fanfare up the major chord, and the piglets squeal.
       [60, 64, 67, 72].forEach((n, i) => tone(ac, { type: "square", f0: NOTE(n + 7), at: i * 0.11, len: i === 3 ? 0.6 : 0.14, vol: 0.12 }));
       [60, 64, 67, 72].forEach((n, i) => tone(ac, { type: "triangle", f0: NOTE(n - 5), at: i * 0.11, len: i === 3 ? 0.6 : 0.14, vol: 0.18 }));
-      play("oink");
+      if (oinks) play("oink");
       break;
     case "conceded":
       // The sad trombone: wah, wah, wah, waaah.

@@ -708,7 +708,7 @@ type Crowd = { update: (dt: number) => void; cheer: (team: 0 | 1) => void };
 /** Stands behind the far boards and both ends, a crowd of piglets and boars
  * in them (each team's fans jump when it scores), LED ribbons on the stand
  * fronts, floodlight masts in the corners. */
-function stands(group: THREE.Group, own: Own): Crowd {
+function stands(group: THREE.Group, own: Own, people: boolean): Crowd {
   const R = 11, STEP = 0.85, RISE = 0.42, WALL = 1.1;
   const seatA = own(new THREE.MeshLambertMaterial({ color: "#2b5fa8" }));
   const seatB = own(new THREE.MeshLambertMaterial({ color: "#244f8c" }));
@@ -763,7 +763,11 @@ function stands(group: THREE.Group, own: Own): Crowd {
     return own(mergeColoured(parts));
   };
   const legs = own(mergeColoured([-1, 1].map((sx) => [new THREE.CylinderGeometry(0.05, 0.055, 0.32, 6).translate(sx * 0.075, 0.16, 0), 1] as [THREE.BufferGeometry, number])));
-  const head = own(mergeColoured([
+  // Footballers on the pitch: people in the stands too — a head and a cap of hair.
+  const head = own(mergeColoured(people ? [
+    [new THREE.SphereGeometry(0.13, 10, 8).scale(1, 1.12, 1).translate(0, 0.86, 0), 1],
+    [new THREE.SphereGeometry(0.137, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.42).translate(0, 0.875, -0.012), 0.22],
+  ] : [
     [new THREE.SphereGeometry(0.16, 10, 8).translate(0, 0.88, 0), 1],
     [new THREE.CylinderGeometry(0.08, 0.09, 0.1, 10).rotateX(Math.PI / 2).translate(0, 0.85, 0.16), 0.62],
     [new THREE.SphereGeometry(0.028, 6, 4).translate(-0.065, 0.95, 0.135), 0.08],
@@ -777,7 +781,8 @@ function stands(group: THREE.Group, own: Own): Crowd {
   const legMesh = new THREE.InstancedMesh(legs, own(new THREE.MeshLambertMaterial({ color: "#26262e" })), fans.length);
   const heads = new THREE.InstancedMesh(head, own(new THREE.MeshLambertMaterial({ vertexColors: true })), fans.length);
   const shirts = [["#ffd23f", "#1fb6d6", "#ffd23f", "#ff5c8a"], ["#ff6fa8", "#3a3a44", "#ff6fa8", "#e0457f"]];
-  const skins = [["#f4a3b5", "#f7b6c4", "#ee93a8"], ["#7a5638", "#6a4a30", "#8a6444"]];
+  const human = ["#f1d2bd", "#c98f68", "#7a4a32"];
+  const skins = people ? [human, human] : [["#f4a3b5", "#f7b6c4", "#ee93a8"], ["#7a5638", "#6a4a30", "#8a6444"]];
   const c = new THREE.Color();
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), none = new THREE.Vector3(0, 0, 0);
   const up = new THREE.Vector3(0, 1, 0);
@@ -845,7 +850,7 @@ export type Stadium = {
   dispose: () => void;
 };
 
-export function makeStadium(arena: Arena = "beach"): Stadium {
+export function makeStadium(arena: Arena = "beach", people = false): Stadium {
   const group = new THREE.Group();
   const disposable: { dispose: () => void }[] = [];
   const add = <T extends THREE.Object3D>(o: T) => { group.add(o); return o; };
@@ -983,7 +988,7 @@ export function makeStadium(arena: Arena = "beach"): Stadium {
     }
     snow = snowfall(group, own);
   }
-  if (arena === "stadium") crowd = stands(group, own);
+  if (arena === "stadium") crowd = stands(group, own, people);
 
   return {
     group,

@@ -21,6 +21,17 @@ export const HALF_L = 18;
 export const HALF_W = 11;
 export const GOAL_HALF = 2.6;
 export const GOAL_H = 2.1;
+/** Who a man is: a pig (super «Таран»), a footballer («Сухой лист»), a wolf cub («Зигзаг»),
+ * a shark («Торпеда»), a bee («Жало»), a beach girl («Банан»), Пеналду («Ножницы»). */
+export const BREED_PIG = 0;
+export const BREED_MAN = 1;
+export const BREED_WOLF = 2;
+export const BREED_SHARK = 3;
+export const BREED_BEE = 4;
+export const BREED_GIRL = 5;
+export const BREED_PENALDO = 6;
+export const BREED_BLONDE = 7;
+export const BREED_PARA = 8;
 export const NET_DEPTH = 1.4;
 /** The keeper's area. */
 export const BOX_D = 6.5;
@@ -66,6 +77,16 @@ export const enum Act {
   Feint,
   /** A sliding tackle: feet first along the grass at the ball, then up again. */
   Slide,
+  /** A swing of the fist (or the elbow) at the man in front. */
+  Punch,
+  /** Punched: stars round his head, he stands a moment. */
+  Dazed,
+  /** Hit by a tomato: slips, down on the grass, up again. */
+  Slip,
+  /** «Удар с ноги»: a roundhouse kick at the man in front (bought for Stars). */
+  Roundhouse,
+  /** Kicked: knocked down backwards, up again. */
+  Knocked,
 }
 
 /** Pass, Lob, Shot, Clear, Throw (the keeper's), Cross (into the box, to a head),
@@ -79,6 +100,8 @@ export type Player = {
   team: 0 | 1;
   /** 0 the keeper, 1 the back, 2 and 3 the forwards (left, right as he attacks). */
   slot: number;
+  /** Who he is (`BREED_*`): his super strike goes by it. */
+  breed: number;
   gk: boolean;
   x: number;
   z: number;
@@ -107,6 +130,10 @@ export type Player = {
   /** The human pressed to strike a ball still in the air: ticks the press waits for it; a pass (not a shot). */
   queue: number;
   queuePass: boolean;
+  /** A shot pressed early: its power when it goes. */
+  queuePower: number;
+  /** «Ножницы»: the ball flicked up, he waits under it this many ticks more to strike it over his head. */
+  scissor: number;
   /** The AI's next decision on the ball, in ticks. */
   think: number;
   /** The human tells him where to run: none of the AI's legs. */
@@ -157,6 +184,16 @@ export type Ball = {
   /** Bend (m/s², across its way: + to its left) that wears off; a fireball of a super strike. */
   curl: number;
   fire: boolean;
+  /** A fireball's extra fall (m/s²): «Сухой лист» dips under the bar. */
+  dip: number;
+  /** A fireball's bend flips every this many ticks: the cub's zigzag (0: it doesn't). */
+  zig: number;
+  /** «Торпеда»: skims the ground till this tick after the kick, then leaps at `hopV` (0: it doesn't). */
+  hop: number;
+  hopV: number;
+  /** «Жало»: at this tick after the kick it darts across at `dartV` (0: it doesn't). */
+  dart: number;
+  dartV: number;
 };
 
 export type TeamStats = { name: string; goals: number; shots: number; onTarget: number; passes: number; tackles: number; saves: number; possTicks: number };
@@ -173,9 +210,23 @@ export type MatchEvent =
   | { t: "goal"; team: 0 | 1; p: number; golden: boolean }
   | { t: "whistle"; n: number }
   | { t: "kickoff" }
-  | { t: "super"; p: number }
+  | { t: "super"; p: number; breed: number }
   | { t: "feint"; p: number; beat: number }
+  /** Run over the chicken: his side's super charges. */
+  | { t: "chicken"; p: number; x: number; z: number }
+  /** The crab's claw: he trips. */
+  | { t: "pinch"; p: number }
+  | { t: "punch"; p: number; on: number; boot?: boolean }
+  | { t: "tomato"; p: number; snow?: boolean }
+  /** A tomato (a snowball) lands: on a man (`on`), or on the grass (−1). */
+  | { t: "splat"; x: number; y: number; z: number; on: number; snow?: boolean }
   | { t: "end" };
+
+/** `away`: ticks off the pitch (0: on it); `t`: ticks to its next turn; `cool`: the crab's claw resting. */
+export type Critter = { kind: 0 | 1; x: number; z: number; vx: number; vz: number; t: number; away: number; cool: number };
+export type Tomato = { x: number; y: number; z: number; vx: number; vy: number; vz: number; team: 0 | 1; by: number;
+  /** A snowball (the snow arena), not a tomato. */
+  snow?: boolean };
 
 export type Setup = {
   home: string;
@@ -185,6 +236,12 @@ export type Setup = {
   level: number;
   /** Wins in a row: the boars get a touch sharper. */
   anger?: number;
+  /** Our «Удар с ноги» for this match (bought for Stars, taken by the server at the kick-off). */
+  kicks?: number;
+  /** Who each man is (`BREED_*`, by index; missing: a pig). */
+  breeds?: number[];
+  /** Played in the snow: snowballs besides the tomatoes. */
+  snow?: boolean;
 };
 
 export type MatchState = {
@@ -207,6 +264,17 @@ export type MatchState = {
   skill: [number, number];
   /** Each side's super strike, charging 0..1 (full: ready). */
   power: [number, number];
+  /** The chicken (kind 0) and the crab (kind 1) about the pitch. */
+  critters: Critter[];
+  /** Tomatoes in flight. */
+  tomatoes: Tomato[];
+  /** Punches and tomatoes each side has left this match. */
+  fists: [number, number];
+  ammo: [number, number];
+  /** Snowballs each side has left (the snow arena only; elsewhere 0). */
+  snowballs: [number, number];
+  /** «Удар с ноги» each side has left (ours: the ones bought, taken for this match). */
+  boots: [number, number];
   rng: number;
   /** This tick's events. */
   ev: MatchEvent[];
@@ -260,9 +328,11 @@ export function rollTime(v: number, d: number): number {
 export function stepBall(s: MatchState) {
   const b = s.ball;
   b.since += 1;
+  if (b.fire && b.hop > 0 && b.since >= b.hop) { b.vy = b.hopV; b.hop = 0; }
+  if (b.fire && b.dart > 0 && b.since >= b.dart) { b.vz = b.dartV; b.dart = 0; }
   const flying = b.y > BALL_R + 0.005 || b.vy > 0;
   if (flying) {
-    b.vy -= GRAVITY * TICK;
+    b.vy -= (GRAVITY + (b.fire ? b.dip : 0)) * TICK;
     b.vx *= AIR_KEEP; b.vz *= AIR_KEEP;
   } else {
     // Rolling: friction, to a stop.
@@ -275,8 +345,12 @@ export function stepBall(s: MatchState) {
   if (b.curl !== 0) {
     const v = len(b.vx, b.vz);
     if (v > 2) { const ax = (-b.vz / v) * b.curl * TICK, az = (b.vx / v) * b.curl * TICK; b.vx += ax; b.vz += az; }
-    b.curl *= 0.985;
-    if (Math.abs(b.curl) < 0.2) b.curl = 0;
+    // The zigzag: the bend flips (the first after half a beat, so it weaves round its line).
+    if (b.fire && b.zig > 0) { if ((b.since + (b.zig >> 1)) % b.zig === 0) b.curl = -b.curl; }
+    else {
+      b.curl *= 0.985;
+      if (Math.abs(b.curl) < 0.2) b.curl = 0;
+    }
   }
   if (b.fire && len(b.vx, b.vz) < 9) b.fire = false;
   const ox = b.x;

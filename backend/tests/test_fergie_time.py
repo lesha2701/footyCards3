@@ -8,6 +8,7 @@ from app.models.game import GameSession
 from app.models.game_config import NEWBIE_DEFAULT_TASKS
 from app.models.task import TaskDefinition
 from app.models.user import User
+from app.schemas.game import FergieFinishIn
 from app.services import fergie_service, newbie_service, shop_product_service, task_service
 from app.services.game_config_service import get_config
 
@@ -289,3 +290,95 @@ async def test_a_price_of_zero_takes_the_snow_arena_off_sale(db_session):
     with pytest.raises(NotFoundError):
         await fergie_service.arena_order(db_session, user, "snow")
     assert (await fergie_service.validate_arena_stars(db_session, "snow", 49))[0] is False
+
+
+@pytest.mark.asyncio
+async def test_kicks_are_sold_for_a_star_and_a_match_takes_some(db_session):
+    user = await _user(db_session)
+    product, stars, _, description = await fergie_service.kick_order(db_session, user)
+    assert (product, stars) == ("pigball_kick:1", 1) and "удар с ноги" in description
+    assert await fergie_service.validate_kick_stars(db_session, 1) == (True, "")
+    assert (await fergie_service.validate_kick_stars(db_session, 2))[0] is False
+    assert shop_product_service.LABELS["pigball_kick"] == "Хрюкбол: удар с ноги"
+    for _ in range(3):
+        await fergie_service.deliver_kick_stars(db_session, user)
+    await db_session.commit()
+    assert (await fergie_service.status(db_session, user)).kicks == 3
+    # The match takes two (fergie_kicks_per_match), uses one: one comes back.
+    out = await fergie_service.start(db_session, user)
+    assert out.kicks == 2
+    assert (await db_session.get(User, user.id)).fergie_kicks == 1
+    session = await db_session.get(GameSession, out.session_id)
+    session.created_at = session.created_at - timedelta(seconds=fergie_service.MIN_SECONDS + 1)
+    await db_session.commit()
+    done = await fergie_service.finish(db_session, user, out.session_id, FergieFinishIn(kicks_used=1))
+    assert done.kicks == 2
+    # A retried finish gives nothing back twice.
+    again = await fergie_service.finish(db_session, user, out.session_id, FergieFinishIn(kicks_used=0))
+    assert again.kicks == 2
+    # More "used" than taken: nothing goes negative.
+    out = await fergie_service.start(db_session, user)
+    session = await db_session.get(GameSession, out.session_id)
+    session.created_at = session.created_at - timedelta(seconds=fergie_service.MIN_SECONDS + 1)
+    await db_session.commit()
+    assert (await fergie_service.finish(db_session, user, out.session_id, FergieFinishIn(kicks_used=9))).kicks == 0
+
+
+@pytest.mark.asyncio
+async def test_kicks_of_a_match_walked_out_of_go_back(db_session):
+    user = await _user(db_session)
+    await fergie_service.deliver_kick_stars(db_session, user)
+    await db_session.commit()
+    first = await fergie_service.start(db_session, user)
+    assert first.kicks == 1 and (await db_session.get(User, user.id)).fergie_kicks == 0
+    second = await fergie_service.start(db_session, user)
+    assert second.kicks == 1
+
+
+@pytest.mark.asyncio
+async def test_a_price_of_zero_takes_kicks_off_sale(db_session):
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_kick_stars = 0
+    await db_session.commit()
+    with pytest.raises(ConflictError):
+        await fergie_service.kick_order(db_session, user)
+    assert (await fergie_service.validate_kick_stars(db_session, 1))[0] is False
+
+
+@pytest.mark.asyncio
+async def test_paid_players_are_sold_once_for_stars(db_session):
+    user = await _user(db_session)
+    status = await fergie_service.status(db_session, user)
+    assert status.breed_stars == {"wolves": 9, "girls": 99, "penaldo": 199} and status.breeds == []
+    product, stars, title, description = await fergie_service.breed_order(db_session, user, "girls")
+    assert (product, stars) == ("pigball_breed:girls", 99) and "Лючия" in title and "На награды не влияет" in description
+    assert (await fergie_service.breed_order(db_session, user, "penaldo"))[:2] == ("pigball_breed:penaldo", 199)
+    assert await fergie_service.validate_breed_stars(db_session, "wolves", 9) == (True, "")
+    assert (await fergie_service.validate_breed_stars(db_session, "wolves", 1))[0] is False
+    assert (await fergie_service.validate_breed_stars(db_session, "pigs", 9))[0] is False
+    with pytest.raises(NotFoundError):
+        await fergie_service.breed_order(db_session, user, "pigs")
+    # Paid: his for good; a second delivery (a retried payment) changes nothing.
+    assert (await fergie_service.deliver_breed_stars(db_session, user, "wolves"))["breeds"] == ["wolves"]
+    await db_session.commit()
+    assert (await fergie_service.deliver_breed_stars(db_session, user, "wolves"))["breeds"] == ["wolves"]
+    assert (await fergie_service.deliver_breed_stars(db_session, user, "girls"))["breeds"] == ["wolves", "girls"]
+    await db_session.commit()
+    assert (await db_session.get(User, user.id)).fergie_breeds == "wolves,girls"
+    assert (await fergie_service.status(db_session, user)).breeds == ["wolves", "girls"]
+    with pytest.raises(ConflictError):
+        await fergie_service.breed_order(db_session, user, "wolves")
+    assert shop_product_service.LABELS["pigball_breed"] == "Хрюкбол: игрок"
+
+
+@pytest.mark.asyncio
+async def test_a_price_of_zero_takes_a_player_off_sale(db_session):
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_penaldo_stars = 0
+    await db_session.commit()
+    assert "penaldo" not in (await fergie_service.status(db_session, user)).breed_stars
+    with pytest.raises(NotFoundError):
+        await fergie_service.breed_order(db_session, user, "penaldo")
+    assert (await fergie_service.validate_breed_stars(db_session, "penaldo", 199))[0] is False

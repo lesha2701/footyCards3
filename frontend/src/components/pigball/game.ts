@@ -6,13 +6,14 @@ import * as THREE from "three";
 
 import { ballGeometry } from "@/components/freeKick3d/textures";
 import { haptic } from "@/lib/telegram";
-import { Act, BALL_R, HALF_L, Kick, Phase, SIDE, TICK, clamp, clockText, type MatchEvent, type MatchState, type Setup } from "@/lib/pigball/core";
-import { aimedMate, createMatch, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
+import { Act, BALL_R, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, Kick, Phase, SIDE, TICK, clamp, clockText, type MatchEvent, type MatchState, type Setup } from "@/lib/pigball/core";
+import { aimedMate, attacking, createMatch, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
 
 import { Anim } from "./anim";
 import type { MatchAssets } from "./assets";
-import { play, startMusic, stopMusic } from "./sfx";
-import { PEOPLE, makeSquad, type Look, type Squad } from "./squad";
+import { Mischief } from "./mischief";
+import { play, setOinks, startMusic, stopMusic } from "./sfx";
+import { BREEDS, PEOPLE, makeSquad, type Breed, type Look, type Squad } from "./squad";
 import { SUN, makeStadium, type Arena, type Stadium } from "./stadium";
 import { whistle } from "./whistle";
 
@@ -22,14 +23,47 @@ const KEEPER_HOME = { shirt: "#8e5cf0", shorts: "#1d2b4a", socks: "#8e5cf0" };
 const KEEPER_AWAY = { shirt: "#ff9f1c", shorts: "#2a2a2a", socks: "#ff9f1c" };
 const PIG = { skin: "#ffb3c6", hair: "#ffa3bb" };
 const BOAR = { skin: "#a06a48", hair: "#3b2414" };
+/** Footballers' skin tones and hair (as in «Ферги Тайм»), mixed by the seed. */
+const SKINS = ["#f1d2bd", "#e6b896", "#c98f68", "#7a4a32", "#f4dcc9", "#9c6646", "#e0ac86"];
+const HAIRS = ["#2b1d14", "#3a2a20", "#14100d", "#6b4a2c", "#a97c42", "#20160f"];
+/** Wolf cubs: the fur as painted, a touch warmer or cooler from cub to cub. */
+const FURS = ["#ffffff", "#f3e9df", "#e8eef3", "#efe4d6", "#f7f7f2"];
+/** Beach girls: their painted tan, a little lighter or warmer from one to the next. */
+const TANS = ["#ffffff", "#fff4ec", "#fbefe6", "#ffffff", "#f6e6da"];
 
-function looks(): Look[] {
+const BREED_CODE: Record<Breed, number> = { pigs: BREED_PIG, people: BREED_MAN, wolves: BREED_WOLF, sharks: BREED_SHARK, bees: BREED_BEE, girls: BREED_GIRL, penaldo: BREED_PENALDO, blondes: BREED_BLONDE, paras: BREED_PARA };
+
+/** `plain`: the model's shirt has no place for a number (the Meshy footballer). */
+function looks(breed: Breed, seed: number, plain = false): Look[] {
   const out: Look[] = [];
   for (let i = 0; i < PEOPLE; i++) {
     const team = i < SIDE ? 0 : 1, slot = i % SIDE;
     const kit = slot === 0 ? (team ? KEEPER_AWAY : KEEPER_HOME) : team ? AWAY : HOME;
-    const breed = team ? BOAR : PIG;
-    out.push({ kit, skin: breed.skin, hair: breed.hair, number: [1, 4, 7, 9][slot] });
+    const number = plain ? -1 : [1, 4, 7, 9][slot];
+    if (breed === "pigs" && plain) {
+      // The Meshy piglet: painted soft pink; the boars a full reddish brown, apart from their pink kit.
+      const tone = team ? "#a07a5a" : "#ffffff";
+      out.push({ kit, skin: tone, hair: tone, strong: team === 1, number });
+      continue;
+    }
+    if (breed === "wolves" || breed === "sharks" || breed === "bees") {
+      const fur = FURS[((seed * 5 + i * 11) >>> 0) % FURS.length];
+      out.push({ kit, skin: fur, hair: fur, number });
+      continue;
+    }
+    if (breed === "girls" || breed === "penaldo" || breed === "blondes" || breed === "paras") {
+      // Already sun-tanned on the texture: only a touch lighter or darker, the hair by the seed.
+      const n = (seed * 7 + i * 13) >>> 0;
+      out.push({ kit, skin: TANS[n % TANS.length], hair: HAIRS[(n >>> 2) % HAIRS.length], number });
+      continue;
+    }
+    if (breed === "people") {
+      const n = (seed * 7 + i * 13) >>> 0;
+      out.push({ kit, skin: SKINS[n % SKINS.length], hair: HAIRS[(n >>> 2) % HAIRS.length], number });
+      continue;
+    }
+    const kind = team ? BOAR : PIG;
+    out.push({ kit, skin: kind.skin, hair: kind.hair, number });
   }
   return out;
 }
@@ -53,9 +87,16 @@ export type Hud = {
   keeper: boolean;
   /** Playing by itself: the button it just pressed (lit for a moment). */
   flash: Flash | null;
+  /** Our punches and tomatoes left this match. */
+  fists: number;
+  ammo: number;
+  /** Our snowballs left (the snow arena; elsewhere 0). */
+  snowballs: number;
+  /** Our «Удар с ноги» left (bought). */
+  boots: number;
 };
 
-export type Flash = "big" | "small" | "trick" | "super";
+export type Flash = "big" | "small" | "trick" | "super" | "cross" | "punch" | "tomato" | "snowball" | "boot";
 
 export type GameHooks = {
   onHud: (h: Hud) => void;
@@ -102,7 +143,9 @@ export class MatchGame {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(36, 2, 0.5, 900);
   private readonly stadium: Stadium;
-  private readonly squad: Squad;
+  /** One squad per breed on the pitch; `squadOf[i]`: the one that draws man i. */
+  private readonly squads: Squad[] = [];
+  private readonly squadOf: Squad[] = [];
   private readonly anim: Anim;
   private readonly ball: THREE.Mesh;
   private readonly ballShadow: THREE.Mesh;
@@ -115,6 +158,7 @@ export class MatchGame {
   private readonly trailAt: THREE.Vector3[] = [];
   /** Turf (sand, snow) kicked up by a slide: x, y, z, vx, vy, vz, life per bit. */
   private readonly spray: THREE.InstancedMesh;
+  private readonly mischief = new Mischief(PEOPLE);
   private readonly sprayAt = new Float32Array(SPRAY * 7);
   private sprayNext = 0;
   private readonly sprayM = new THREE.Matrix4();
@@ -143,8 +187,10 @@ export class MatchGame {
   private width = 2;
   private height = 1;
 
-  constructor(canvas: HTMLCanvasElement, assets: MatchAssets, setup: Setup, private readonly hooks: GameHooks, demo = false, arena: Arena = "beach") {
-    this.s = createMatch(setup, !demo);
+  /** `lineup`: who each man is, by index (both sides). */
+  constructor(canvas: HTMLCanvasElement, assets: MatchAssets, setup: Setup, private readonly hooks: GameHooks, demo = false, arena: Arena = "beach", lineup: Breed[] = []) {
+    const breedOf = (i: number): Breed => lineup[i] ?? "pigs";
+    this.s = createMatch({ ...setup, snow: arena === "snow", breeds: Array.from({ length: PEOPLE }, (_, i) => BREED_CODE[breedOf(i)]) }, !demo);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -152,20 +198,32 @@ export class MatchGame {
     this.dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
     this.renderer.setPixelRatio(this.dpr);
 
-    this.stadium = makeStadium(arena);
+    // Our side not all piglets: people in the stands.
+    this.stadium = makeStadium(arena, Array.from({ length: SIDE }, (_, i) => breedOf(i)).some((b) => b !== "pigs"));
     this.spray = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshLambertMaterial({ color: SPRAY_COLOUR[arena] }), SPRAY);
     this.spray.frustumCulled = false;
     for (let i = 0; i < SPRAY; i++) this.spray.setMatrixAt(i, this.sprayM.makeScale(0, 0, 0));
     this.scene.add(this.spray);
     this.scene.add(this.stadium.group);
+    if (assets.hen) this.mischief.useHen(assets.hen);
+    this.scene.add(this.mischief.group);
     const light = this.stadium.light;
     this.renderer.toneMappingExposure = light.exposure;
     this.scene.add(new THREE.HemisphereLight(light.sky, light.ground, light.hemi));
     const sun = new THREE.DirectionalLight(light.sun, light.sunI);
     sun.position.copy(SUN).multiplyScalar(100);
     this.scene.add(sun);
-    this.squad = makeSquad(assets.near, assets.far, assets.baked, assets.map, assets.hairMap, looks());
-    this.scene.add(this.squad.group);
+    for (const breed of BREEDS) {
+      if (!Array.from({ length: PEOPLE }, (_, i) => breedOf(i)).includes(breed)) continue;
+      // A Meshy player; pigs without one: the cartoon pig, the rest: the footballers.
+      const people = breed === "people" ? assets.people : breed === "pigs" ? (assets.breeds.pigs ?? null) : (assets.breeds[breed] ?? assets.people);
+      const model = people ?? assets;
+      const squad = makeSquad(model.near, model.far, assets.baked, people?.map ?? assets.map, people?.hairMap ?? assets.hairMap, looks(breed, setup.seed, !!people?.hq), breed, !people, people?.scale ?? 1);
+      this.squads.push(squad);
+      for (let i = 0; i < PEOPLE; i++) if (breedOf(i) === breed) this.squadOf[i] = squad;
+      this.scene.add(squad.group);
+    }
+    setOinks(Array.from({ length: PEOPLE }, (_, i) => breedOf(i)).includes("pigs"));
     this.anim = new Anim(assets.baked, assets.moves, assets.paces, PEOPLE);
 
     const geo = ballGeometry();
@@ -234,7 +292,7 @@ export class MatchGame {
   mode(): "keeper" | "attack" | "defence" {
     const b = this.s.ball;
     if (b.held >= 0 && this.s.players[b.held].team === 0 && this.s.user >= 0) return "keeper";
-    return b.owner >= 0 && this.s.players[b.owner].team === 0 ? "attack" : "defence";
+    return attacking(this.s, 0) ? "attack" : "defence";
   }
 
   /** A tap at (x, y) on the canvas while our keeper holds it: throws it to the team-mate there. */
@@ -259,8 +317,9 @@ export class MatchGame {
     this.dead = true;
     cancelAnimationFrame(this.raf);
     stopMusic();
-    this.squad.dispose();
+    for (const q of this.squads) q.dispose();
     this.stadium.dispose();
+    this.mischief.dispose();
     this.spray.geometry.dispose();
     (this.spray.material as THREE.Material).dispose();
     this.renderer.dispose();
@@ -331,6 +390,8 @@ export class MatchGame {
       slot = p.kick.sup ? "super" : k === Kick.Shot || k === Kick.Header || k === Kick.Volley || k === Kick.Bicycle ? "big" : "small";
     } else if (p.act === Act.Feint) slot = "trick";
     else if (p.act === Act.Tackle || p.act === Act.Slide) slot = "big";
+    else if (p.act === Act.Punch) slot = "punch";
+    else if (p.act === Act.Roundhouse) slot = "boot";
     if (slot) this.flash = { slot, at: performance.now() };
   }
 
@@ -340,7 +401,10 @@ export class MatchGame {
       case "kick": play(e.speed > 20 ? "hard" : "kick", Math.min(1, e.speed / 20)); break;
       case "trap": if (e.high) this.anim.chest(e.p); break;
       case "touch": break;
-      case "super": play("hard", 1); haptic("medium"); this.hooks.onMessage("СУПЕРУДАР!", true); break;
+      case "super":
+        play(e.breed === BREED_WOLF ? "zigzag" : "hard", 1); haptic("medium");
+        this.hooks.onMessage(e.breed === BREED_PIG ? "ТАРАН!" : e.breed === BREED_MAN ? "СУХОЙ ЛИСТ!" : e.breed === BREED_SHARK ? "ТОРПЕДА!" : e.breed === BREED_BEE ? "ЖАЛО!" : e.breed === BREED_GIRL ? "БАНАН!" : e.breed === BREED_PENALDO ? "НОЖНИЦЫ!" : e.breed === BREED_BLONDE ? "МОЛНИЯ!" : e.breed === BREED_PARA ? "ДЕСАНТ!" : "ЗИГЗАГ!", true);
+        break;
       case "feint": if (e.p === s.user && e.beat > 0) this.hooks.onMessage("Финт!"); break;
       case "tackle": if (e.won) play("boing", 0.6); break;
       case "save": play("save"); if (s.players[e.p].team !== 0) this.hooks.onMessage(e.caught ? "Вратарь ловит" : "Сейв!"); break;
@@ -356,6 +420,26 @@ export class MatchGame {
         this.hooks.onMessage((e.golden ? "Золотой гол!" : "ГОЛ!") + how, true);
         break;
       }
+      case "chicken":
+        this.mischief.onEvent(e);
+        play("quack");
+        if (s.players[e.p].team === 0) { haptic("light"); this.hooks.onMessage("Курица! +⚡ к супер"); }
+        else this.hooks.onMessage("Соперник сбил курицу");
+        break;
+      case "pinch": play("crab"); this.hooks.onMessage(s.players[e.p].team === 0 ? "Краб ущипнул!" : "Краб ущипнул соперника!"); break;
+      case "punch":
+        play("boing", 1);
+        if (s.players[e.on].team === 0) haptic("medium");
+        if (e.boot) this.hooks.onMessage(s.players[e.p].team === 0 ? "Удар с ноги! Лежит!" : "С ноги прилетело!", true);
+        else this.hooks.onMessage(s.players[e.p].team === 0 ? "Бац! В звёздочки" : "Тебе прилетело!", true);
+        break;
+      case "tomato": play("kick", 0.3); if (s.players[e.p].team === 0) this.flash = { slot: e.snow ? "snowball" : "tomato", at: performance.now() }; break;
+      case "splat":
+        this.mischief.onEvent(e);
+        play("pop");
+        if (e.on >= 0 && e.snow) this.hooks.onMessage(s.players[e.on].team === 0 ? "Снежком в тебя!" : "Снежок попал!");
+        else if (e.on >= 0) this.hooks.onMessage(s.players[e.on].team === 0 ? "Помидором в тебя!" : "Помидор попал!");
+        break;
       case "whistle":
         whistle(e.n);
         if (e.n === 2) this.hooks.onMessage("Золотой гол: кто забьёт — победил", true);
@@ -374,9 +458,11 @@ export class MatchGame {
       const turn = shortest(this.yaw[i], Math.atan2(p.hx, p.hz)) * damp(9, dt), most = 10 * dt;
       this.yaw[i] += Math.max(-most, Math.min(most, turn));
       const dx = x - this.camera.position.x, dz = z - this.camera.position.z;
-      this.squad.set(i, x, 0, z, this.yaw[i], this.anim.pose[i], dx * dx + dz * dz < NEAR_LOD * NEAR_LOD);
+      this.squadOf[i].set(i, x, 0, z, this.yaw[i], this.anim.pose[i], dx * dx + dz * dz < NEAR_LOD * NEAR_LOD);
+      this.mischief.drawStars(i, p.act, x, z, 2.15);
     }
-    this.squad.commit();
+    this.mischief.update(s, dt);
+    for (const q of this.squads) q.commit();
     const b = s.ball;
     const bx = this.pb.x + (b.x - this.pb.x) * alpha, by = this.pb.y + (b.y - this.pb.y) * alpha, bz = this.pb.z + (b.z - this.pb.z) * alpha;
     this.placeBall(bx, Math.max(by, BALL_R), bz);
@@ -490,12 +576,16 @@ export class MatchGame {
     const holder = b.owner >= 0 ? s.players[b.owner] : b.held >= 0 ? s.players[b.held] : null;
     this.hooks.onHud({
       g0: s.teams[0].goals, g1: s.teams[1].goals, clock: clockText(s),
-      attack: !!holder && holder.team === 0,
+      attack: (!!holder && holder.team === 0) || (!holder && attacking(s, 0)),
       golden: s.golden,
       ended: s.phase === Phase.FullTime,
       power: s.power[0],
       keeper: b.held >= 0 && s.players[b.held].team === 0 && s.user >= 0,
       flash: this.flash && performance.now() - this.flash.at < 420 ? this.flash.slot : null,
+      fists: s.fists[0],
+      ammo: s.ammo[0],
+      snowballs: s.snowballs[0],
+      boots: s.boots[0],
     });
   }
 

@@ -77,13 +77,19 @@ export const partOf = (name: string) =>
   /Shirt/i.test(name) ? 1 : /Shorts/i.test(name) ? 2 : /Socks/i.test(name) ? 3 : /Body/i.test(name) ? 0 : /Hair/i.test(name) ? 4 : 5;
 
 /** The whole model in its bind pose, on one bone list. */
-export function mergeModel(gltf: GLTF): { merged: Merged; boneNames: string[] } {
-  const scene = cloneSkinned(gltf.scene);
-  const meshes: THREE.SkinnedMesh[] = [];
-  scene.traverse((o) => {
-    if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh);
-  });
-  const boneNames = meshes[0].skeleton.bones.map((b) => b.name);
+export function mergeModel(gltf: GLTF, onto?: GLTF): { merged: Merged; boneNames: string[] } {
+  const skinned = (g: GLTF) => {
+    const out: THREE.SkinnedMesh[] = [];
+    const root = cloneSkinned(g.scene);
+    root.updateMatrixWorld(true);
+    root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) out.push(o as THREE.SkinnedMesh); });
+    return out;
+  };
+  const meshes = skinned(gltf);
+  // `onto`: another model on the same skeleton (another file) — its space and bone order, so
+  // the clips baked for it move this one.
+  const ref = onto ? skinned(onto)[0].skeleton : meshes[0].skeleton;
+  const boneNames = ref.bones.map((b) => b.name);
   const pos: number[] = [], uv: number[] = [], bones: number[] = [], weights: number[] = [], part: number[] = [], index: number[] = [];
   const v = new THREE.Vector3();
   for (const m of meshes) {
@@ -92,10 +98,13 @@ export function mergeModel(gltf: GLTF): { merged: Merged; boneNames: string[] } 
     const position = g.getAttribute("position");
     // The file is quantized mesh by mesh, each scale hidden in that mesh's
     // inverse bind matrices: one common space means undoing the difference.
-    const ref = meshes[0].skeleton;
     const at = m.skeleton.bones.findIndex((b) => ref.bones.some((r) => r.name === b.name));
     const refAt = ref.bones.findIndex((b) => b.name === m.skeleton.bones[at].name);
-    const toCommon = ref.boneInverses[refAt].clone().invert().multiply(m.skeleton.boneInverses[at]);
+    // Through the world: another file may hold the same rig at another scale (cm vs m).
+    const toCommon = ref.boneInverses[refAt].clone().invert()
+      .multiply(ref.bones[refAt].matrixWorld.clone().invert())
+      .multiply(m.skeleton.bones[at].matrixWorld)
+      .multiply(m.skeleton.boneInverses[at]);
     const si = g.getAttribute("skinIndex"), sw = g.getAttribute("skinWeight"), tu = g.getAttribute("uv");
     const remap = m.skeleton.bones.map((b) => Math.max(0, boneNames.indexOf(b.name)));
     const p = partOf(m.name);

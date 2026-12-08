@@ -57,7 +57,12 @@ function geometryOf(m: Merged): THREE.BufferGeometry {
 }
 
 export type Kit = { shirt: string; shorts: string; socks: string };
-export type Look = { kit: Kit; skin: string; hair: string; bald?: boolean; number: number };
+/** `strong`: the tone goes on in full (the boars' brown over the piglet's pink texture). */
+export type Look = { kit: Kit; skin: string; hair: string; bald?: boolean; strong?: boolean; number: number };
+/** Who plays: piglets and boars (cartoon heads, flat skin), footballers or wolf cubs (Meshy
+ * models as they are; the cubs' fur keeps its own colour). */
+export type Breed = "pigs" | "people" | "wolves" | "sharks" | "bees" | "girls" | "penaldo" | "blondes" | "paras";
+export const BREEDS: readonly Breed[] = ["pigs", "people", "wolves", "sharks", "bees", "girls", "penaldo", "blondes", "paras"];
 
 /** Per-instance data of one mesh (an instance slot can hold anyone). */
 type Layer = { mesh: THREE.InstancedMesh; pose: THREE.InstancedBufferAttribute; poseW: THREE.InstancedBufferAttribute; look: THREE.InstancedBufferAttribute };
@@ -65,10 +70,10 @@ type Layer = { mesh: THREE.InstancedMesh; pose: THREE.InstancedBufferAttribute; 
 /** Colours per person: skin, shirt, shorts, socks, hair, then his number and its
  * ink. In a texture, not in attributes: phones allow 16 of those, and a matrix
  * alone takes four. */
-function lookTexture(looks: Look[]) {
+function lookTexture(looks: Look[], cartoon: boolean) {
   const data = new Float32Array(looks.length * 6 * 4);
   looks.forEach((l, i) => {
-    [skinTone(l.skin), tint(l.kit.shirt, 1.18), tint(l.kit.shorts, 1.18), tint(l.kit.socks, 1.18), tint(l.hair)].forEach((c, k) => {
+    [cartoon || l.strong ? skinTone(l.skin) : humanTone(l.skin), tint(l.kit.shirt, 1.18), tint(l.kit.shorts, 1.18), tint(l.kit.socks, 1.18), tint(l.hair)].forEach((c, k) => {
       data.set([c.r, c.g, c.b, 1], (i * 6 + k) * 4);
     });
     data.set([l.number, inkOn(l.kit.shirt), 0, 1], (i * 6 + 5) * 4);
@@ -79,7 +84,7 @@ function lookTexture(looks: Look[]) {
   return t;
 }
 
-function layer(merged: Merged, baked: Baked, map: THREE.Texture | null, hairMap: THREE.Texture | null, looks: THREE.Texture): Layer {
+function layer(merged: Merged, baked: Baked, map: THREE.Texture | null, hairMap: THREE.Texture | null, looks: THREE.Texture, cartoon: boolean, hairGain: number): Layer {
   const geo = geometryOf(merged);
   const pose = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * 4), 4).setUsage(THREE.DynamicDrawUsage);
   const poseW = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * 4), 4).setUsage(THREE.DynamicDrawUsage);
@@ -101,7 +106,7 @@ varying vec3 vMcTint; varying float vMcHair; varying vec2 vMcShirt; varying floa
       .replace("#include <begin_vertex>", `vec3 transformed = (mcS * vec4(position, 1.)).xyz;
         vMcTint = aPart < 4.5 ? texelFetch(uLooks, ivec2(int(aPart + .5), int(aLook + .5)), 0).rgb : aPart > ${PART_WHITE - 0.5} ? vec3(1.) : aPart > ${PART_DARK - 0.5} ? vec3(.08, .04, .05) : vec3(1.);
         // A cartoon's skin and eyes are flat colour: the human texture stays off them.
-        vMcFlat = aPart < .5 || aPart > ${PART_DARK - 0.5} ? 1. : 0.;
+        vMcFlat = ${cartoon ? `aPart < .5 || aPart > ${PART_DARK - 0.5} ? 1. : 0.` : "0."};
         vMcHair = aPart > 3.5 && aPart < 4.5 ? 1. : 0.;
         vMcShirt = aPart > .5 && aPart < 1.5 ? texelFetch(uLooks, ivec2(5, int(aLook + .5)), 0).rg : vec2(-1., 0.);`);
     sh.fragmentShader = (`uniform sampler2D uHairMap;
@@ -109,13 +114,13 @@ varying vec3 vMcTint; varying float vMcHair; varying vec2 vMcShirt; varying floa
 ${SHIRT_NUMBER_GLSL}` + sh.fragmentShader).replace(
       "#include <map_fragment>",
       `diffuseColor *= shirtCloth(map, vMapUv, vMcShirt.x);
-       if (vMcHair > .5) diffuseColor.rgb = texture2D(uHairMap, vMapUv).rgb * 1.6;
+       if (vMcHair > .5) diffuseColor.rgb = texture2D(uHairMap, vMapUv).rgb * ${hairGain.toFixed(2)};
        diffuseColor.rgb *= vMcTint;
        if (vMcFlat > .5) diffuseColor.rgb = vMcTint * .82;
        diffuseColor.rgb = mix(diffuseColor.rgb, vMcShirt.y > .5 ? ${SHIRT_INK_LIGHT} : ${SHIRT_INK_DARK}, shirtInk(vMapUv, vMcShirt.x));`,
     );
   };
-  mat.customProgramCacheKey = () => "pigball-player";
+  mat.customProgramCacheKey = () => (cartoon ? "pigball-player" : `pigball-footballer-${hairGain}`);
   const mesh = new THREE.InstancedMesh(geo, mat, PEOPLE);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;
@@ -134,11 +139,16 @@ export type Squad = {
 const tint = (s: string, k = 1) => new THREE.Color(s).multiplyScalar(k);
 /** The skin's texture is human skin: a pig's tone goes on strongly. */
 const skinTone = (s: string) => new THREE.Color(s);
+/** A footballer's skin is painted on the texture already: only part of the tone goes on. */
+const humanTone = (s: string) => new THREE.Color(s).lerp(new THREE.Color("#ffffff"), 0.4);
 
-export function makeSquad(near: Merged, far: Merged, baked: Baked, map: THREE.Texture | null, hairMap: THREE.Texture | null, looks: Look[]): Squad {
-  const lookMap = lookTexture(looks);
-  const full = layer(near, baked, map, hairMap, lookMap);
-  const light = layer(far, baked, map, hairMap, lookMap);
+/** `cartoon`: the old pig built onto the footballer (flat skin), not a Meshy model. */
+export function makeSquad(near: Merged, far: Merged, baked: Baked, map: THREE.Texture | null, hairMap: THREE.Texture | null, looks: Look[], breed: Breed = "pigs", cartoon = breed === "pigs", size = 1): Squad {
+  const lookMap = lookTexture(looks, cartoon);
+  // The cubs' fur (the "hair" part included) is drawn as painted, not lightened.
+  const hairGain = breed === "people" || breed === "girls" || breed === "penaldo" || breed === "blondes" || breed === "paras" ? 1.6 : 1;
+  const full = layer(near, baked, map, hairMap, lookMap, cartoon, hairGain);
+  const light = layer(far, baked, map, hairMap, lookMap, cartoon, hairGain);
   const shadowMat = new THREE.MeshBasicMaterial({ color: "#5a4022", transparent: true, opacity: 0.34, depthFunc: THREE.LessDepth });
   shadowMat.onBeforeCompile = (sh) => {
     sh.uniforms.uBake = { value: baked.texture };
@@ -152,7 +162,7 @@ export function makeSquad(near: Merged, far: Merged, baked: Baked, map: THREE.Te
         gl_Position = projectionMatrix * mvPosition;`);
   };
   shadowMat.customProgramCacheKey = () => "pigball-shadow";
-  // Everybody is here, in his own slot, whichever detail he's drawn in.
+  // Everybody of this squad is here, whichever detail he's drawn in.
   const shadowPose = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * 4), 4).setUsage(THREE.DynamicDrawUsage);
   const shadowPoseW = new THREE.InstancedBufferAttribute(new Float32Array(PEOPLE * 4), 4).setUsage(THREE.DynamicDrawUsage);
   const shadowGeo = light.mesh.geometry.clone();
@@ -169,8 +179,8 @@ export function makeSquad(near: Merged, far: Merged, baked: Baked, map: THREE.Te
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
   const p = new THREE.Vector3();
-  const one = new THREE.Vector3(1, 1, 1);
-  let nFull = 0, nLight = 0;
+  const one = new THREE.Vector3(size, size, size);
+  let nFull = 0, nLight = 0, nShadow = 0;
   return {
     group, shadow,
     set: (i, x, y, z, yaw, pose, close, roll = 0, pitch = 0) => {
@@ -182,9 +192,10 @@ export function makeSquad(near: Merged, far: Merged, baked: Baked, map: THREE.Te
       l.pose.setXYZW(at, pose.r[0], pose.r[1], pose.r[2], pose.r[3]);
       l.poseW.setXYZW(at, pose.w[0], pose.w[1], pose.w[2], pose.w[3]);
       l.look.setX(at, i);
-      m.toArray(shadow.instanceMatrix.array, i * 16);
-      shadowPose.setXYZW(i, pose.r[0], pose.r[1], pose.r[2], pose.r[3]);
-      shadowPoseW.setXYZW(i, pose.w[0], pose.w[1], pose.w[2], pose.w[3]);
+      const sh = nShadow++;
+      m.toArray(shadow.instanceMatrix.array, sh * 16);
+      shadowPose.setXYZW(sh, pose.r[0], pose.r[1], pose.r[2], pose.r[3]);
+      shadowPoseW.setXYZW(sh, pose.w[0], pose.w[1], pose.w[2], pose.w[3]);
     },
     commit: () => {
       for (const [l, n] of [[full, nFull], [light, nLight]] as const) {
@@ -194,10 +205,11 @@ export function makeSquad(near: Merged, far: Merged, baked: Baked, map: THREE.Te
         l.poseW.needsUpdate = true;
         l.look.needsUpdate = true;
       }
+      shadow.count = nShadow;
       shadow.instanceMatrix.needsUpdate = true;
       shadowPose.needsUpdate = true;
       shadowPoseW.needsUpdate = true;
-      nFull = 0; nLight = 0;
+      nFull = 0; nLight = 0; nShadow = 0;
     },
     dispose: () => {
       full.mesh.geometry.dispose();

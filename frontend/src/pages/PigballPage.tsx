@@ -2,8 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { createFergieArenaInvoice, createFergieStarsInvoice, fetchFergieStatus, finishFergieTime, startFergieTime, type FergieStatus } from "@/api/games";
+import { createFergieArenaInvoice, createFergieBreedInvoice, createFergieKickInvoice, createFergieStarsInvoice, fetchFergieStatus, finishFergieTime, startFergieTime, type FergieStatus } from "@/api/games";
 import PigballGame, { type Rewards } from "@/components/pigball/PigballGame";
+import type { Breed } from "@/components/pigball/squad";
 import type { Arena } from "@/components/pigball/stadium";
 import { payShopWithStars } from "@/lib/shopStars";
 import { useAuthStore } from "@/store/authStore";
@@ -20,6 +21,7 @@ export default function PigballPage() {
   const queryClient = useQueryClient();
   const updateBalance = useAuthStore((s) => s.updateBalance);
   const session = useRef<Promise<number | null>>(Promise.resolve(null));
+  const [buyingKick, setBuyingKick] = useState(false);
   const [reward, setReward] = useState<string | null>(null);
   const [buying, setBuying] = useState(false);
   const status = useQuery({ queryKey: STATUS_KEY, queryFn: fetchFergieStatus });
@@ -28,17 +30,19 @@ export default function PigballPage() {
 
   const kickOff = () => {
     setReward(null);
-    session.current = startFergieTime().then((r) => r.session_id, () => null);
+    const started = startFergieTime().then((r) => r, () => null);
+    session.current = started.then((r) => r?.session_id ?? null);
     void session.current.then(refresh);
+    return started.then((r) => r?.kicks ?? 0);
   };
-  const fullTime = () => {
+  const fullTime = (kicksUsed: number) => {
     void session.current.then(async (id) => {
       if (id === null) {
         setReward("Этот матч без награды");
         return;
       }
       try {
-        const done = await finishFergieTime(id);
+        const done = await finishFergieTime(id, kicksUsed);
         updateBalance(done.new_balance);
         setReward(done.reward_coins > 0 ? `+${done.reward_coins} монет` : done.daily_cap_reached ? "Наградные матчи на сегодня закончились" : null);
       } catch {
@@ -63,6 +67,22 @@ export default function PigballPage() {
     }
   };
 
+  const buyKick = async () => {
+    setBuyingKick(true);
+    try {
+      if ((await payShopWithStars(createFergieKickInvoice)) === "paid") setReward("Удар с ноги куплен — в матче кнопка 🦵");
+    } catch (e) {
+      setReward(e instanceof Error ? e.message : "Покупка не прошла");
+    } finally {
+      setBuyingKick(false);
+      refresh();
+    }
+  };
+  const st = status.data;
+  const kicks = st && (st.kick_stars ?? 0) > 0
+    ? { have: st.kicks ?? 0, perMatch: st.kicks_per_match ?? 0, buy: `+1 за ${st.kick_stars} ⭐`, onBuy: () => void buyKick(), busy: buyingKick }
+    : st && (st.kicks ?? 0) > 0 ? { have: st.kicks ?? 0, perMatch: st.kicks_per_match ?? 0, buy: null, onBuy: () => undefined, busy: false } : undefined;
+
   // Paid grounds (the snow): locked until bought; while the status loads, locked with no price.
   const [buyingArena, setBuyingArena] = useState(false);
   const locked: Partial<Record<Arena, number>> = status.data
@@ -81,12 +101,33 @@ export default function PigballPage() {
     }
   };
 
+  // Paid players (wolf cubs, «Лючия», «Пеналду»): locked until bought; while the status loads, locked with no price.
+  const [buyingBreed, setBuyingBreed] = useState(false);
+  const lockedBreeds: Partial<Record<Breed, number>> = status.data
+    ? Object.fromEntries(Object.entries(status.data.breed_stars ?? {}).filter(([b]) => !(status.data.breeds ?? []).includes(b)))
+    : { wolves: 0, girls: 0, penaldo: 0 };
+  const buyBreed = async (breed: Breed) => {
+    if (!status.data || !(breed in (status.data.breed_stars ?? {}))) return;
+    setBuyingBreed(true);
+    try {
+      if ((await payShopWithStars(() => createFergieBreedInvoice(breed))) === "paid") setReward(`${BREED_NAMES[breed] ?? "Игрок"} теперь в твоём составе — нажми на игрока, чтобы поставить!`);
+    } catch (e) {
+      setReward(e instanceof Error ? e.message : "Покупка не прошла");
+    } finally {
+      setBuyingBreed(false);
+      refresh();
+    }
+  };
+
   return (
     <PigballGame onExit={() => navigate("/play")} onKickOff={kickOff} onFullTime={fullTime} reward={reward}
-      rewards={status.data ? rewardsOf(status.data, buy, buying) : undefined}
-      locked={locked} onBuyArena={(a) => void buyArena(a)} arenaBusy={buyingArena} />
+      rewards={status.data ? rewardsOf(status.data, buy, buying) : undefined} kicks={kicks}
+      locked={locked} onBuyArena={(a) => void buyArena(a)} arenaBusy={buyingArena}
+      lockedBreeds={lockedBreeds} onBuyBreed={(b) => void buyBreed(b)} breedBusy={buyingBreed} />
   );
 }
+
+const BREED_NAMES: Partial<Record<Breed, string>> = { wolves: "Волчата", girls: "Лючия", penaldo: "Пеналду" };
 
 function rewardsOf(st: FergieStatus, onBuy: () => void, busy: boolean): Rewards {
   const bought = st.bonus_matches > 0 ? ` · куплено: ${st.bonus_matches}` : "";

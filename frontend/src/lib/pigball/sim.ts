@@ -15,10 +15,11 @@
  * - a defender takes it off him with a tackle, or picks off a heavy touch.
  */
 import {
-  Act, BALL_R, BOX_D, BOX_HALF, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, GRAVITY, HALF_L, HALF_W, HZ, Kick, MATCH_SECONDS, PLAYERS, Phase, ROLL_DECEL, SIDE, TICK,
+  Act, BALL_R, BOX_D, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, BOX_HALF, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, GRAVITY, HALF_L, HALF_W, HZ, Kick, MATCH_SECONDS, PLAYERS, Phase, ROLL_DECEL, SIDE, TICK,
   clamp, dirOf, dist, goalLine, len, rnd, rndN, rollSpeed, rollTime, segDist, stepBall,
   type Ball, type MatchState, type PlannedKick, type Player, type Setup,
 } from "./core";
+import { PUNCH_HIT, ROUND_HIT, aiMischief, newCritters, punchHits, roundhouseHits, startPunch, startRoundhouse, stepCritters, stepTomatoes, throwTomato } from "./extras";
 
 /** The human's buttons. */
 export type Press =
@@ -32,7 +33,15 @@ export type Press =
   /** The charged super strike. */
   | { k: "super" }
   /** Our keeper, ball in hands: throw it to this man (tapped on screen). */
-  | { k: "throw"; to: number };
+  | { k: "throw"; to: number }
+  /** A punch at the man in front (a few a match). */
+  | { k: "punch" }
+  /** A tomato at theirs on the ball (a few a match). */
+  | { k: "tomato" }
+  /** A snowball at him (the snow arena). */
+  | { k: "snowball" }
+  /** «Удар с ноги» (bought for Stars). */
+  | { k: "boot" };
 
 /** The human's input for one tick: the stick in world axes (x along the pitch, z across), the sprint and a button. */
 export type Input = { mx: number; mz: number; sprint: boolean; press: Press | null;
@@ -47,6 +56,8 @@ const BODY_R = 0.36;
 const FOOT = 0.32;
 /** The ball within this of that spot (and this low) is his to play. */
 const REACH = 0.5;
+/** A loose ball (nobody's): taken a little further out, so a man doesn't run past it. */
+const REACH_LOOSE = 0.72;
 const REACH_Y = 0.6;
 /** A keeper's hands reach this far, this high. */
 const HANDS = 0.95;
@@ -125,7 +136,29 @@ const POWER_PASS = 0.1;
 const POWER_TACKLE = 0.15;
 const POWER_TIME = 0.02;
 const SUPER_PACE = 30;
-const SUPER_CURL = 26;
+/** «Таран» (a pig's super): this much harder, this low. */
+const RAM_PACE = 37;
+/** «Сухой лист» (a footballer's): its extra fall, m/s². */
+const LEAF_DIP = 28;
+/** «Зигзаг» (a cub's): the bend and its beat in ticks. */
+const ZIG_CURL = 55;
+const ZIG_BEAT = 10;
+/** «Торпеда» (a shark's): leaps after this share of the way. */
+const HOP_AT = 0.6;
+/** «Жало» (a bee's): darts across after this share of the way. */
+const DART_AT = 0.62;
+/** «Банан» (a beach girl's): its bend, m/s². */
+const BANANA_CURL = 30;
+/** «Молния» (the blonde's): the fastest of all, under the bar. */
+const BOLT_PACE = 40;
+/** «Десант» (the paratrooper's): a slow ball sent sky-high, its extra fall as it drops in. */
+const PARA_PACE = 0.45;
+const PARA_DIP = 40;
+/** «Ножницы» (Пеналду's): the flick up, and how long he waits under it. */
+const FLICK_VY = 7;
+const SCISSOR_WAIT = 80;
+/** ... struck over his head at this height. */
+const SCISSOR_Y = 1.6;
 /** The kick-off waits this long; a goal is celebrated this long. */
 const KICKOFF_WAIT = 75;
 const GOAL_PAUSE = 190;
@@ -137,8 +170,8 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
   for (let i = 0; i < PLAYERS; i++) {
     const team = (i < SIDE ? 0 : 1) as 0 | 1, slot = i % SIDE;
     players.push({
-      i, team, slot, gk: slot === 0, x: 0, z: 0, vx: 0, vz: 0, hx: dirOf(team), hz: 0,
-      act: Act.None, actT: 0, actLen: 0, kick: null, touchCool: 0, tackleCool: 0, diveSide: 0, diveGood: false, slid: false, feintSide: 0, queue: 0, queuePass: false,
+      i, team, slot, gk: slot === 0, breed: setup.breeds?.[i] ?? BREED_PIG, x: 0, z: 0, vx: 0, vz: 0, hx: dirOf(team), hz: 0,
+      act: Act.None, actT: 0, actLen: 0, kick: null, touchCool: 0, tackleCool: 0, diveSide: 0, diveGood: false, slid: false, feintSide: 0, queue: 0, queuePass: false, queuePower: 0, scissor: 0,
       think: 0, human: false, sprint: false,
     });
   }
@@ -146,7 +179,7 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
   const s: MatchState = {
     tick: 0, clock: 0, phase: Phase.Kickoff, phaseT: 0, golden: false, kickoffTeam: 0, scored: -1,
     players,
-    ball: { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, owner: -1, last: -1, lastTeam: -1, since: 0, held: -1, to: -1, kind: Kick.Pass, curl: 0, fire: false },
+    ball: { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, owner: -1, last: -1, lastTeam: -1, since: 0, held: -1, to: -1, kind: Kick.Pass, curl: 0, fire: false, dip: 0, zig: 0, hop: 0, hopV: 0, dart: 0, dartV: 0 },
     teams: [
       { name: setup.home, goals: 0, shots: 0, onTarget: 0, passes: 0, tackles: 0, saves: 0, possTicks: 0 },
       { name: setup.away, goals: 0, shots: 0, onTarget: 0, passes: 0, tackles: 0, saves: 0, possTicks: 0 },
@@ -154,9 +187,11 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
     user: human ? 3 : -1,
     skill: [0.72, clamp([0.48, 0.64, 0.8][level] + (setup.anger ?? 0) * 0.025, 0, 0.95)],
     power: [0, 0],
+    critters: [], tomatoes: [], fists: [0, 0], ammo: [0, 0], snowballs: [0, 0], boots: [0, 0],
     rng: setup.seed | 0,
     ev: [],
   };
+  newCritters(s, setup.kicks ?? 0, !!setup.snow);
   kickoff(s, 0);
   return s;
 }
@@ -244,11 +279,14 @@ export function stepMatch(s: MatchState, input: Input | null) {
   const chasers: [number, number] = [chaserOf(s, 0, idle), chaserOf(s, 1, idle)];
   for (const p of s.players) {
     if (p.act !== Act.None) { stepAct(s, p); continue; }
+    if (p.human && input && p.queue > 0 && idle && queued(s, p, input.mx || p.hx, input.mz || p.hz)) continue;
     if (p.human && input && !idle) human(s, p, input);
     else if (p.gk) keeper(s, p);
     else outfield(s, p, chasers[p.team] === p.i);
   }
   collide(s);
+  stepCritters(s);
+  stepTomatoes(s);
   playBall(s);
   if (b.owner >= 0 && b.held < 0) closeControl(s, s.players[b.owner]);
   if (b.held >= 0) {
@@ -403,13 +441,13 @@ function playBall(s: MatchState) {
   let best = -1, bestD = Infinity;
   for (const p of s.players) {
     if (p.act === Act.Stagger || p.act === Act.Dive || p.act === Act.Celebrate || p.touchCool > 0) continue;
-    if (p.act === Act.Kick || p.act === Act.Tackle || p.act === Act.Slide || p.act === Act.Feint) continue;
+    if (p.act === Act.Kick || p.act === Act.Tackle || p.act === Act.Slide || p.act === Act.Feint || p.act === Act.Punch || p.act === Act.Dazed || p.act === Act.Slip || p.act === Act.Roundhouse || p.act === Act.Knocked) continue;
     // Up to his knee at his feet; a dropping ball up to his chest, at his body.
     let d: number;
     if (b.y <= REACH_Y) d = toBall(p, b);
     else if (b.y <= TRAP_Y && b.vy <= 0.5 && !p.gk) d = Math.max(0, dist(p.x, p.z, b.x, b.z) - 0.2);
     else continue;
-    if (d > REACH) continue;
+    if (d > (b.owner < 0 ? REACH_LOOSE : REACH)) continue;
     // His own ball is touched on only once it's down.
     if (b.owner === p.i && b.y > 0.35) continue;
     const key = b.owner === p.i ? d - 1 : d;
@@ -604,16 +642,64 @@ function strike(s: MatchState, p: Player) {
     vy = (BALL_R - b.y + (GRAVITY * t * t) / 2) / t;
   }
   b.vx = ux * speed; b.vz = uz * speed; b.vy = vy;
-  b.curl = 0; b.fire = false;
-  if (k.sup) {
-    // The fireball: aimed wide of where it's going, it bends back in.
+  b.curl = 0; b.fire = false; b.dip = 0; b.zig = 0; b.hop = 0; b.dart = 0;
+  if (k.sup && p.breed === BREED_MAN) {
+    // «Сухой лист»: up over the bar's line, then a dip into the goal.
+    const t = d / speed;
+    b.vy = (k.vy - b.y + ((GRAVITY + LEAF_DIP) * t * t) / 2) / t;
+    b.dip = LEAF_DIP; b.fire = true;
+    s.ev.push({ t: "super", p: p.i, breed: p.breed });
+  } else if (k.sup && p.breed === BREED_PARA) {
+    // «Десант»: up into the sky, then straight down into the goal like a parachutist.
+    const t = d / speed;
+    b.vy = (k.vy - b.y + ((GRAVITY + PARA_DIP) * t * t) / 2) / t;
+    b.dip = PARA_DIP; b.fire = true;
+    s.ev.push({ t: "super", p: p.i, breed: p.breed });
+  } else if (k.sup && p.breed === BREED_SHARK) {
+    // «Торпеда»: skims the grass most of the way, then leaps at the goal.
+    const t = d / speed, rest = t * (1 - HOP_AT);
+    b.vy = 0; b.y = BALL_R;
+    b.hop = Math.max(2, Math.round(t * HOP_AT * HZ));
+    b.hopV = (k.vy - BALL_R + (GRAVITY * rest * rest) / 2) / rest;
+    b.fire = true;
+    s.ev.push({ t: "super", p: p.i, breed: p.breed });
+  } else if (k.sup && p.breed === BREED_BEE) {
+    // «Жало»: at the near post the keeper guards, then a dart across into the far corner.
+    const t = d / speed, at = t * DART_AT, rest = t - at;
+    const fake = -k.tz * 0.9;
+    const v0 = (fake - b.z) / t;
+    b.vz = v0; b.vx = Math.sign(ux || 1) * Math.sqrt(Math.max(1, speed * speed - v0 * v0));
+    b.dart = Math.max(2, Math.round(at * HZ));
+    b.dartV = (k.tz - (b.z + v0 * at)) / rest;
+    b.fire = true;
+    s.ev.push({ t: "super", p: p.i, breed: p.breed });
+  } else if (k.sup && p.breed === BREED_PENALDO && k.kind !== Kick.Bicycle) {
+    // «Ножницы», first touch: the ball flicked straight up over him (a touch back), he'll turn
+    // his back to the goal and strike it over his head as it drops (`scissorStep`).
+    b.vx = -dirOf(p.team) * 0.5; b.vz = 0; b.vy = FLICK_VY;
+    b.y = Math.max(b.y, BALL_R + 0.01);
+    p.scissor = SCISSOR_WAIT;
+    s.ev.push({ t: "super", p: p.i, breed: p.breed });
+  } else if (k.sup && p.breed === BREED_PENALDO) {
+    // ... and the strike: a fireball.
+    b.fire = true;
+  } else if (k.sup && p.breed === BREED_GIRL) {
+    // «Банан»: struck wide of the goal, it bends back into the far corner.
     const t = d / speed, side = k.tz > 0 ? 1 : -1;
-    const c = -side * Math.sign(ux || 1) * SUPER_CURL;
+    const c = -side * Math.sign(ux || 1) * BANANA_CURL;
     const off = 0.72 * c * t * t * 0.5;
     const ax = k.tx - -uz * off, az = k.tz - ux * off, ad = len(ax - b.x, az - b.z) || 1;
     b.vx = ((ax - b.x) / ad) * speed; b.vz = ((az - b.z) / ad) * speed;
     b.curl = c; b.fire = true;
-    s.ev.push({ t: "super", p: p.i });
+    s.ev.push({ t: "super", p: p.i, breed: p.breed });
+  } else if (k.sup && p.breed === BREED_WOLF) {
+    // «Зигзаг»: weaving from side to side all the way.
+    b.curl = rnd(s) < 0.5 ? ZIG_CURL : -ZIG_CURL; b.zig = ZIG_BEAT; b.fire = true;
+    s.ev.push({ t: "super", p: p.i, breed: p.breed });
+  } else if (k.sup) {
+    // «Таран» (a pig): low and straight; «Молния» (the blonde): faster still, under the bar.
+    b.fire = true;
+    s.ev.push({ t: "super", p: p.i, breed: p.breed });
   }
   if (vy > 0) b.y = Math.max(b.y, BALL_R + 0.01);
   b.owner = -1; b.to = k.to; b.kind = k.kind;
@@ -632,7 +718,8 @@ function passTo(s: MatchState, p: Player, m: Player, lob: boolean): PlannedKick 
   const d0 = dist(b.x, b.z, m.x, m.z);
   const v0 = rollSpeed(d0, 4.5);
   const t = lob ? clamp(0.55 + d0 * 0.04, 0.7, 1.6) + 0.3 : Math.min(1.2, rollTime(v0, d0));
-  const lead = m.human ? 0.5 : 0.8;
+  // Into his feet: led only a little (he comes to meet it), not into space he may not run into.
+  const lead = m.human ? 0.25 : 0.35;
   const tx = clamp(m.x + m.vx * t * lead, -HALF_L + 0.8, HALF_L - 0.8), tz = clamp(m.z + m.vz * t * lead, -HALF_W + 0.8, HALF_W - 0.8);
   return { kind: lob ? Kick.Lob : Kick.Pass, tx, tz, speed: 0, vy: 0, to: m.i };
 }
@@ -645,11 +732,15 @@ function crossTo(s: MatchState, p: Player, m: Player, head: boolean): PlannedKic
   return { kind: Kick.Cross, tx, tz, speed: 0, vy: 0, to: m.i, h: head ? 1.65 : 0.85 };
 }
 
-/** The super strike: the corner the keeper isn't in, a fireball. */
+/** The super strike: the corner the keeper isn't in, a fireball — its flight by who strikes it. */
 function superAt(s: MatchState, p: Player): PlannedKick {
   const k = s.players.find((q) => q.gk && q.team !== p.team)!;
   const side = k.z > 0.2 ? -1 : k.z < -0.2 ? 1 : rnd(s) < 0.5 ? -1 : 1;
-  const plan = shotAt(s, p, side * (GOAL_HALF - 0.5), SUPER_PACE, 0.5 + rnd(s) * 0.9, 0.01);
+  const ram = p.breed === BREED_PIG, leaf = p.breed === BREED_MAN, bolt = p.breed === BREED_BLONDE, para = p.breed === BREED_PARA;
+  // The dip and the bolt: under the bar (high), the ram: knee-high, the rest about the middle.
+  const h = ram ? 0.3 + rnd(s) * 0.3 : leaf || bolt ? 1.5 + rnd(s) * 0.4 : 0.5 + rnd(s) * 0.9;
+  const pace = ram ? RAM_PACE : bolt ? BOLT_PACE : leaf ? SUPER_PACE * 0.75 : para ? SUPER_PACE * PARA_PACE : SUPER_PACE;
+  const plan = shotAt(s, p, side * (GOAL_HALF - (p.breed === BREED_WOLF ? 0.9 : 0.5)), pace, h, 0.01);
   plan.sup = true;
   s.power[p.team] = 0;
   return plan;
@@ -817,6 +908,31 @@ function stepAct(s: MatchState, p: Player) {
       }
       return;
     }
+    case Act.Punch:
+      // A step in with the swing.
+      moveBody(s, p, p.actT < PUNCH_HIT ? p.hx * 2.5 : 0, p.actT < PUNCH_HIT ? p.hz * 2.5 : 0, false);
+      if (p.actT === PUNCH_HIT) punchHits(s, p);
+      if (p.actT >= p.actLen) { p.act = Act.None; p.think = 6; }
+      return;
+    case Act.Roundhouse:
+      moveBody(s, p, 0, 0, false);
+      if (p.actT === ROUND_HIT) roundhouseHits(s, p);
+      if (p.actT >= p.actLen) { p.act = Act.None; p.think = 6; }
+      return;
+    case Act.Knocked:
+      // Thrown back a little, then down.
+      moveBody(s, p, p.actT < 20 ? p.vx * 0.85 : 0, p.actT < 20 ? p.vz * 0.85 : 0, true);
+      if (p.actT >= p.actLen) { p.act = Act.None; p.think = 4; }
+      return;
+    case Act.Dazed:
+      moveBody(s, p, 0, 0, false);
+      if (p.actT >= p.actLen) { p.act = Act.None; p.think = 4; }
+      return;
+    case Act.Slip:
+      // Slides on a little where he went down.
+      moveBody(s, p, p.vx * 0.7, p.vz * 0.7, false);
+      if (p.actT >= p.actLen) { p.act = Act.None; p.think = 4; }
+      return;
     case Act.Slide: {
       // Feet first along his line, slowing on the grass; then on the ground, then up.
       const k = p.actT < SLIDE_GLIDE ? 1 - p.actT / (SLIDE_GLIDE + 6) : 0;
@@ -1030,7 +1146,7 @@ function arrival(s: MatchState, p: Player): number {
     const [x, z] = ballAfter(b, t);
     t = Math.max(0, dist(p.x, p.z, x, z) - REACH) / pace;
   }
-  return t + (p.act === Act.Stagger ? 0.4 : 0);
+  return t + (p.act === Act.Stagger ? 0.4 : p.act === Act.Dazed || p.act === Act.Slip || p.act === Act.Knocked ? (p.actLen - p.actT) / HZ : 0);
 }
 
 function bestArrival(s: MatchState, team: 0 | 1): number {
@@ -1087,8 +1203,39 @@ function openness(s: MatchState, m: Player): number {
   return near;
 }
 
+/** «Ножницы»: under the ball he flicked up, his back to the goal; as it drops into reach, over
+ * his head at goal. False: it's over (somebody took it), he plays on as ever. */
+function scissorStep(s: MatchState, p: Player): boolean {
+  const b = s.ball;
+  p.scissor -= 1;
+  if (b.owner >= 0 || b.held >= 0 || (b.y <= BALL_R + 0.02 && b.vy <= 0)) { p.scissor = 0; return false; }
+  const d = dirOf(p.team);
+  face(p, -d, 0, 0.3);
+  const ux = b.x + d * 0.15 - p.x, uz = b.z - p.z;
+  moveBody(s, p, clamp(ux * 8, -RUN, RUN), clamp(uz * 8, -RUN, RUN), false);
+  if (b.vy >= 0) return true;
+  // When it drops to the middle of an over-the-head's reach (the header's height comes first,
+  // so not `airPlan`): that is the contact.
+  let a: AirPlan | null = null;
+  let x = b.x, y = b.y, z = b.z, vy = b.vy;
+  for (let k = 1; k <= WIND_BIKE && !a; k++) {
+    x += b.vx * TICK; z += b.vz * TICK; vy -= GRAVITY * TICK; y += vy * TICK;
+    if (y <= SCISSOR_Y) a = { kind: Kick.Bicycle, k, x, z, y };
+  }
+  if (a && a.k >= 3) {
+    const k = s.players.find((q) => q.gk && q.team !== p.team)!;
+    const side = k.z > 0.2 ? -1 : k.z < -0.2 ? 1 : rnd(s) < 0.5 ? -1 : 1;
+    const plan = shotAt(s, p, side * (GOAL_HALF - 0.5), SUPER_PACE * 0.9, 0.5 + rnd(s) * 1.0, 0.01);
+    plan.sup = true;
+    startAir(s, p, a, plan);
+    p.scissor = 0;
+  }
+  return true;
+}
+
 function outfield(s: MatchState, p: Player, chaser: boolean) {
   const b = s.ball;
+  if (p.scissor > 0 && scissorStep(s, p)) return;
   if (b.owner === p.i) { onBall(s, p); return; }
   if (b.held >= 0) { shape(s, p); return; }
   const ours = b.owner >= 0 && s.players[b.owner].team === p.team;
@@ -1112,6 +1259,7 @@ function outfield(s: MatchState, p: Player, chaser: boolean) {
   }
   if (!ours && chaser) {
     const o = b.owner >= 0 ? s.players[b.owner] : null;
+    if (o && aiMischief(s, p)) return;
     if (o) {
       // Pressing the man on the ball: goal-side of him, then in for it. If he shields it (his body
       // between the presser and the ball), round him to the ball's open side: no ball is safe
@@ -1386,8 +1534,49 @@ function humanSwitch(s: MatchState, input: Input) {
   }
 }
 
+/** A press waiting for the ball: struck as soon as it's there (in the air, or at his feet). */
+function queued(s: MatchState, p: Player, aimX: number, aimZ: number, sl = 0, uz = 0): boolean {
+  const b = s.ball;
+  p.queue -= 1;
+  if (b.owner >= 0 || b.held >= 0) { p.queue = 0; return false; }
+  const toGoal = dist(p.x, p.z, dirOf(p.team) * HALF_L, 0);
+  const a = airPlan(s, p, !p.queuePass && toGoal < 12);
+  if (a && airReady(a)) { p.queue = 0; startAir(s, p, a, airKick(s, p, a, 0.04, p.queuePass, [aimX, aimZ])); return true; }
+  if (toBall(p, b) < REACH + 0.35 && b.y < REACH_Y + 0.2) {
+    p.queue = 0;
+    if (p.queuePass) {
+      const m = aimedMate(s, p, aimX, aimZ);
+      if (m) { startKick(s, p, passTo(s, p, m, dist(p.x, p.z, m.x, m.z) > 16)); return true; }
+      return false;
+    }
+    startKick(s, p, firstTimeShot(s, p, p.queuePower, sl > 0.3 && Math.abs(uz) > 0.3 ? (uz > 0 ? 1 : -1) : 0));
+    return true;
+  }
+  return false;
+}
+
+/** A shot at goal: aimed across with the stick (±1), else the corner the keeper isn't in. */
+function firstTimeShot(s: MatchState, p: Player, power: number, aimSide: number): PlannedKick {
+  const k = s.players.find((q) => q.gk && q.team !== p.team)!;
+  const aim = aimSide || (k.z > 0 ? -1 : 1);
+  const pw = clamp(power, 0, 1);
+  return shotAt(s, p, aim * (GOAL_HALF - 0.6), 17 + pw * 9, 0.3 + pw * 1.3, 0.03 + pw * pw * 0.05);
+}
+
+/** Is the ball this side's to play: at one of theirs' feet or hands, or on its way from one of
+ * them (a pass, a shot, a cross) and theirs to reach first. The buttons work for attack then. */
+export function attacking(s: MatchState, team: 0 | 1): boolean {
+  const b = s.ball;
+  if (s.phase === Phase.Kickoff) return s.kickoffTeam === team;
+  if (b.held >= 0) return s.players[b.held].team === team;
+  if (b.owner >= 0) return s.players[b.owner].team === team;
+  if (b.to >= 0) return s.players[b.to].team === team;
+  return b.lastTeam === team && b.since < 90 && bestArrival(s, team) <= bestArrival(s, team === 0 ? 1 : 0);
+}
+
 function human(s: MatchState, p: Player, input: Input) {
   const b = s.ball;
+  if (p.scissor > 0 && scissorStep(s, p)) return;
   const sl = len(input.mx, input.mz);
   const ux = sl > 0.05 ? input.mx / Math.max(1, sl) : 0, uz = sl > 0.05 ? input.mz / Math.max(1, sl) : 0;
   const onIt = b.owner === p.i;
@@ -1395,16 +1584,18 @@ function human(s: MatchState, p: Player, input: Input) {
   const top = onIt ? (input.sprint ? DRIBBLE_SPRINT : DRIBBLE) : input.sprint ? SPRINT : RUN;
   const press = input.press;
   const aimX = sl > 0.2 ? ux : p.hx, aimZ = sl > 0.2 ? uz : p.hz;
-  // A strike pressed for a ball still in the air: it waits (a moment) for the ball to come.
-  if (press && (press.k === "shot" || press.k === "pass" || press.k === "super") && b.owner !== p.i && b.held < 0 && (b.y > REACH_Y || b.vy > 1.5)) {
-    p.queue = 30; p.queuePass = press.k === "pass";
+  if (press?.k === "punch") { if (!onIt) startPunch(s, p); return; }
+  if (press?.k === "tomato") { throwTomato(s, p); return; }
+  if (press?.k === "snowball") { throwTomato(s, p, true); return; }
+  if (press?.k === "boot") { if (!onIt) startRoundhouse(s, p); return; }
+  // A strike pressed for a ball still on its way (in the air, or rolling to him): it waits a
+  // moment for the ball and goes first time — a volley, a one-touch shot or pass.
+  const coming = b.owner < 0 && b.held < 0 && (b.to === p.i || b.lastTeam === p.team || toBall(p, b) < 4);
+  if (press && (press.k === "shot" || press.k === "pass" || press.k === "super") && !onIt && coming
+    && (b.y > REACH_Y || b.vy > 1.5 || toBall(p, b) >= REACH + 0.35)) {
+    p.queue = 36; p.queuePass = press.k === "pass"; p.queuePower = press.k === "shot" ? press.power : 0.6;
   }
-  if (p.queue > 0) {
-    p.queue -= 1;
-    const toGoal = dist(p.x, p.z, dirOf(p.team) * HALF_L, 0);
-    const a = airPlan(s, p, !p.queuePass && toGoal < 12);
-    if (a && airReady(a)) { p.queue = 0; startAir(s, p, a, airKick(s, p, a, 0.04, p.queuePass, [aimX, aimZ])); return; }
-  }
+  if (p.queue > 0 && queued(s, p, aimX, aimZ, sl, uz)) return;
   // «Прессинг»: at the ball (or its man) by himself, a poke when he's there.
   const theirs = b.held < 0 && (b.owner < 0 || s.players[b.owner].team !== p.team);
   if (input.chase && !onIt && theirs && !press) {
@@ -1447,17 +1638,19 @@ function human(s: MatchState, p: Player, input: Input) {
         }
         if (m) { startKick(s, p, passTo(s, p, m, dist(p.x, p.z, m.x, m.z) > 16)); return; }
       } else {
-        const k = s.players.find((q) => q.gk && q.team !== p.team)!;
-        // Aimed with the stick across the goal; else the corner the keeper isn't in.
-        const aim = sl > 0.3 && Math.abs(uz) > 0.3 ? (uz > 0 ? 1 : -1) : k.z > 0 ? -1 : 1;
-        const power = clamp(press.power, 0, 1);
-        const err = 0.03 + power * power * 0.05;
-        startKick(s, p, shotAt(s, p, aim * (GOAL_HALF - 0.6), 17 + power * 9, 0.3 + power * 1.3, err));
+        startKick(s, p, firstTimeShot(s, p, press.power, sl > 0.3 && Math.abs(uz) > 0.3 ? (uz > 0 ? 1 : -1) : 0));
         return;
       }
     }
   }
-  moveBody(s, p, ux * top * Math.min(1, sl), uz * top * Math.min(1, sl), false);
+  // Running at a loose ball: onto its line, so he meets it instead of running past.
+  let mx = ux, mz = uz;
+  if (!onIt && b.owner < 0 && b.held < 0 && sl > 0.2 && toBall(p, b) < 4) {
+    const [bx, bz] = ballAfter(b, arrival(s, p));
+    const dx = bx - p.x, dz = bz - p.z, dl = len(dx, dz);
+    if (dl > 0.05 && (dx * ux + dz * uz) / dl > 0.55) { mx = dx / dl; mz = dz / dl; }
+  }
+  moveBody(s, p, mx * top * Math.min(1, sl), mz * top * Math.min(1, sl), false);
 }
 
 /** The team-mate a pass this way would go to. */

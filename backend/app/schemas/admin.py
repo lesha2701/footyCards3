@@ -659,6 +659,11 @@ class GameConfigOut(BaseModel):
     fergie_hourly_limit: int = 2
     fergie_extra_stars: int = 1
     fergie_snow_arena_stars: int = 49
+    fergie_kick_stars: int = 1
+    fergie_wolf_stars: int = 9
+    fergie_girl_stars: int = 99
+    fergie_penaldo_stars: int = 199
+    fergie_kicks_per_match: int = 2
     zames_base_coins: int = 40
     zames_wave_coins: int = 20
     zames_max_waves: int = 6
@@ -1643,6 +1648,11 @@ class GameConfigUpdate(BaseModel):
     fergie_hourly_limit: Optional[int] = Field(default=None, ge=0)
     fergie_extra_stars: Optional[int] = Field(default=None, ge=1)
     fergie_snow_arena_stars: Optional[int] = Field(default=None, ge=0)
+    fergie_kick_stars: Optional[int] = Field(default=None, ge=0)
+    fergie_wolf_stars: Optional[int] = Field(default=None, ge=0)
+    fergie_girl_stars: Optional[int] = Field(default=None, ge=0)
+    fergie_penaldo_stars: Optional[int] = Field(default=None, ge=0)
+    fergie_kicks_per_match: Optional[int] = Field(default=None, ge=0, le=10)
     zames_base_coins: Optional[int] = Field(default=None, ge=0)
     zames_wave_coins: Optional[int] = Field(default=None, ge=0)
     zames_max_waves: Optional[int] = Field(default=None, ge=1, le=50)

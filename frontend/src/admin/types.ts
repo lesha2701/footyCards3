@@ -636,6 +636,11 @@ export interface GameConfig {
   fergie_hourly_limit: number;
   fergie_extra_stars: number;
   fergie_snow_arena_stars: number;
+  fergie_kick_stars: number;
+  fergie_wolf_stars: number;
+  fergie_girl_stars: number;
+  fergie_penaldo_stars: number;
+  fergie_kicks_per_match: number;
   zverobol_match_coins: number;
   zverobol_daily_limit: number;
   zverobol_hourly_limit: number;

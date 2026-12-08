@@ -347,12 +347,12 @@ export async function finishArcade(sessionId: number): Promise<ArcadeFinish> {
 
 // --- «Ферги Тайм» ---
 
-export async function startFergieTime(): Promise<{ session_id: number }> {
-  const { data } = await api.post<{ session_id: number }>("/games/fergie-time/start");
+export async function startFergieTime(): Promise<{ session_id: number; kicks?: number }> {
+  const { data } = await api.post<{ session_id: number; kicks?: number }>("/games/fergie-time/start");
   return data;
 }
 
-export type FergieFinish = { reward_coins: number; new_balance: number; daily_cap_reached: boolean; bonus_matches: number };
+export type FergieFinish = { reward_coins: number; new_balance: number; daily_cap_reached: boolean; bonus_matches: number; kicks?: number };
 
 /** «Хрюкбол»: rewarded matches left today / this hour, bought ones, the price of one more. */
 export type FergieStatus = {
@@ -360,6 +360,10 @@ export type FergieStatus = {
   retry_after_seconds: number; bonus_matches: number; extra_stars: number; match_coins: number;
   /** Paid grounds on sale (code → ⭐) and the ones this player owns. */
   arena_stars: Record<string, number>; arenas: string[];
+  /** Paid players on sale (breed → ⭐) and the ones this player owns. */
+  breed_stars?: Record<string, number>; breeds?: string[];
+  /** «Удар с ноги»: bought, the price of one (0: not sold), how many a match takes. */
+  kicks?: number; kick_stars?: number; kicks_per_match?: number;
 };
 
 export async function fetchFergieStatus(): Promise<FergieStatus> {
@@ -379,8 +383,20 @@ export async function createFergieArenaInvoice(arena: string): Promise<StarsInvo
   return data;
 }
 
-export async function finishFergieTime(sessionId: number): Promise<FergieFinish> {
-  const { data } = await api.post<FergieFinish>(`/games/fergie-time/${sessionId}/finish`);
+/** A paid player (wolf cubs, «Лючия», «Пеналду»), once and for good: a Telegram Stars invoice. */
+export async function createFergieBreedInvoice(breed: string): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>(`/games/fergie-time/breed-invoice/${encodeURIComponent(breed)}`);
+  return data;
+}
+
+export async function finishFergieTime(sessionId: number, kicksUsed = 0): Promise<FergieFinish> {
+  const { data } = await api.post<FergieFinish>(`/games/fergie-time/${sessionId}/finish`, { kicks_used: kicksUsed });
+  return data;
+}
+
+/** «Удар с ноги» for the match: a Telegram Stars invoice (pay via payShopWithStars). */
+export async function createFergieKickInvoice(): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>("/games/fergie-time/kick-invoice");
   return data;
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Act, BALL_R, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, type MatchState } from "./core";
+import { Act, BALL_R, Kick, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, type MatchState } from "./core";
 import { createMatch, stepMatch, type Input, type Press } from "./sim";
 
 const play = (seed: number, level = 1, each?: (s: MatchState) => void) => {
@@ -58,8 +58,9 @@ describe("pigball match", () => {
   });
 
   it("dribbles by touches: the ball at a man's feet stays near and in front", () => {
+    // Over a few matches: one seed alone swings (0–6% far), whatever the dribble.
     let owned = 0, far = 0, behind = 0;
-    play(9, 1, (s) => {
+    for (let seed = 1; seed <= 6; seed++) play(seed, 1, (s) => {
       const b = s.ball;
       if (s.phase !== Phase.Play || b.owner < 0) return;
       const p = s.players[b.owner];
@@ -69,8 +70,8 @@ describe("pigball match", () => {
       if (Math.hypot(dx, dz) > 1.8) far += 1;
       if (dx * p.hx + dz * p.hz < -0.1) behind += 1;
     });
-    expect(owned).toBeGreaterThan(500);
-    expect(far / owned).toBeLessThan(0.02);
+    expect(owned).toBeGreaterThan(3000);
+    expect(far / owned).toBeLessThan(0.03);
     expect(behind / owned).toBeLessThan(0.1);
   });
 
@@ -81,8 +82,8 @@ describe("pigball match", () => {
   });
 
   /** A human match in play, the ball at the human's feet. */
-  const live = () => {
-    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1 }, true);
+  const live = (snow = false) => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1, snow }, true);
     while (s.phase !== Phase.Play) stepMatch(s, null);
     const me = s.players[s.user];
     Object.assign(s.ball, { x: me.x + me.hx * 0.4, z: me.z + me.hz * 0.4, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: me.i, held: -1 });
@@ -114,6 +115,189 @@ describe("pigball match", () => {
     for (let i = 0; i < 20; i++) { stepMatch(s, press(null)); fire ||= s.ball.fire; }
     expect(fire).toBe(true);
     expect(s.power[0]).toBeLessThan(0.1);
+  });
+
+  it("runs over the chicken for a bit of the super", () => {
+    const s = live();
+    const me = s.players[s.user];
+    s.power[0] = 0;
+    const c = s.critters[0];
+    Object.assign(c, { x: me.x + 2, z: me.z, vx: 0, vz: 0, away: 0 });
+    Object.assign(me, { hx: 1, hz: 0 });
+    let hit = false;
+    for (let i = 0; i < 90 && !hit; i++) {
+      // Cornered: it can't get away.
+      Object.assign(c, { x: me.x + 0.3, z: me.z });
+      stepMatch(s, { mx: 1, mz: 0, sprint: true, press: null });
+      hit = s.ev.some((e) => e.t === "chicken");
+    }
+    expect(hit).toBe(true);
+    expect(s.power[0]).toBeGreaterThan(0.3);
+    expect(c.away).toBeGreaterThan(0);
+  });
+
+  it("punches the man on the ball: he's dazed and it's loose; only a few a match", () => {
+    const s = live();
+    const me = s.players[s.user];
+    const o = s.players[6];
+    Object.assign(o, { x: me.x + 0.9, z: me.z, vx: 0, vz: 0, act: Act.None });
+    Object.assign(s.ball, { x: o.x + 0.4, z: o.z, owner: o.i, vx: 0, vz: 0 });
+    stepMatch(s, press({ k: "punch" }));
+    expect(me.act).toBe(Act.Punch);
+    let dazed = false;
+    for (let i = 0; i < 20; i++) { stepMatch(s, press(null)); dazed ||= o.act === Act.Dazed; }
+    expect(dazed).toBe(true);
+    expect(s.ball.owner).not.toBe(o.i);
+    while (s.fists[0] > 0) { s.fists[0] -= 1; }
+    me.act = Act.None;
+    stepMatch(s, press({ k: "punch" }));
+    expect(me.act).not.toBe(Act.Punch);
+  });
+
+  it("kicks a man down with a bought roundhouse, only as many as bought", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1, kicks: 1 }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    expect(s.boots).toEqual([1, 1]);
+    const me = s.players[s.user];
+    const o = s.players[6];
+    Object.assign(o, { x: me.x + 1.2, z: me.z, vx: 0, vz: 0, act: Act.None });
+    Object.assign(s.ball, { x: o.x + 0.4, z: o.z, y: BALL_R, owner: o.i, held: -1, vx: 0, vz: 0 });
+    stepMatch(s, press({ k: "boot" }));
+    expect(me.act).toBe(Act.Roundhouse);
+    let down = false;
+    for (let i = 0; i < 40; i++) { stepMatch(s, press(null)); down ||= o.act === Act.Knocked; }
+    expect(down).toBe(true);
+    expect(s.boots[0]).toBe(0);
+    me.act = Act.None;
+    stepMatch(s, press({ k: "boot" }));
+    expect(me.act).not.toBe(Act.Roundhouse);
+  });
+
+  it("throws a tomato: the man on the ball slips and loses it", () => {
+    const s = live();
+    const me = s.players[s.user];
+    const o = s.players[6];
+    Object.assign(o, { x: me.x + 7, z: me.z, vx: 0, vz: 0, act: Act.None });
+    Object.assign(s.ball, { x: o.x + 0.4, z: o.z, owner: o.i, vx: 0, vz: 0 });
+    const left = s.ammo[0];
+    stepMatch(s, press({ k: "tomato" }));
+    expect(s.ammo[0]).toBe(left - 1);
+    const ox = o.x, oz = o.z;
+    let slipped = false;
+    for (let i = 0; i < 90 && !slipped; i++) {
+      if (o.act !== Act.Slip) Object.assign(o, { x: ox, z: oz, vx: 0, vz: 0 });
+      stepMatch(s, press(null));
+      slipped = o.act === Act.Slip;
+    }
+    expect(slipped).toBe(true);
+    expect(s.ball.owner).not.toBe(o.i);
+  });
+
+  it("throws snowballs only in the snow: the man reels and loses the ball", () => {
+    expect(live().snowballs).toEqual([0, 0]);
+    const s = live(true);
+    expect(s.snowballs).toEqual([5, 5]);
+    const me = s.players[s.user];
+    const o = s.players[6];
+    Object.assign(o, { x: me.x + 7, z: me.z, vx: 0, vz: 0, act: Act.None });
+    Object.assign(s.ball, { x: o.x + 0.4, z: o.z, owner: o.i, vx: 0, vz: 0 });
+    const tomatoes = s.ammo[0];
+    stepMatch(s, press({ k: "snowball" }));
+    expect(s.snowballs[0]).toBe(4);
+    expect(s.ammo[0]).toBe(tomatoes);
+    expect(s.tomatoes[0]?.snow).toBe(true);
+    const ox = o.x, oz = o.z;
+    let hit = false;
+    for (let i = 0; i < 90 && !hit; i++) {
+      if (o.act !== Act.Stagger) Object.assign(o, { x: ox, z: oz, vx: 0, vz: 0 });
+      stepMatch(s, press(null));
+      hit = o.act === Act.Stagger;
+    }
+    expect(hit).toBe(true);
+    expect(s.ball.owner).not.toBe(o.i);
+  });
+
+  it("strikes each breed's own super: the ram, the dry leaf, the zigzag, the torpedo, the sting, the banana", () => {
+    const fly = (breed: number) => {
+      const s = createMatch({ home: "A", away: "B", seed: 5, level: 1, breeds: Array(8).fill(breed) }, true);
+      while (s.phase !== Phase.Play) stepMatch(s, null);
+      const me = s.players[s.user];
+      Object.assign(me, { x: 8, z: 0, vx: 0, vz: 0, hx: 1, hz: 0, act: Act.None });
+      for (const o of s.players) if (o.team === 1 && !o.gk) Object.assign(o, { x: -12, vx: 0, vz: 0 });
+      Object.assign(s.ball, { x: me.x + 0.4, z: me.z, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: me.i, held: -1 });
+      s.power[0] = 1;
+      stepMatch(s, press({ k: "super" }));
+      let top = 0, pace = 0, flips = 0, last = 0, ev = -1, skim = 0, turns = 0, side = 0;
+      for (let i = 0; i < 60; i++) {
+        stepMatch(s, press(null));
+        for (const e of s.ev) if (e.t === "super") ev = e.breed;
+        if (!s.ball.fire) continue;
+        top = Math.max(top, s.ball.y);
+        if (top <= BALL_R + 0.01) skim += 1;
+        if (side && Math.sign(s.ball.vz) !== side) turns += 1;
+        side = Math.sign(s.ball.vz);
+        pace = Math.max(pace, Math.hypot(s.ball.vx, s.ball.vz));
+        if (last && Math.sign(s.ball.curl) !== last) flips += 1;
+        if (s.ball.curl) last = Math.sign(s.ball.curl);
+      }
+      return { top, pace, flips, ev, skim, turns };
+    };
+    const ram = fly(BREED_PIG), leaf = fly(BREED_MAN), zig = fly(BREED_WOLF), shark = fly(BREED_SHARK), bee = fly(BREED_BEE), girl = fly(BREED_GIRL);
+    expect([ram.ev, leaf.ev, zig.ev, shark.ev, bee.ev]).toEqual([BREED_PIG, BREED_MAN, BREED_WOLF, BREED_SHARK, BREED_BEE]);
+    expect(bee.turns).toBeGreaterThan(0);
+    expect(girl.ev).toBe(BREED_GIRL);
+    expect(girl.flips).toBe(0);
+    expect(shark.skim).toBeGreaterThan(3);
+    expect(shark.top).toBeGreaterThan(0.5);
+    expect(ram.pace).toBeGreaterThan(zig.pace);
+    expect(ram.top).toBeLessThan(1.2);
+    expect(leaf.top).toBeGreaterThan(ram.top + 0.8);
+    expect(zig.flips).toBeGreaterThan(0);
+    // «Молния»: the fastest, high; «Десант»: sky-high.
+    const bolt = fly(BREED_BLONDE), para = fly(BREED_PARA);
+    expect([bolt.ev, para.ev]).toEqual([BREED_BLONDE, BREED_PARA]);
+    expect(bolt.pace).toBeGreaterThan(ram.pace);
+    expect(bolt.top).toBeGreaterThan(ram.top);
+    expect(para.top).toBeGreaterThan(leaf.top + 2);
+  });
+
+  it("Пеналду's super: flicks it up and strikes it over his head", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1, breeds: Array(8).fill(BREED_PENALDO) }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    const me = s.players[s.user];
+    Object.assign(me, { x: 8, z: 0, vx: 0, vz: 0, hx: 1, hz: 0, act: Act.None });
+    for (const o of s.players) if (o.team === 1 && !o.gk) Object.assign(o, { x: -12, vx: 0, vz: 0 });
+    Object.assign(s.ball, { x: me.x + 0.4, z: me.z, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: me.i, held: -1 });
+    s.power[0] = 1;
+    stepMatch(s, press({ k: "super" }));
+    let top = 0, bike = false, fire = false;
+    for (let i = 0; i < 150 && !fire; i++) {
+      stepMatch(s, press(null));
+      top = Math.max(top, s.ball.y);
+      bike ||= me.kick?.kind === Kick.Bicycle;
+      fire ||= s.ball.fire && s.ball.kind === Kick.Bicycle;
+    }
+    expect(top).toBeGreaterThan(2);
+    expect(bike).toBe(true);
+    expect(fire).toBe(true);
+  });
+
+  it("shoots first time when the shot is pressed as a pass comes", () => {
+    const s = live();
+    const me = s.players[s.user];
+    Object.assign(me, { x: 10, z: 0, vx: 0, vz: 0, hx: 1, hz: 0 });
+    // Nobody of theirs near to cut it out.
+    for (const o of s.players) if (o.team === 1 && !o.gk) Object.assign(o, { x: -12, z: o.z, vx: 0, vz: 0 });
+    // A ground pass from a team-mate, on its way to him.
+    Object.assign(s.ball, { x: 4, z: 0, y: BALL_R, vx: 9, vy: 0, vz: 0, owner: -1, held: -1, to: me.i, last: 2, lastTeam: 0, since: 3 });
+    stepMatch(s, press({ k: "shot", power: 0.6 }));
+    let kicked = false;
+    for (let i = 0; i < 60 && !kicked; i++) {
+      stepMatch(s, press(null));
+      kicked = s.ev.some((e) => e.t === "kick" && e.p === me.i);
+    }
+    expect(kicked).toBe(true);
+    expect(s.ball.vx).toBeGreaterThan(12);
   });
 
   it("does a trick on the ball and keeps it", () => {

@@ -1288,6 +1288,11 @@ export default function AdminGamesPage() {
               {field("fergie_hourly_limit", "Наградных матчей в час")}
               {field("fergie_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
               {field("fergie_snow_arena_stars", "Арена «Снег», звёзд (навсегда; 0 — не продаётся)")}
+              {field("fergie_kick_stars", "Удар с ноги, звёзд за 1 (0 — не продаётся)")}
+              {field("fergie_wolf_stars", "Волчата, звёзд (навсегда; 0 — не продаётся)")}
+              {field("fergie_girl_stars", "Лючия, звёзд (навсегда; 0 — не продаётся)")}
+              {field("fergie_penaldo_stars", "Пеналду, звёзд (навсегда; 0 — не продаётся)")}
+              {field("fergie_kicks_per_match", "Ударов с ноги в один матч, не больше")}
             </div>
           </AdminSection>
           <AdminSection title="Зверобол" group="Игры и режимы">

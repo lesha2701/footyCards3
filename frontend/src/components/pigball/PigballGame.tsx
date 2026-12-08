@@ -9,10 +9,55 @@ import { loadMatchAssets } from "./assets";
 import { musicEnabled, setMusicEnabled, startMusic, stopMusic } from "./sfx";
 import Controls from "./Controls";
 import { AWAY, CHARGE_FULL_MS as CHARGE_MS, HOME, MatchGame, type GameEnd, type Hud } from "./game";
+import { BREEDS, type Breed } from "./squad";
 import { ARENAS, saveArena, savedArena, type Arena } from "./stadium";
 import VictoryChoir from "@/components/common/VictoryChoir";
 
-const SETUP = { home: "Пятачки", away: "Кабаны" };
+/** The sides, by who plays: piglets and boars, or footballers. */
+const SIDES: Record<Breed, { home: string; away: string; homeIcon: string; awayIcon: string }> = {
+  pigs: { home: "Пятачки", away: "Кабаны", homeIcon: "🐷", awayIcon: "🐗" },
+  people: { home: "VICTOR FC", away: "Соперник", homeIcon: "⚽", awayIcon: "⚽" },
+  wolves: { home: "Волчата", away: "Серые", homeIcon: "🐺", awayIcon: "🐺" },
+  sharks: { home: "Акулы", away: "Барракуды", homeIcon: "🦈", awayIcon: "🦈" },
+  bees: { home: "Пчёлки", away: "Осы", homeIcon: "🐝", awayIcon: "🐝" },
+  girls: { home: "Лючии", away: "Сирены", homeIcon: "🌴", awayIcon: "🌴" },
+  penaldo: { home: "Пеналду", away: "Двойники", homeIcon: "🐐", awayIcon: "🐐" },
+  blondes: { home: "Блондинки", away: "Звёздочки", homeIcon: "👱‍♀️", awayIcon: "👱‍♀️" },
+  paras: { home: "Десант", away: "Спецназ", homeIcon: "🪂", awayIcon: "🪂" },
+};
+/** A mixed side (ours picked man by man; theirs drawn by the seed). */
+const MIXED = { home: "Сборная", away: "Соперник", homeIcon: "⭐", awayIcon: "⚽" };
+const ICON: Record<Breed, string> = { pigs: "🐷", people: "⚽", wolves: "🐺", sharks: "🦈", bees: "🐝", girls: "🌴", penaldo: "🐐", blondes: "👱‍♀️", paras: "🪂" };
+const NAME: Record<Breed, string> = { pigs: "Поросята", people: "Футболисты", wolves: "Волчата", sharks: "Акулы", bees: "Пчёлки", girls: "Лючия", penaldo: "Пеналду", blondes: "Блондинки", paras: "Десантники" };
+const ROLES = ["Вратарь", "Защитник", "Левый", "Правый"];
+/** Our four, keeper first: each a pig, a footballer or a wolf cub. */
+const LINEUP_KEY = "pigball.lineup";
+const BREED_KEY = "pigball.breed";
+const asBreed = (b: string | null): Breed => (b === "people" || b === "wolves" || b === "sharks" || b === "bees" || b === "girls" || b === "penaldo" || b === "blondes" || b === "paras" ? b : "pigs");
+/** Theirs picked by hand (absent: drawn, see `theirLineup`). */
+const RIVALS_KEY = "pigball.rivals";
+const savedRivals = (): Breed[] | null => {
+  try {
+    const l = localStorage.getItem(RIVALS_KEY)?.split(",");
+    return l?.length === 4 ? l.map(asBreed) : null;
+  } catch { return null; }
+};
+const savedLineup = (): Breed[] => {
+  try {
+    const l = localStorage.getItem(LINEUP_KEY)?.split(",");
+    if (l?.length === 4) return l.map(asBreed);
+    // Before the lineup: the one breed picked for the whole side.
+    const b = asBreed(localStorage.getItem(BREED_KEY));
+    return [b, b, b, b];
+  } catch { return ["pigs", "pigs", "pigs", "pigs"]; }
+};
+/** All of one breed: that breed, else null (mixed). */
+const oneBreed = (l: Breed[]): Breed | null => (l.every((b) => b === l[0]) ? l[0] : null);
+/** Theirs: the same breed as ours when ours are all one (piglets meet boars), else a mix by the seed. */
+const theirLineup = (mine: Breed[], seed: number): Breed[] => {
+  const one = oneBreed(mine);
+  return [0, 1, 2, 3].map((k) => one ?? BREEDS[((seed * 7 + k * 13) >>> 0) % BREEDS.length]);
+};
 
 const LEVELS = ["Лёгкий", "Обычный", "Сложный"];
 const LEVEL_KEY = "pigball.level";
@@ -33,11 +78,11 @@ const savedStreak = (): number => {
 };
 const MAX_ANGER = 5;
 
-function Streak({ n }: { n: number }) {
+function Streak({ n, pigs = true }: { n: number; pigs?: boolean }) {
   if (n <= 0) return null;
   return (
     <div style={{ marginTop: 8, fontSize: 13, fontWeight: 800, color: "#ff5c2a" }}>
-      Серия побед: {n} 🔥 {n >= 1 && <span style={{ fontWeight: 600, opacity: 0.8 }}>· кабаны злее (+{Math.min(n, MAX_ANGER)})</span>}
+      Серия побед: {n} 🔥 {n >= 1 && <span style={{ fontWeight: 600, opacity: 0.8 }}>· {pigs ? "кабаны злее" : "соперник злее"} (+{Math.min(n, MAX_ANGER)})</span>}
     </div>
   );
 }
@@ -74,7 +119,7 @@ function RewardsLine({ rewards, dark }: { rewards?: Rewards; dark?: boolean }) {
   );
 }
 
-function Final({ end, reward, rewards, streak, onAgain, onExit }: { end: GameEnd; reward?: string | null; rewards?: Rewards; streak: number; onAgain: () => void; onExit: () => void }) {
+function Final({ end, pigs, reward, rewards, streak, onAgain, onExit }: { end: GameEnd; pigs: boolean; reward?: string | null; rewards?: Rewards; streak: number; onAgain: () => void; onExit: () => void }) {
   const t = end.s.teams;
   const won = end.g0 > end.g1, draw = end.g0 === end.g1;
   const row = (name: string, a: string | number, b: string | number) => (
@@ -87,14 +132,14 @@ function Final({ end, reward, rewards, streak, onAgain, onExit }: { end: GameEnd
     <div style={{ position: "absolute", inset: 0, background: "rgba(40,22,6,.6)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff" }}>
       <div style={{ width: 340, maxWidth: "90%", padding: 16, borderRadius: 18, background: "linear-gradient(160deg, rgba(31,182,214,.95), rgba(18,60,110,.95))", textAlign: "center", boxShadow: "0 8px 30px rgba(0,0,0,.4)" }}>
         {won && <VictoryChoir />}
-        <div style={{ fontSize: 15, fontWeight: 800, color: won ? "#ffd23f" : draw ? "#fff" : "#ffb3c6" }}>{won ? "Хрю-победа!" : draw ? "Ничья" : "Кабаны сильнее"}</div>
+        <div style={{ fontSize: 15, fontWeight: 800, color: won ? "#ffd23f" : draw ? "#fff" : "#ffb3c6" }}>{won ? (pigs ? "Хрю-победа!" : "Победа!") : draw ? "Ничья" : pigs ? "Кабаны сильнее" : "Соперник сильнее"}</div>
         <div style={{ fontSize: 30, fontWeight: 900, margin: "4px 0 8px" }}>{end.g0} : {end.g1}</div>
         {row("Удары", t[0].shots, t[1].shots)}
         {row("Сейвы", t[0].saves, t[1].saves)}
         {row("Владение", `${Math.round((t[0].possTicks / poss) * 100)}%`, `${Math.round((t[1].possTicks / poss) * 100)}%`)}
         {row("Отборы", t[0].tackles, t[1].tackles)}
         {reward && <div style={{ marginTop: 8, fontSize: 13, fontWeight: 700, color: "#ffd23f" }}>{reward}</div>}
-        {won ? <Streak n={streak} /> : streak === 0 && <div style={{ marginTop: 8, fontSize: 12, opacity: 0.8 }}>Серия побед прервана</div>}
+        {won ? <Streak n={streak} pigs={pigs} /> : streak === 0 && <div style={{ marginTop: 8, fontSize: 12, opacity: 0.8 }}>Серия побед прервана</div>}
         <RewardsLine rewards={rewards} dark />
         <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
           <button type="button" onClick={onExit} style={{ flex: 1, padding: 11, borderRadius: 10, border: 0, background: "rgba(255,255,255,.18)", color: "#fff", fontWeight: 700 }}>Выйти</button>
@@ -105,14 +150,34 @@ function Final({ end, reward, rewards, streak, onAgain, onExit }: { end: GameEnd
   );
 }
 
-type Props = { onExit: () => void; demo?: boolean; auto?: boolean; flat?: boolean; onGame?: (g: MatchGame) => void; onKickOff?: () => void; onFullTime?: () => void; reward?: string | null; rewards?: Rewards; arena?: Arena;
+/** «Удар с ноги» bought for Stars: how many the player has, the buy button. */
+export type Kicks = { have: number; perMatch: number; buy: string | null; onBuy: () => void; busy: boolean };
+
+function KicksLine({ kicks }: { kicks?: Kicks }) {
+  if (!kicks || (!kicks.buy && kicks.have === 0)) return null;
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 6, fontSize: 12, fontWeight: 700 }}>
+      <span style={{ opacity: 0.85 }}>🦵 Удар с ноги: {kicks.have > 0 ? `у тебя ${kicks.have} (в матч берётся до ${kicks.perMatch})` : "сбивает соперника с ног"}</span>
+      {kicks.buy && (
+        <button type="button" disabled={kicks.busy} onClick={kicks.onBuy} style={{ padding: "6px 10px", borderRadius: 9, border: 0, fontSize: 12, fontWeight: 800, background: "#7a3cff", color: "#fff", opacity: kicks.busy ? 0.6 : 1 }}>
+          {kicks.busy ? "Покупка…" : kicks.buy}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** `onKickOff` may resolve to the bought kicks the server gave this match; `onFullTime` gets how many were used. */
+type Props = { onExit: () => void; demo?: boolean; auto?: boolean; flat?: boolean; onGame?: (g: MatchGame) => void; onKickOff?: () => Promise<number> | void; onFullTime?: (kicksUsed: number) => void; reward?: string | null; rewards?: Rewards; kicks?: Kicks; arena?: Arena; breed?: Breed;
   /** Paid grounds not bought yet: their price in ⭐ (0 while it isn't known); a tap buys. */
-  locked?: Partial<Record<Arena, number>>; onBuyArena?: (a: Arena) => void; arenaBusy?: boolean };
+  locked?: Partial<Record<Arena, number>>; onBuyArena?: (a: Arena) => void; arenaBusy?: boolean;
+  /** Paid players not bought yet: their price in ⭐ (0 while it isn't known); never in our lineup, a chip buys. */
+  lockedBreeds?: Partial<Record<Breed, number>>; onBuyBreed?: (b: Breed) => void; breedBusy?: boolean };
 
 /** A computer (a mouse, no touch screen): the hint speaks of the keys, not the buttons. */
 const KEYBOARD = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine)").matches && !("ontouchstart" in window);
 
-export default function PigballGame({ onExit, demo = false, auto = false, flat = false, onGame, onKickOff, onFullTime, reward, rewards, arena: forced, locked, onBuyArena, arenaBusy }: Props) {
+export default function PigballGame({ onExit, demo = false, auto = false, flat = false, onGame, onKickOff, onFullTime, reward, rewards, kicks, arena: forced, breed: forcedBreed, locked, onBuyArena, arenaBusy, lockedBreeds, onBuyBreed, breedBusy }: Props) {
   const [box, setBox] = useState<Box>(() => measure(flat));
   const [stage, setStage] = useState<"intro" | "loading" | "play" | "end">(demo || auto ? "loading" : "intro");
   const [share, setShare] = useState(0);
@@ -133,6 +198,32 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
   const [level, setLevel] = useState(savedLevel);
   const [streak, setStreak] = useState(savedStreak);
   const [arena, setArena] = useState<Arena>(() => forced ?? savedArena());
+  const [picked, setMine] = useState<Breed[]>(() => (forcedBreed ? [forcedBreed, forcedBreed, forcedBreed, forcedBreed] : savedLineup()));
+  const pickLineup = (l: Breed[]) => { setMine(l); try { localStorage.setItem(LINEUP_KEY, l.join(",")); } catch { /* not remembered */ } };
+  const owns = (b: Breed) => lockedBreeds?.[b] === undefined;
+  // A paid player not (or no longer) owned plays as a piglet.
+  const mine = picked.map((b) => (owns(b) ? b : "pigs"));
+  /** A tap on a man: the next breed he owns. */
+  const cycleMan = (k: number) => {
+    let n = BREEDS.indexOf(mine[k]);
+    do n = (n + 1) % BREEDS.length; while (!owns(BREEDS[n]));
+    pickLineup(mine.map((b, j) => (j === k ? BREEDS[n] : b)));
+  };
+  /** Theirs by hand, or null: drawn (the same breed as ours when ours are all one, else a mix). */
+  const [rivals, setRivals] = useState<Breed[] | null>(() => (forcedBreed ? null : savedRivals()));
+  const pickRivals = (l: Breed[] | null) => {
+    setRivals(l);
+    try { if (l) localStorage.setItem(RIVALS_KEY, l.join(",")); else localStorage.removeItem(RIVALS_KEY); } catch { /* not remembered */ }
+  };
+  const theirs = rivals ?? theirLineup(mine, seed);
+  const cycleRival = (k: number) => pickRivals(theirs.map((b, j) => (j === k ? BREEDS[(BREEDS.indexOf(b) + 1) % BREEDS.length] : b)));
+  const breed = oneBreed(mine);
+  const rivalBreed = oneBreed(theirs);
+  const [help, setHelp] = useState(false);
+  const SETUP = {
+    home: breed ? SIDES[breed].home : MIXED.home, homeIcon: breed ? SIDES[breed].homeIcon : MIXED.homeIcon,
+    away: rivalBreed ? SIDES[rivalBreed].away : MIXED.away, awayIcon: rivalBreed ? SIDES[rivalBreed].awayIcon : MIXED.awayIcon,
+  };
   // A ground being bought is picked as soon as it's ours.
   const wanted = useRef<Arena | null>(null);
   const pickArena = (a: Arena) => {
@@ -168,9 +259,10 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
     if (stage !== "loading") return undefined;
     let gone = false;
     setFailed(false);
-    loadMatchAssets(setShare).then((assets) => {
+    loadMatchAssets(setShare, [...mine, ...theirs]).then((assets) => {
       if (gone) return;
-      const g = new MatchGame(canvas.current!, assets, { ...SETUP, seed, level, anger: demo ? 0 : Math.min(streakRef.current, MAX_ANGER) }, {
+      let granted = 0;
+      const g = new MatchGame(canvas.current!, assets, { home: SETUP.home, away: SETUP.away, seed, level, anger: demo ? 0 : Math.min(streakRef.current, MAX_ANGER) }, {
         onHud: setHud,
         onMessage: (text, big = false) => setMessage({ text, big, id: performance.now() }),
         onEnd: (e) => {
@@ -179,16 +271,17 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
             setStreak(next);
             try { localStorage.setItem(STREAK_KEY, String(next)); } catch { /* the run just isn't remembered */ }
           }
-          setEnd(e); setStage("end"); onFullTime?.();
+          setEnd(e); setStage("end"); onFullTime?.(Math.max(0, granted - g.s.boots[0]));
         },
-      }, demo, played);
+      }, demo, played, [...mine, ...theirs]);
       g.auto = auto;
       g.resize(box.w, box.h);
       gameRef.current = g;
       onGame?.(g);
       setGame(g);
       setStage("play");
-      onKickOff?.();
+      // The bought kicks come with the server's answer, a moment into the match.
+      void onKickOff?.()?.then((n) => { if (!gone && n > 0) { granted = n; g.s.boots[0] = n; } });
     }).catch(() => { if (!gone) setFailed(true); });
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per match
@@ -203,7 +296,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
   }, [message]);
 
   // Keys, for a computer: the arrows run (Shift — the sprint); D «Удар» (held: harder) / «Отбор»,
-  // S «Пас» / «Сменить», A «Навес» / «Прессинг» (held), W «Супер», Q «Финт».
+  // S «Пас» / «Сменить», A «Навес» / «Прессинг» (held), W «Супер», Q «Финт», E 👊, R 🍅, T ❄️.
   useEffect(() => {
     if (!game) return undefined;
     const held = new Set<string>();
@@ -226,6 +319,10 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
       if (e.code === "KeyA" && m !== "defence") game.act({ k: "pass", loft: m === "attack" });
       if (e.code === "KeyW") game.act({ k: "super" });
       if (e.code === "KeyQ" && m === "attack") game.act({ k: "feint" });
+      if (e.code === "KeyE") game.act({ k: "punch" });
+      if (e.code === "KeyR") game.act({ k: "tomato" });
+      if (e.code === "KeyT") game.act({ k: "snowball" });
+      if (e.code === "KeyF") game.act({ k: "boot" });
     };
     const up = (e: KeyboardEvent) => {
       held.delete(e.code);
@@ -268,9 +365,9 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
 
         {hud && (
           <div style={{ position: "absolute", top: 6, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", borderRadius: 9, overflow: "hidden", fontWeight: 800, fontSize: 13, pointerEvents: "none", boxShadow: "0 1px 6px rgba(0,0,0,.35)" }}>
-            <span style={{ padding: "4px 9px", background: HOME.shirt, color: "#3a2200" }}>🐷 {SETUP.home}</span>
+            <span style={{ padding: "4px 9px", background: HOME.shirt, color: "#3a2200" }}>{SETUP.homeIcon} {SETUP.home}</span>
             <span style={{ padding: "4px 10px", background: "#123c6e", fontVariantNumeric: "tabular-nums" }}>{hud.g0} : {hud.g1}</span>
-            <span style={{ padding: "4px 9px", background: AWAY.shirt, color: "#151515" }}>{SETUP.away} 🐗</span>
+            <span style={{ padding: "4px 9px", background: AWAY.shirt, color: "#151515" }}>{SETUP.away} {SETUP.awayIcon}</span>
             <span style={{ padding: "4px 9px", background: hud.clock.startsWith("0:") && hud.clock < "0:11" ? "#d6283a" : "rgba(18,40,70,.85)", fontVariantNumeric: "tabular-nums", fontWeight: 700 }}>{hud.clock}</span>
           </div>
         )}
@@ -288,42 +385,82 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
         )}
 
         {stage === "intro" && (
-          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, background: place.bg, color: "#1b2a3a" }}>
-            <div style={{ maxWidth: 440, textAlign: "center", padding: "14px 18px", borderRadius: 18, background: "rgba(255,255,255,.78)", boxShadow: "0 6px 24px rgba(0,0,0,.18)" }}>
-              <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.7 }}>🐷 {SETUP.home} — {SETUP.away} 🐗 · 4 на 4 · 1 минута</div>
-              <div style={{ fontSize: 26, fontWeight: 900, margin: "4px 0" }}>Хрюкбол</div>
-              <div style={{ fontSize: 13, lineHeight: 1.4 }}>
-                Футбол 4 на 4 на поле с бортиками: мяч отскакивает от бортов, аутов нет. Ничья — золотой гол.
+          // Landscape: two columns (the match and the start on the left, who plays and where on
+          // the right), the controls folded away; scrolls if a screen is shorter still.
+          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 10, background: place.bg, color: "#1b2a3a", overflowY: "auto" }}>
+            <div style={{ width: "100%", maxWidth: 760, maxHeight: "100%", overflowY: "auto", display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.15fr)", gap: 14, alignItems: "center", textAlign: "center", padding: "12px 14px", borderRadius: 18, background: "rgba(255,255,255,.78)", boxShadow: "0 6px 24px rgba(0,0,0,.18)" }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.7 }}>{SETUP.homeIcon} {SETUP.home} — {SETUP.away} {SETUP.awayIcon} · 4 на 4 · 1 минута</div>
+                <div style={{ fontSize: 22, fontWeight: 900, margin: "1px 0" }}>Хрюкбол</div>
+                <div style={{ fontSize: 12, lineHeight: 1.35 }}>
+                  Футбол 4 на 4 с бортиками: аутов нет, ничья — золотой гол.
+                </div>
+                <button type="button" onClick={() => setHelp((v) => !v)} style={{ marginTop: 4, padding: "3px 10px", borderRadius: 8, border: 0, background: "rgba(0,0,0,.07)", color: "#1b2a3a", fontSize: 11.5, fontWeight: 700 }}>
+                  {help ? "Скрыть управление" : "Как играть? ▾"}
+                </button>
+                {help && (
+                  <div style={{ fontSize: 11, lineHeight: 1.35, marginTop: 4, opacity: 0.85, textAlign: "left" }}>
+                    {KEYBOARD
+                      ? "Стрелки — бег (Shift — рывок). С мячом: D — удар (подержи — сильнее), S — пас, A — навес, Q — финт, W — супер, когда накопится. Пас летит к тебе — жми D заранее: удар с лёта. Без мяча: D — отбор (издали — подкат), S — сменить игрока, A — прессинг (держи — игрок сам бежит к мячу и отбирает), E — в морду 👊, R — помидор 🍅 (их мало), T — снежок ❄️ (на снегу), F — удар с ноги 🦵 (покупается). Сбей курицу — подзарядишь супер, а краба обходи. Отпустил стрелки — игрок сам бежит к мячу. Мяч у вратаря: D — выбить, S — бросить."
+                      : "Слева — джойстик (до упора — рывок). С мячом: «Удар» (подержи — сильнее), «Пас», «Навес», «Финт», «Супер» — когда накопится. Пас летит к тебе — жми «Удар» заранее: с лёта или головой. Без мяча: «Отбор» (издали — подкат), «Сменить», «Прессинг» (держи — игрок сам бежит к мячу и отбирает), 👊 — в морду, 🍅 — помидор (их мало), ❄️ — снежок (на снегу), 🦵 — удар с ноги (покупается). Сбей курицу — подзарядишь супер, а краба обходи. Мяч у вратаря — нажми на игрока, и вратарь бросит ему."}
+                  </div>
+                )}
+                <Streak n={streak} pigs={breed === "pigs"} />
+                <div style={{ display: "flex", gap: 6, justifyContent: "center", marginTop: 6 }}>
+                  {LEVELS.map((name, i) => (
+                    <button key={name} type="button" onClick={() => pickLevel(i as 0 | 1 | 2)} style={{ padding: "6px 10px", borderRadius: 10, border: 0, fontSize: 12, fontWeight: 700, background: level === i ? "#ff5c8a" : "rgba(0,0,0,.08)", color: level === i ? "#fff" : "#1b2a3a" }}>{name}</button>
+                  ))}
+                </div>
+                <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 8 }}>
+                  <button type="button" onClick={onExit} style={{ padding: "9px 16px", borderRadius: 10, border: 0, background: "rgba(0,0,0,.08)", color: "#1b2a3a", fontWeight: 700 }}>Назад</button>
+                  <button type="button" onClick={start} style={{ padding: "9px 22px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>{place.go}</button>
+                </div>
+                <RewardsLine rewards={rewards} />
+                <KicksLine kicks={kicks} />
+                {reward && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: "#c2410c" }}>{reward}</div>}
               </div>
-              <div style={{ fontSize: 12, lineHeight: 1.4, marginTop: 6, opacity: 0.85 }}>
-                {KEYBOARD
-                  ? "Стрелки — бег (Shift — рывок). С мячом: D — удар (подержи — сильнее), S — пас, A — навес, Q — финт, W — супер, когда накопится. Без мяча: D — отбор (издали — подкат), S — сменить игрока, A — прессинг (держи — игрок сам бежит к мячу и отбирает). Отпустил стрелки — игрок сам бежит к мячу. Мяч у вратаря: D — выбить, S — бросить."
-                  : "Слева — джойстик (до упора — рывок). С мячом: «Удар» (подержи — сильнее), «Пас» (подержи — навес), «Финт», «Супер» — когда накопится. Мяч в воздухе: «Удар» — головой, с лёта или через себя. Без мяча: «Отбор» (издали — подкат), «Сменить» и «Прессинг» (держи — игрок сам бежит к мячу и отбирает). Мяч у вратаря — нажми на игрока, и вратарь бросит ему."}
-              </div>
-              <Streak n={streak} />
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 12 }}>
-                {ARENAS.map((a) => (
-                  <button key={a.id} type="button" disabled={locked?.[a.id] !== undefined && arenaBusy} onClick={() => pickArena(a.id)} style={{ position: "relative", padding: "6px 4px", borderRadius: 10, border: played === a.id ? "2px solid #ff5c8a" : "2px solid transparent", fontSize: 12, fontWeight: 700, background: played === a.id ? "#fff" : "rgba(0,0,0,.08)", color: "#1b2a3a", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                    <span style={{ fontSize: 20, lineHeight: 1, opacity: locked?.[a.id] !== undefined ? 0.55 : 1 }}>{a.icon}</span>{a.name}
-                    {locked?.[a.id] !== undefined && (
-                      <span style={{ fontSize: 10.5, fontWeight: 800, color: "#fff", background: "#ff9f1c", borderRadius: 6, padding: "1px 5px" }}>
-                        {arenaBusy ? "Покупка…" : locked[a.id] ? `🔒 ${locked[a.id]} ⭐` : "🔒"}
-                      </span>
-                    )}
-                  </button>
+              <div>
+                {/* Man by man, ours and theirs: a tap changes who he is (and his super strike). */}
+                {([["Мы", mine, cycleMan, false], ["Они", theirs, cycleRival, !rivals]] as const).map(([side, list, cycle, drawn]) => (
+                  <div key={side} style={{ display: "grid", gridTemplateColumns: "34px repeat(4, 1fr) 34px", gap: 4, marginTop: side === "Мы" ? 0 : 5, alignItems: "center" }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 800, textAlign: "left" }}>{side}</span>
+                    {list.map((b, k) => (
+                      <button key={ROLES[k]} type="button" onClick={() => cycle(k)} title={ROLES[k]} style={{ padding: "2px 0", borderRadius: 9, border: "2px solid transparent", background: "rgba(255,255,255,.75)", opacity: drawn ? 0.6 : 1, color: "#1b2a3a", display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.1 }}>
+                        <span style={{ fontSize: 17 }}>{ICON[b]}</span>
+                        <span style={{ fontSize: 9.5, fontWeight: 700 }}>{ROLES[k]}</span>
+                      </button>
+                    ))}
+                    {side === "Они" ? (
+                      <button type="button" onClick={() => pickRivals(null)} title="Случайно" style={{ height: 34, borderRadius: 9, border: drawn ? "2px solid #ff5c8a" : "2px solid transparent", background: drawn ? "#fff" : "rgba(0,0,0,.08)", fontSize: 16 }}>🎲</button>
+                    ) : <span />}
+                  </div>
                 ))}
+                {lockedBreeds && Object.keys(lockedBreeds).length > 0 && (
+                  <div style={{ display: "flex", gap: 4, marginTop: 5, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 11, fontWeight: 800 }}>Купить:</span>
+                    {(Object.entries(lockedBreeds) as [Breed, number][]).map(([b, stars]) => (
+                      <button key={b} type="button" disabled={breedBusy || !stars} onClick={() => onBuyBreed?.(b)} style={{ padding: "3px 7px", borderRadius: 9, border: 0, fontSize: 11, fontWeight: 800, background: "#7a3cff", color: "#fff", opacity: breedBusy ? 0.6 : 1 }}>
+                        {ICON[b]} {NAME[b]} {stars ? `${stars} ⭐` : "🔒"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div style={{ fontSize: 10.5, marginTop: 3, opacity: 0.75 }}>
+                  Нажми на игрока — сменить, 🎲 — соперник случайный. Суперудар: 🐷 «Таран» · ⚽ «Сухой лист» · 🐺 «Зигзаг» · 🦈 «Торпеда» · 🐝 «Жало» · 🌴 «Банан» · 🐐 «Ножницы» · 👱‍♀️ «Молния» · 🪂 «Десант»
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 6 }}>
+                  {ARENAS.map((a) => (
+                    <button key={a.id} type="button" disabled={locked?.[a.id] !== undefined && arenaBusy} onClick={() => pickArena(a.id)} style={{ position: "relative", padding: "4px 4px", borderRadius: 10, border: played === a.id ? "2px solid #ff5c8a" : "2px solid transparent", fontSize: 12, fontWeight: 700, background: played === a.id ? "#fff" : "rgba(0,0,0,.08)", color: "#1b2a3a", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+                      <span style={{ fontSize: 18, lineHeight: 1, opacity: locked?.[a.id] !== undefined ? 0.55 : 1 }}>{a.icon}</span>{a.name}
+                      {locked?.[a.id] !== undefined && (
+                        <span style={{ fontSize: 10.5, fontWeight: 800, color: "#fff", background: "#ff9f1c", borderRadius: 6, padding: "1px 5px" }}>
+                          {arenaBusy ? "Покупка…" : locked[a.id] ? `🔒 ${locked[a.id]} ⭐` : "🔒"}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div style={{ display: "flex", gap: 6, justifyContent: "center", marginTop: 8 }}>
-                {LEVELS.map((name, i) => (
-                  <button key={name} type="button" onClick={() => pickLevel(i as 0 | 1 | 2)} style={{ padding: "8px 12px", borderRadius: 10, border: 0, fontSize: 13, fontWeight: 700, background: level === i ? "#ff5c8a" : "rgba(0,0,0,.08)", color: level === i ? "#fff" : "#1b2a3a" }}>{name}</button>
-                ))}
-              </div>
-              <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 12 }}>
-                <button type="button" onClick={onExit} style={{ padding: "11px 18px", borderRadius: 10, border: 0, background: "rgba(0,0,0,.08)", color: "#1b2a3a", fontWeight: 700 }}>Назад</button>
-                <button type="button" onClick={start} style={{ padding: "11px 26px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>{place.go}</button>
-              </div>
-              <RewardsLine rewards={rewards} />
-              {reward && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: "#c2410c" }}>{reward}</div>}
             </div>
           </div>
         )}
@@ -336,7 +473,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
               </>
             ) : (
               <>
-                <div>{place.out} 🐷</div>
+                <div>{breed === "pigs" ? place.out : place.out.replace("Поросята", breed ? NAME[breed] : "Сборная")} {breed ? ICON[breed] : MIXED.homeIcon}</div>
                 <div style={{ width: 200, height: 6, borderRadius: 4, background: "rgba(255,255,255,.14)", overflow: "hidden" }}>
                   <div style={{ width: `${Math.round(share * 100)}%`, height: "100%", background: "#ffd23f" }} />
                 </div>
@@ -351,7 +488,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
             <button type="button" onClick={() => pause(false)} style={{ padding: "12px 26px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>Продолжить</button>
           </div>
         )}
-        {stage === "end" && end && <Final end={end} reward={reward} rewards={rewards} streak={streak} onAgain={again} onExit={onExit} />}
+        {stage === "end" && end && <Final end={end} pigs={breed === "pigs"} reward={reward} rewards={rewards} streak={streak} onAgain={again} onExit={onExit} />}
       </div>
     </div>
   );
