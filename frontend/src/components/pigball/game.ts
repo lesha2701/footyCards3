@@ -6,10 +6,12 @@ import * as THREE from "three";
 
 import { ballGeometry } from "@/components/freeKick3d/textures";
 import { haptic } from "@/lib/telegram";
-import { Act, BALL_R, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, Kick, Phase, SIDE, TICK, clamp, clockText, type MatchEvent, type MatchState, type Setup } from "@/lib/pigball/core";
+import { Act, BALL_R, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, HALF_W, How, Kick, Phase, SIDE, TICK, HZ, clamp, clockText, type MatchEvent, type MatchState, type Setup } from "@/lib/pigball/core";
 import { aimedMate, attacking, createMatch, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
 
 import { Anim } from "./anim";
+import * as say from "./commentary";
+import { waveReach } from "@/lib/pigball/traps";
 import type { MatchAssets } from "./assets";
 import { Mischief } from "./mischief";
 import { play, setOinks, startMusic, stopMusic } from "./sfx";
@@ -74,7 +76,15 @@ export const LOFT_MS = 280;
 /** Holding «Удар» this long (ms) is the hardest shot. */
 export const CHARGE_FULL_MS = 800;
 
-export type GameEnd = { home: string; away: string; g0: number; g1: number; s: MatchState; /** This phone's team. */ me: 0 | 1 };
+/** What this phone's side did in the match, beyond the score: for the tasks and the profile's
+ * counters (`fergie_service.record_feats`). */
+export type Feats = {
+  /** Super-strike goals by who struck them (`BREED_*` → goals). */
+  supers: Record<number, number>;
+  bicycle: number; fish: number; heel: number; rainbow: number; barge: number;
+};
+
+export type GameEnd = { home: string; away: string; g0: number; g1: number; s: MatchState; /** This phone's team. */ me: 0 | 1; feats: Feats };
 
 export type Hud = {
   g0: number; g1: number; clock: string;
@@ -84,6 +94,8 @@ export type Hud = {
   attack: boolean;
   golden: boolean;
   ended: boolean;
+  /** A goal shown again in slow motion (a tap skips it). */
+  replay?: boolean;
   /** Our super strike's charge, 0..1. */
   power: number;
   /** Our keeper has it in his hands: a tap on a team-mate throws it to him. */
@@ -104,12 +116,20 @@ export type Flash = "big" | "small" | "trick" | "super" | "cross" | "punch" | "t
 export type GameHooks = {
   onHud: (h: Hud) => void;
   onMessage: (text: string, big?: boolean) => void;
+  /** The commentator's line. */
+  onComment?: (text: string) => void;
   onEnd: (e: GameEnd) => void;
 };
 
 /** A touch over its real size, to be seen on a phone. */
 const BALL_SHOWN = 1.15;
 const NEAR_LOD = 40;
+/** A replay: the last this many ticks before the goal, played at this pace, after this many ticks of the celebration. */
+const REPLAY_TICKS = 170;
+const REPLAY_RATE = 0.4;
+const REPLAY_AFTER = 80;
+/** The commentator keeps quiet this long (ms) after a line. */
+const COMMENT_GAP = 3500;
 const FPS_SAMPLE = 90;
 const DPR_MIN = 1;
 const DPR_MAX = 2;
@@ -129,7 +149,8 @@ const shortest = (from: number, to: number) => {
 };
 
 export class MatchGame {
-  readonly s: MatchState;
+  /** The match (during a replay, the frame shown). */
+  s: MatchState;
   /** Set by the controls: the stick (x right, y up the screen), the sprint. */
   readonly stick = { x: 0, y: 0 };
   sprint = false;
@@ -145,6 +166,15 @@ export class MatchGame {
   /** The match waits for the friend's input (his phone lags or is gone). */
   waiting = false;
   private waitSince = 0;
+  /** What our side did this match (for the tasks and the counters). */
+  readonly feats: Feats = { supers: {}, bicycle: 0, fish: 0, heel: 0, rainbow: 0, barge: 0 };
+  private saidAt = 0;
+  /** The last moments of play, a copy a tick (not in a friend's match): a beautiful goal is shown
+   * again from them in slow motion. */
+  private hist: MatchState[] = [];
+  private replayFrames: MatchState[] | null = null;
+  private replayIn = 0;
+  private replay: { frames: MatchState[]; pos: number } | null = null;
   private flash: { slot: Flash; at: number } | null = null;
   private userAct = -1;
 
@@ -159,6 +189,9 @@ export class MatchGame {
   private readonly anim: Anim;
   private readonly ball: THREE.Mesh;
   private readonly ballShadow: THREE.Mesh;
+  /** The wave's water over the pitch (the beach). */
+  private water: THREE.Mesh | null = null;
+  private foam: THREE.Mesh | null = null;
   private readonly marker: THREE.Mesh;
   private readonly arrow: THREE.Mesh;
   private readonly aim: THREE.Mesh;
@@ -202,7 +235,7 @@ export class MatchGame {
     const breedOf = (i: number): Breed => lineup[i] ?? "pigs";
     this.duel = duel;
     this.me = duel ? duel.side : 0;
-    this.s = createMatch({ ...setup, versus: !!duel, snow: arena === "snow", breeds: Array.from({ length: PEOPLE }, (_, i) => BREED_CODE[breedOf(i)]) }, !demo);
+    this.s = createMatch({ ...setup, versus: !!duel, snow: arena === "snow", beach: arena === "beach", breeds: Array.from({ length: PEOPLE }, (_, i) => BREED_CODE[breedOf(i)]) }, !demo);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -246,6 +279,26 @@ export class MatchGame {
     this.ballShadow = new THREE.Mesh(new THREE.CircleGeometry(BALL_R * BALL_SHOWN, 18), new THREE.MeshBasicMaterial({ color: "#1d3a12", transparent: true, opacity: 0.4, depthWrite: false }));
     this.ballShadow.rotation.x = -Math.PI / 2;
     this.scene.add(this.ballShadow);
+    // The traps of the ground: ice patches (the snow), the wave's water (the beach).
+    for (let k = 0; k < this.s.ice.length; k += 3) {
+      const ice = new THREE.Mesh(new THREE.CircleGeometry(this.s.ice[k + 2], 40), new THREE.MeshStandardMaterial({ color: "#bfe6ff", roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.72, depthWrite: false }));
+      ice.rotation.x = -Math.PI / 2;
+      ice.position.set(this.s.ice[k], 0.012, this.s.ice[k + 1]);
+      this.scene.add(ice);
+    }
+    if (this.s.wave >= 0) {
+      const g = new THREE.PlaneGeometry(HALF_L * 2 + 2, 1);
+      g.translate(0, -0.5, 0);
+      this.water = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: "#2fb8de", roughness: 0.1, transparent: true, opacity: 0.7, depthWrite: false }));
+      this.water.rotation.x = -Math.PI / 2;
+      this.water.visible = false;
+      this.scene.add(this.water);
+      // The foam on its edge.
+      this.foam = new THREE.Mesh(new THREE.PlaneGeometry(HALF_L * 2 + 2, 0.7), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.85, depthWrite: false }));
+      this.foam.rotation.x = -Math.PI / 2;
+      this.foam.visible = false;
+      this.scene.add(this.foam);
+    }
 
     this.marker = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.66, 40), new THREE.MeshBasicMaterial({ color: "#d6ff3f", transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false }));
     this.marker.rotation.x = -Math.PI / 2;
@@ -353,7 +406,10 @@ export class MatchGame {
     this.last = now;
     const dt = Math.min(real, 0.1);
     this.adaptDpr(real);
-    if (!this.paused) {
+    if (this.replay && !this.paused) {
+      this.stadium.update(dt);
+      this.stepReplay(dt);
+    } else if (!this.paused) {
       this.stadium.update(dt);
       this.acc += dt;
       let n = 0;
@@ -372,9 +428,46 @@ export class MatchGame {
     if (this.hudT <= 0) { this.hudT = 0.1; this.sendHud(); }
   };
 
+  /** The replay on: the frames played slowly, the match standing still meanwhile. */
+  private stepReplay(dt: number) {
+    const r = this.replay!;
+    r.pos += dt * HZ * REPLAY_RATE;
+    const i = Math.floor(r.pos);
+    if (i >= r.frames.length) { this.skipReplay(); return; }
+    const real = this.s, f = r.frames[i];
+    this.s = f;
+    for (let k = 0; k < PEOPLE; k++) this.anim.update(k, f.players[k], f, dt * REPLAY_RATE);
+    this.savePrev();
+    this.draw(1, dt);
+    this.s = real;
+  }
+
+  /** The pitch as it is now, as a picture (for «Поделиться»). */
+  snapshot(): string | null {
+    try {
+      this.renderer.render(this.scene, this.camera);
+      return this.renderer.domElement.toDataURL("image/jpeg", 0.85);
+    } catch { return null; }
+  }
+
+  /** Back to the match (a tap, or the replay is over). */
+  skipReplay() {
+    if (!this.replay) return;
+    this.replay = null;
+    this.acc = 0;
+    this.sendHud();
+  }
+
   /** One tick; false: not this time (a friend's match waits for his input). */
   private tick(): boolean {
     const s = this.s;
+    // A beautiful goal: shown again once the scorer has begun to celebrate.
+    if (this.replayFrames && s.phase === Phase.Goal && --this.replayIn <= 0) {
+      this.replay = { frames: this.replayFrames, pos: 0 };
+      this.replayFrames = null;
+      this.sendHud();
+      return true;
+    }
     // The stick in world axes: right is +x up the pitch, up the screen is −z (away from the camera).
     const local = (): Input => {
       const inp: Input = { mx: this.stick.x, mz: -this.stick.y, sprint: this.sprint, press: this.press, chase: this.chase };
@@ -394,13 +487,17 @@ export class MatchGame {
       stepMatch(s, inp);
     }
     if (this.auto) this.watchUser();
+    if (!this.duel && s.phase === Phase.Play) {
+      this.hist.push(structuredClone(s));
+      if (this.hist.length > REPLAY_TICKS) this.hist.shift();
+    }
     for (const e of s.ev) this.onEvent(e);
     for (let i = 0; i < PEOPLE; i++) this.anim.update(i, s.players[i], s, TICK);
     if (s.phase === Phase.FullTime && !this.ended && s.phaseT > 150) {
       this.ended = true;
       // From this phone's side: its own team first.
       const a = s.teams[this.me], z = s.teams[1 - this.me];
-      this.hooks.onEnd({ home: a.name, away: z.name, g0: a.goals, g1: z.goals, s, me: this.me });
+      this.hooks.onEnd({ home: a.name, away: z.name, g0: a.goals, g1: z.goals, s, me: this.me, feats: this.feats });
     }
     return true;
   }
@@ -432,20 +529,50 @@ export class MatchGame {
     if (slot) this.flash = { slot, at: performance.now() };
   }
 
+  /** The commentator says it, unless he spoke a moment ago (a goal always). */
+  private comment(text: string, always = false) {
+    const now = performance.now();
+    if (!always && now - this.saidAt < COMMENT_GAP) return;
+    this.saidAt = now;
+    this.hooks.onComment?.(text);
+  }
+
   private onEvent(e: MatchEvent) {
     const s = this.s;
     switch (e.t) {
-      case "kick": play(e.speed > 20 ? "hard" : "kick", Math.min(1, e.speed / 20)); break;
+      case "kick":
+        play(e.speed > 20 ? "hard" : "kick", Math.min(1, e.speed / 20));
+        if (e.how === How.Heel) {
+          if (s.players[e.p].team === this.me) this.feats.heel += 1;
+          if (e.p === this.uid) this.hooks.onMessage("Пяткой!");
+          this.comment(say.onHeel());
+        } else if (e.how === How.Fish) this.hooks.onMessage("Рыбкой!");
+        break;
+      case "barge":
+        play("boing", 0.8);
+        if (s.players[e.p].team === this.me) { this.feats.barge += 1; this.hooks.onMessage("Плечом!"); }
+        this.comment(say.onBarge());
+        break;
       case "trap": if (e.high) this.anim.chest(e.p); break;
       case "touch": break;
       case "super":
         play(e.breed === BREED_WOLF ? "zigzag" : "hard", 1); haptic("medium");
         this.hooks.onMessage(e.breed === BREED_PIG ? "ТАРАН!" : e.breed === BREED_MAN ? "СУХОЙ ЛИСТ!" : e.breed === BREED_SHARK ? "ТОРПЕДА!" : e.breed === BREED_BEE ? "ЖАЛО!" : e.breed === BREED_GIRL ? "БАНАН!" : e.breed === BREED_PENALDO ? "НОЖНИЦЫ!" : e.breed === BREED_BLONDE ? "МОЛНИЯ!" : e.breed === BREED_PARA ? "ДЕСАНТ!" : "ЗИГЗАГ!", true);
         break;
-      case "feint": if (e.p === this.uid && e.beat > 0) this.hooks.onMessage("Финт!"); break;
+      case "feint":
+        if (e.rainbow) {
+          if (s.players[e.p].team === this.me) this.feats.rainbow += 1;
+          this.hooks.onMessage("Радуга!", e.p === this.uid);
+          this.comment(say.onRainbow());
+        } else if (e.p === this.uid && e.beat > 0) this.hooks.onMessage("Финт!");
+        break;
       case "tackle": if (e.won) play("boing", 0.6); break;
-      case "save": play("save"); if (s.players[e.p].team !== this.me) this.hooks.onMessage(e.caught ? "Вратарь ловит" : "Сейв!"); break;
-      case "post": play("post"); this.hooks.onMessage("Штанга!"); break;
+      case "save":
+        play("save");
+        if (s.players[e.p].team !== this.me) this.hooks.onMessage(e.caught ? "Вратарь ловит" : "Сейв!");
+        if (!e.caught) this.comment(say.onSave());
+        break;
+      case "post": play("post"); this.hooks.onMessage("Штанга!"); this.comment(say.onPost()); break;
       case "board": this.stadium.boardHit(e.x, e.z, e.speed); if (e.speed > 6) play("boing", Math.min(1, e.speed / 18)); break;
       case "net": this.stadium.netHit(e.end, e.y, e.z, e.speed); play("net"); break;
       case "goal": {
@@ -453,8 +580,22 @@ export class MatchGame {
         play(ours ? "goal" : "conceded");
         this.stadium.cheer(e.team);
         if (ours) haptic("heavy");
-        const how = s.ball.kind === Kick.Header ? " Головой!" : s.ball.kind === Kick.Bicycle ? " Через себя!" : s.ball.kind === Kick.Volley ? " С лёта!" : "";
+        const how = e.how === How.Fish ? " Рыбкой!" : e.kind === Kick.Header ? " Головой!" : e.kind === Kick.Bicycle ? " Через себя!" : e.kind === Kick.Volley ? " С лёта!" : "";
         this.hooks.onMessage((e.golden ? "Золотой гол!" : "ГОЛ!") + how, true);
+        const scorer = e.p >= 0 ? s.players[e.p] : null;
+        // Worth seeing again: a super strike, over his head, a diving header.
+        if (!this.duel && (e.sup || e.kind === Kick.Bicycle || e.how === How.Fish) && this.hist.length > 30) {
+          this.replayFrames = this.hist.slice();
+          this.replayIn = REPLAY_AFTER;
+        }
+        this.hist = [];
+        if (scorer) this.comment(say.onGoal(scorer.breed, e.kind, e.sup, e.how), true);
+        if (ours && scorer) {
+          const f = this.feats;
+          if (e.sup) f.supers[scorer.breed] = (f.supers[scorer.breed] ?? 0) + 1;
+          if (e.kind === Kick.Bicycle) f.bicycle += 1;
+          if (e.how === How.Fish) f.fish += 1;
+        }
         break;
       }
       case "chicken":
@@ -476,6 +617,11 @@ export class MatchGame {
         play("pop");
         if (e.on >= 0 && e.snow) this.hooks.onMessage(s.players[e.on].team === this.me ? "Снежком в тебя!" : "Снежок попал!");
         else if (e.on >= 0) this.hooks.onMessage(s.players[e.on].team === this.me ? "Помидором в тебя!" : "Помидор попал!");
+        break;
+      case "wave":
+        play("net", 0.5);
+        this.hooks.onMessage("Волна!", true);
+        this.comment("Волна накрывает поле! Держитесь крепче", true);
         break;
       case "whistle":
         whistle(e.n);
@@ -499,6 +645,16 @@ export class MatchGame {
       this.mischief.drawStars(i, p.act, x, z, 2.15);
     }
     this.mischief.update(s, dt);
+    if (this.water) {
+      const r = waveReach(s);
+      this.water.visible = r > 0.05;
+      // From the sea-side boards up the pitch (the plane's local +y is −z on the ground).
+      this.water.scale.y = Math.max(0.01, r);
+      this.water.position.set(0, 0.02, -HALF_W);
+      (this.water.material as THREE.MeshStandardMaterial).opacity = 0.5 + 0.3 * Math.min(1, r / 3);
+      this.foam!.visible = this.water.visible;
+      this.foam!.position.set(0, 0.03, -HALF_W + r);
+    }
     for (const q of this.squads) q.commit();
     const b = s.ball;
     const bx = this.pb.x + (b.x - this.pb.x) * alpha, by = this.pb.y + (b.y - this.pb.y) * alpha, bz = this.pb.z + (b.z - this.pb.z) * alpha;
@@ -618,6 +774,7 @@ export class MatchGame {
       attack: (!!holder && holder.team === this.me) || (!holder && attacking(s, this.me)),
       golden: s.golden,
       ended: s.phase === Phase.FullTime,
+      replay: !!this.replay,
       power: s.power[this.me],
       keeper: b.held >= 0 && s.players[b.held].team === this.me && this.uid >= 0,
       flash: this.flash && performance.now() - this.flash.at < 420 ? this.flash.slot : null,

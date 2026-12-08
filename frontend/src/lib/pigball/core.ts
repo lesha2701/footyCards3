@@ -95,6 +95,10 @@ export const enum Kick { Pass, Lob, Shot, Clear, Throw, Cross, Header, Volley, B
 
 export const enum Phase { Kickoff, Play, Goal, FullTime }
 
+/** How the last kick was struck, beyond its kind (`Ball.how`): a plain one, a diving header
+ * («рыбкой»), a back-heel («пяткой»), or flicked up over the man in front («радуга»). */
+export const enum How { Plain, Fish, Heel, Rainbow }
+
 export type Player = {
   i: number;
   team: 0 | 1;
@@ -159,6 +163,10 @@ export type PlannedKick = {
   cz?: number;
   /** A cross or a keeper's throw: the height it arrives at (m). */
   h?: number;
+  /** A header met low, at full stretch («рыбкой»). */
+  fish?: boolean;
+  /** A pass behind him, off his heel: he doesn't turn for it. */
+  heel?: boolean;
 };
 
 export type Ball = {
@@ -194,12 +202,14 @@ export type Ball = {
   /** «Жало»: at this tick after the kick it darts across at `dartV` (0: it doesn't). */
   dart: number;
   dartV: number;
+  /** How the last kick was struck (`How`). */
+  how: number;
 };
 
 export type TeamStats = { name: string; goals: number; shots: number; onTarget: number; passes: number; tackles: number; saves: number; possTicks: number };
 
 export type MatchEvent =
-  | { t: "kick"; p: number; kind: Kick; speed: number }
+  | { t: "kick"; p: number; kind: Kick; speed: number; how?: number }
   | { t: "touch"; p: number }
   | { t: "trap"; p: number; high?: boolean }
   | { t: "tackle"; p: number; on: number; won: boolean }
@@ -207,11 +217,14 @@ export type MatchEvent =
   | { t: "post"; x: number; z: number }
   | { t: "board"; x: number; z: number; speed: number }
   | { t: "net"; end: 1 | -1; y: number; z: number; speed: number }
-  | { t: "goal"; team: 0 | 1; p: number; golden: boolean }
+  /** `kind` / `sup` / `how`: the last kick into the net (an overhead kick, a super strike, a diving header...). */
+  | { t: "goal"; team: 0 | 1; p: number; golden: boolean; kind: Kick; sup: boolean; how: number }
+  /** A tackle shrugged off: the man on the ball (`p`) shoulders the tackler (`on`) away. */
+  | { t: "barge"; p: number; on: number }
   | { t: "whistle"; n: number }
   | { t: "kickoff" }
   | { t: "super"; p: number; breed: number }
-  | { t: "feint"; p: number; beat: number }
+  | { t: "feint"; p: number; beat: number; rainbow?: boolean }
   /** Run over the chicken: his side's super charges. */
   | { t: "chicken"; p: number; x: number; z: number }
   /** The crab's claw: he trips. */
@@ -220,6 +233,8 @@ export type MatchEvent =
   | { t: "tomato"; p: number; snow?: boolean }
   /** A tomato (a snowball) lands: on a man (`on`), or on the grass (−1). */
   | { t: "splat"; x: number; y: number; z: number; on: number; snow?: boolean }
+  /** A wave runs in from the sea (the beach). */
+  | { t: "wave" }
   | { t: "end" };
 
 /** `away`: ticks off the pitch (0: on it); `t`: ticks to its next turn; `cool`: the crab's claw resting. */
@@ -242,8 +257,10 @@ export type Setup = {
   versus?: boolean;
   /** Who each man is (`BREED_*`, by index; missing: a pig). */
   breeds?: number[];
-  /** Played in the snow: snowballs besides the tomatoes. */
+  /** Played in the snow: snowballs besides the tomatoes, and ice on the pitch. */
   snow?: boolean;
+  /** Played on the beach: waves now and then (`traps.ts`). */
+  beach?: boolean;
 };
 
 export type MatchState = {
@@ -279,6 +296,11 @@ export type MatchState = {
   snowballs: [number, number];
   /** «Удар с ноги» each side has left (ours: the ones bought, taken for this match). */
   boots: [number, number];
+  /** Ice patches (the snow): x, z, radius, ... */
+  ice: number[];
+  /** The beach: ticks to the next wave (−1: no waves here), and how far into the one running (−1: none). */
+  wave: number;
+  waveT: number;
   rng: number;
   /** This tick's events. */
   ev: MatchEvent[];
@@ -293,6 +315,18 @@ export function rnd(s: MatchState): number {
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
+
+/** On an ice patch (the snow). */
+export function onIce(s: MatchState, x: number, z: number): boolean {
+  const a = s.ice;
+  for (let k = 0; k < a.length; k += 3) {
+    const dx = a[k] - x, dz = a[k + 1] - z;
+    if (dx * dx + dz * dz < a[k + 2] * a[k + 2]) return true;
+  }
+  return false;
+}
+/** The ball's rolling friction kept on the ice. */
+const ICE_ROLL = 0.3;
 
 /** Roughly normal, −1..1. */
 export const rndN = (s: MatchState) => rnd(s) + rnd(s) - 1;
@@ -341,9 +375,9 @@ export function stepBall(s: MatchState) {
   } else {
     // Rolling: friction, to a stop.
     b.y = BALL_R; b.vy = 0;
-    const v = len(b.vx, b.vz);
-    if (v <= ROLL_DECEL * TICK) { b.vx = 0; b.vz = 0; }
-    else { const k = (v - ROLL_DECEL * TICK) / v; b.vx *= k; b.vz *= k; }
+    const v = len(b.vx, b.vz), dec = ROLL_DECEL * TICK * (s.ice.length && onIce(s, b.x, b.z) ? ICE_ROLL : 1);
+    if (v <= dec) { b.vx = 0; b.vz = 0; }
+    else { const k = (v - dec) / v; b.vx *= k; b.vz *= k; }
   }
   // The bend: across its way, wearing off.
   if (b.curl !== 0) {

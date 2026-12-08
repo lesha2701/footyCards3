@@ -11,6 +11,7 @@ import { musicEnabled, setMusicEnabled, startMusic, stopMusic } from "./sfx";
 import Controls from "./Controls";
 import { AWAY, CHARGE_FULL_MS as CHARGE_MS, HOME, MatchGame, type GameEnd, type Hud } from "./game";
 import { BREEDS, type Breed } from "./squad";
+import { drawShareCard, featsLine, shareCard } from "./shareCard";
 import { ARENAS, saveArena, savedArena, type Arena } from "./stadium";
 import VictoryChoir from "@/components/common/VictoryChoir";
 
@@ -120,7 +121,7 @@ function RewardsLine({ rewards, dark }: { rewards?: Rewards; dark?: boolean }) {
   );
 }
 
-function Final({ end, pigs, reward, rewards, streak, onAgain, onExit }: { end: GameEnd; pigs: boolean; reward?: string | null; rewards?: Rewards; streak: number; onAgain: () => void; onExit: () => void }) {
+function Final({ end, pigs, reward, rewards, streak, onAgain, onExit, onShare }: { end: GameEnd; pigs: boolean; reward?: string | null; rewards?: Rewards; streak: number; onAgain: () => void; onExit: () => void; onShare?: () => void }) {
   const t = end.me ? [end.s.teams[1], end.s.teams[0]] : end.s.teams;
   const won = end.g0 > end.g1, draw = end.g0 === end.g1;
   const row = (name: string, a: string | number, b: string | number) => (
@@ -142,7 +143,9 @@ function Final({ end, pigs, reward, rewards, streak, onAgain, onExit }: { end: G
         {reward && <div style={{ marginTop: 8, fontSize: 13, fontWeight: 700, color: "#ffd23f" }}>{reward}</div>}
         {won ? <Streak n={streak} pigs={pigs} /> : streak === 0 && <div style={{ marginTop: 8, fontSize: 12, opacity: 0.8 }}>Серия побед прервана</div>}
         <RewardsLine rewards={rewards} dark />
-        <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        {featsLine(end.feats) && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 700, color: "#ffd23f" }}>✨ {featsLine(end.feats)}</div>}
+        {onShare && <button type="button" onClick={onShare} style={{ marginTop: 10, width: "100%", padding: 9, borderRadius: 10, border: 0, background: "rgba(255,255,255,.22)", color: "#fff", fontWeight: 800 }}>📸 Поделиться счётом</button>}
+        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
           <button type="button" onClick={onExit} style={{ flex: 1, padding: 11, borderRadius: 10, border: 0, background: "rgba(255,255,255,.18)", color: "#fff", fontWeight: 700 }}>Выйти</button>
           <button type="button" onClick={onAgain} style={{ flex: 1, padding: 11, borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>Ещё матч</button>
         </div>
@@ -200,6 +203,8 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
   const [game, setGame] = useState<MatchGame | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
   const [message, setMessage] = useState<{ text: string; big: boolean; id: number } | null>(null);
+  // The commentator's last line.
+  const [comment, setComment] = useState<{ text: string; id: number } | null>(null);
   const [paused, setPaused] = useState(false);
   const [music, setMusic] = useState(musicEnabled);
   const toggleMusic = () => {
@@ -325,7 +330,9 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
       const g = new MatchGame(canvas.current!, assets, setup, {
         onHud: setHud,
         onMessage: (text, big = false) => setMessage({ text, big, id: performance.now() }),
+        onComment: (text) => setComment({ text, id: performance.now() }),
         onEnd: (e) => {
+          pitchShot.current = g.snapshot();
           if (!demo && !g.auto && !link) {
             const next = e.g0 > e.g1 ? streakRef.current + 1 : 0;
             setStreak(next);
@@ -357,6 +364,11 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
     const t = setTimeout(() => setMessage(null), message.big ? 2600 : 1700);
     return () => clearTimeout(t);
   }, [message]);
+  useEffect(() => {
+    if (!comment) return undefined;
+    const t = setTimeout(() => setComment(null), 3200);
+    return () => clearTimeout(t);
+  }, [comment]);
 
   // Keys, for a computer: the arrows run (Shift — the sprint); D «Удар» (held: harder) / «Отбор»,
   // S «Пас» / «Сменить», A «Навес» / «Прессинг» (held), W «Супер», Q «Финт», E 👊, R 🍅, T ❄️.
@@ -401,6 +413,12 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
     leave.current = enterImmersive();
     setStage("loading");
   }, []);
+  // The pitch at the final whistle, for the picture of «Поделиться».
+  const pitchShot = useRef<string | null>(null);
+  const shareEnd = async (e: GameEnd) => {
+    const blob = await drawShareCard(e, [e.home, e.away], pitchShot.current);
+    if (blob) await shareCard(blob);
+  };
   const again = () => {
     if (duelRoom) {
       // With a friend: back to the start, to call him again.
@@ -441,8 +459,19 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
             <span style={{ padding: "4px 9px", background: hud.clock.startsWith("0:") && hud.clock < "0:11" ? "#d6283a" : "rgba(18,40,70,.85)", fontVariantNumeric: "tabular-nums", fontWeight: 700 }}>{hud.clock}</span>
           </div>
         )}
+        {hud?.replay && stage === "play" && (
+          <button type="button" onClick={() => gameRef.current?.skipReplay()} style={{ position: "absolute", inset: 0, border: 0, background: "transparent", padding: 0 }} aria-label="Пропустить повтор">
+            <span style={{ position: "absolute", top: 40, left: 12, padding: "4px 10px", borderRadius: 8, background: "rgba(214,40,58,.85)", color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: 1 }}>⏪ ПОВТОР</span>
+            <span style={{ position: "absolute", bottom: 34, left: "50%", transform: "translateX(-50%)", fontSize: 11, color: "#fff", opacity: 0.7 }}>нажми, чтобы пропустить</span>
+          </button>
+        )}
+        {comment && stage === "play" && (
+          <div key={`c${comment.id}`} style={{ position: "absolute", bottom: 8, left: "50%", transform: "translateX(-50%)", maxWidth: "46%", padding: "3px 10px", borderRadius: 8, background: "rgba(10,20,40,.45)", fontSize: 11, fontStyle: "italic", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", pointerEvents: "none" }}>
+            🎙 {comment.text}
+          </div>
+        )}
         {message && (
-          <div key={message.id} style={{ position: "absolute", top: message.big ? "28%" : 40, left: "50%", transform: "translateX(-50%)", padding: message.big ? "8px 22px" : "4px 12px", borderRadius: 10, background: message.big ? "linear-gradient(90deg, #ff5c8a, #ff9f1c)" : "rgba(10,30,50,.6)", fontWeight: message.big ? 900 : 600, fontSize: message.big ? 26 : 13, whiteSpace: "nowrap", pointerEvents: "none", textShadow: message.big ? "0 2px 0 rgba(0,0,0,.25)" : undefined }}>
+          <div key={`m${message.id}`} style={{ position: "absolute", top: message.big ? "28%" : 40, left: "50%", transform: "translateX(-50%)", padding: message.big ? "8px 22px" : "4px 12px", borderRadius: 10, background: message.big ? "linear-gradient(90deg, #ff5c8a, #ff9f1c)" : "rgba(10,30,50,.6)", fontWeight: message.big ? 900 : 600, fontSize: message.big ? 26 : 13, whiteSpace: "nowrap", pointerEvents: "none", textShadow: message.big ? "0 2px 0 rgba(0,0,0,.25)" : undefined }}>
             {message.text}
           </div>
         )}
@@ -588,7 +617,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
             <button type="button" onClick={() => pause(false)} style={{ padding: "12px 26px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>Продолжить</button>
           </div>
         )}
-        {stage === "end" && end && <Final end={end} pigs={breed === "pigs"} reward={reward} rewards={rewards} streak={streak} onAgain={again} onExit={onExit} />}
+        {stage === "end" && end && <Final end={end} pigs={breed === "pigs"} reward={reward} rewards={rewards} streak={streak} onAgain={again} onExit={onExit} onShare={() => void shareEnd(end)} />}
       </div>
     </div>
   );

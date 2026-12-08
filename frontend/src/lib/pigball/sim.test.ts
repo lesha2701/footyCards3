@@ -474,3 +474,53 @@ describe("a match with a friend", () => {
     expect(me.z).toBeLessThan(z0 - 1.5);
   });
 });
+
+describe("acrobatics and contact", () => {
+  it("now and then a back-heel, a «радуга», a shoulder and a diving header — and goals tell how they were scored", () => {
+    let heel = 0, rainbow = 0, barge = 0, fish = 0, goals = 0, told = 0;
+    for (let seed = 1; seed <= 24; seed++) {
+      play(seed, 1, (s) => {
+        for (const e of s.ev) {
+          if (e.t === "kick" && e.how === 2) heel += 1;
+          if (e.t === "kick" && e.how === 1) fish += 1;
+          if (e.t === "feint" && e.rainbow) rainbow += 1;
+          if (e.t === "barge") barge += 1;
+          if (e.t === "goal") { goals += 1; if (typeof e.kind === "number" && typeof e.how === "number" && typeof e.sup === "boolean") told += 1; }
+        }
+      });
+    }
+    console.log({ heel, rainbow, barge, fish, goals });
+    expect(told).toBe(goals);
+    expect(heel).toBeGreaterThan(0);
+    expect(rainbow).toBeGreaterThan(0);
+    expect(barge).toBeGreaterThan(0);
+    expect(fish).toBeGreaterThan(0);
+  });
+});
+
+describe("the grounds' traps", () => {
+  const run = (setup: { snow?: boolean; beach?: boolean }, seed: number) => {
+    const s = createMatch({ home: "A", away: "B", seed, level: 1, ...setup }, false);
+    let waves = 0, iced = 0;
+    while (s.phase !== Phase.FullTime) {
+      stepMatch(s, null);
+      for (const e of s.ev) if (e.t === "wave") waves += 1;
+      for (const p of s.players) {
+        for (let k = 0; k < s.ice.length; k += 3) if (Math.hypot(p.x - s.ice[k], p.z - s.ice[k + 1]) < s.ice[k + 2]) iced += 1;
+      }
+      expect(Math.abs(s.ball.z)).toBeLessThanOrEqual(HALF_W);
+    }
+    return { s, waves, iced };
+  };
+  it("lays ice in the snow (men cross it) and sends waves on the beach — the same for the same seed", () => {
+    const snow = run({ snow: true }, 5);
+    expect(snow.s.ice.length).toBeGreaterThanOrEqual(6);
+    expect(snow.iced).toBeGreaterThan(0);
+    expect(snow.waves).toBe(0);
+    const beach = run({ beach: true }, 5);
+    expect(beach.s.ice.length).toBe(0);
+    expect(beach.waves).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(run({ beach: true }, 5).s)).toBe(JSON.stringify(beach.s));
+    expect(JSON.stringify(run({ snow: true }, 5).s)).toBe(JSON.stringify(snow.s));
+  });
+});

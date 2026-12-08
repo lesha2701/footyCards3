@@ -4,7 +4,7 @@
  * slide); a kick's clip is started so its contact frame plays on the tick the
  * engine strikes the ball; nothing here moves him: the engine does. */
 import type { Moves, Strike } from "@/components/oneOnOne/moves";
-import { Act, HZ, Kick, type MatchState, type Player } from "@/lib/pigball/core";
+import { Act, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_PENALDO, BREED_SHARK, BREED_WOLF, HZ, Kick, type MatchState, type Player } from "@/lib/pigball/core";
 import { PUNCH_HIT, ROUND_HIT } from "@/lib/pigball/extras";
 
 import { BAKE_FPS, type Baked, type Pose } from "./baked";
@@ -32,6 +32,13 @@ const TRICKS = ["roulette_r", "stepover_l", "roulette_l", "stepover_r", "dragbac
 const SLIDE_IN = 0.2;
 const SLIDE_OUT = 1.6;
 const CHEERS = ["celebrate", "cheer_arms", "cheer_leap", "cheer_knees"];
+/** The scorer's own celebration, by who he is: Пеналду's leap («сиу»), the paratrooper's salute... */
+const SIGNATURE: Record<number, string> = {
+  [BREED_PENALDO]: "cheer_leap", [BREED_PARA]: "gk_directing", [BREED_WOLF]: "cheer_knees",
+  [BREED_BLONDE]: "cheer_arms", [BREED_GIRL]: "cheer_arms", [BREED_SHARK]: "cheer_knees", [BREED_BEE]: "cheer_leap",
+};
+/** Down on the grass after an overhead kick or a diving header: that clip plays on. */
+const LYING = new Set(["scissor", "gk_dive_left", "gk_dive_right"]);
 
 export class Anim {
   readonly pose: Pose[];
@@ -114,7 +121,7 @@ export class Anim {
       this.oneOff(i, p, s);
     }
     if (this.busy[i] > 0 && act === Act.None) { /* the one-off plays on */ }
-    else if (act === Act.None || act === Act.Hold || (act === Act.Stagger && p.actLen <= 30) || (!this.loop[i] && this.t[i] >= this.duration(this.cur[i]) - FADE && act !== Act.Dive && act !== Act.Slide && !(act === Act.Stagger && this.cur[i] === "scissor"))) this.locomotion(i, p, s);
+    else if (act === Act.None || act === Act.Hold || (act === Act.Stagger && p.actLen <= 30) || (!this.loop[i] && this.t[i] >= this.duration(this.cur[i]) - FADE && act !== Act.Dive && act !== Act.Slide && !(act === Act.Stagger && LYING.has(this.cur[i])))) this.locomotion(i, p, s);
     this.t[i] += dt * this.rate[i];
     this.prevT[i] += dt * this.prevRate[i];
     this.mix[i] = Math.min(1, this.mix[i] + dt / this.fade[i]);
@@ -132,11 +139,18 @@ export class Anim {
         if (p.gk && s.ball.held === p.i) {
           // Kicked long out of his hands, thrown, or rolled out.
           name = kind === Kick.Lob ? this.or("gk_dropkick", "gk_throw") : (k?.h ?? 0) > 0 ? this.or("gk_throw", "pass_r") : this.or("gk_roll", "pass_r");
+        } else if (kind === Kick.Header && k?.fish) {
+          // «Рыбкой»: flat out at it.
+          const name = (p.i + s.tick) % 2 ? "gk_dive_left" : "gk_dive_right";
+          this.enter(i, name, false, 1.3, 0.1, QUICK);
+          return;
         } else if (kind === Kick.Header) name = this.or("header", "pass_r");
         else if (kind === Kick.Bicycle) name = this.or("scissor", "power_r");
         else if (kind === Kick.Volley) name = this.or("power_r", "shot_r");
         else if (kind === Kick.Shot) name = k!.sup || k!.speed > 22 ? this.or("power_r", "shot_r") : this.or("shot_r", "pass_r");
         else if (kind === Kick.Lob || kind === Kick.Clear || kind === Kick.Cross) name = this.or("chip_r", "pass_r");
+        // Off his heel, behind him.
+        if (k?.heel) name = this.or("dragback", "pass_r");
         // Its contact frame on the tick the ball goes.
         const rate = name === "scissor" ? SCISSOR_RATE : 1;
         const wind = (p.actLen / HZ) * rate;
@@ -163,7 +177,7 @@ export class Anim {
       // Down only when a slide took his legs; a lost ball or a missed poke just slows him (run on).
       // After an overhead kick he is already on the grass: that clip plays on.
       case Act.Stagger:
-        if (this.cur[i] === "scissor") return;
+        if (LYING.has(this.cur[i])) return;
         if (p.actLen > 30) {
           // Played to fit his time on the grass: up again as he runs on.
           const name = this.or("trip", "idle");
@@ -171,6 +185,8 @@ export class Anim {
         }
         return;
       case Act.Feint: {
+        // «Радуга»: the ball flicked up from behind over his head.
+        if (p.feintSide === 0) { const name = this.or("chip_r", "pass_r"); this.enter(i, name, false, 1.2, 0.05, QUICK); return; }
         let name = TRICKS[(p.i + s.tick) % TRICKS.length];
         if (p.feintSide < 0 && name.endsWith("_l")) name = name.replace("_l", "_r");
         else if (p.feintSide > 0 && name.endsWith("_r")) name = name.replace("_r", "_l");
@@ -178,7 +194,11 @@ export class Anim {
         this.enter(i, name, false, this.duration(name) / (p.actLen / HZ), 0, QUICK);
         return;
       }
-      case Act.Celebrate: this.enter(i, this.or(CHEERS[p.i % CHEERS.length], "celebrate"), false, 1, 0, 0.25); return;
+      case Act.Celebrate: {
+        const own = p.i === s.ball.last ? SIGNATURE[p.breed] : undefined;
+        this.enter(i, this.or(own ?? CHEERS[p.i % CHEERS.length], "celebrate"), false, 1, 0, 0.25);
+        return;
+      }
       // The punch (a fist or an elbow, by turns), fitted to the swing; a lunge till the real clip is in.
       case Act.Punch: {
         // The fist out on the tick the engine lands it.

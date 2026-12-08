@@ -15,10 +15,11 @@
  * - a defender takes it off him with a tackle, or picks off a heavy touch.
  */
 import {
-  Act, BALL_R, BOX_D, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, BOX_HALF, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, GRAVITY, HALF_L, HALF_W, HZ, Kick, MATCH_SECONDS, PLAYERS, Phase, ROLL_DECEL, SIDE, TICK,
-  clamp, dirOf, dist, goalLine, len, rnd, rndN, rollSpeed, rollTime, segDist, stepBall,
+  Act, BALL_R, BOX_D, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, BOX_HALF, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, GRAVITY, HALF_L, HALF_W, HZ, How, Kick, MATCH_SECONDS, PLAYERS, Phase, ROLL_DECEL, SIDE, TICK,
+  clamp, dirOf, dist, goalLine, len, onIce, rnd, rndN, rollSpeed, rollTime, segDist, stepBall,
   type Ball, type MatchState, type PlannedKick, type Player, type Setup,
 } from "./core";
+import { ICE_GRIP, newTraps, stepTraps } from "./traps";
 import { PUNCH_HIT, ROUND_HIT, aiMischief, newCritters, punchHits, roundhouseHits, startPunch, startRoundhouse, stepCritters, stepTomatoes, throwTomato } from "./extras";
 
 /** The human's buttons. */
@@ -131,6 +132,8 @@ const FEINT_LEN = 34;
 const FEINT_PACE = 3.8;
 const FEINT_AT = 12;
 const FEINT_BEAT = 22;
+/** The tick of a «радуга» the ball goes up on. */
+const RAINBOW_AT = 8;
 /** The super strike: its charge (a pass, a tackle won, a second), its pace and bend. */
 const POWER_PASS = 0.1;
 const POWER_TACKLE = 0.15;
@@ -159,6 +162,26 @@ const FLICK_VY = 7;
 const SCISSOR_WAIT = 80;
 /** ... struck over his head at this height. */
 const SCISSOR_Y = 1.6;
+/** A back-heel: to a man this far behind his line (cos of the angle), this near; its wind-up. */
+const HEEL_BEHIND = -0.5;
+const HEEL_RANGE = 9;
+const WIND_HEEL = 6;
+/** A diving header: met between these heights, flat out at the end of a run. */
+const FISH_LO = 0.45;
+const FISH_HI = 0.95;
+/** Down on the grass after a diving header. */
+const FISH_DOWN = 36;
+/** ... when the ball comes down this far from him: he has to throw himself at it. */
+const FISH_FROM = 1.1;
+/** «Радуга»: the ball flicked up over the man in front — its rise and its pace. */
+const RAINBOW_VY = 6;
+const RAINBOW_V = 4.4;
+/** A tackle that fails on a man running with the ball: he shoulders the tackler off this often at
+ * full pace (5 m/s and more; slower, less). */
+const BARGE_CHANCE = 0.55;
+const BARGE_DOWN = 40;
+/** ... when he runs at least this fast. */
+const BARGE_PACE = 1.9;
 /** The kick-off waits this long; a goal is celebrated this long. */
 const KICKOFF_WAIT = 75;
 const GOAL_PAUSE = 190;
@@ -179,7 +202,7 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
   const s: MatchState = {
     tick: 0, clock: 0, phase: Phase.Kickoff, phaseT: 0, golden: false, kickoffTeam: 0, scored: -1,
     players,
-    ball: { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, owner: -1, last: -1, lastTeam: -1, since: 0, held: -1, to: -1, kind: Kick.Pass, curl: 0, fire: false, dip: 0, zig: 0, hop: 0, hopV: 0, dart: 0, dartV: 0 },
+    ball: { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, owner: -1, last: -1, lastTeam: -1, since: 0, held: -1, to: -1, kind: Kick.Pass, curl: 0, fire: false, dip: 0, zig: 0, hop: 0, hopV: 0, dart: 0, dartV: 0, how: 0 },
     teams: [
       { name: setup.home, goals: 0, shots: 0, onTarget: 0, passes: 0, tackles: 0, saves: 0, possTicks: 0 },
       { name: setup.away, goals: 0, shots: 0, onTarget: 0, passes: 0, tackles: 0, saves: 0, possTicks: 0 },
@@ -190,11 +213,13 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
     skill: [0.72, setup.versus ? 0.72 : clamp([0.48, 0.64, 0.8][level] + (setup.anger ?? 0) * 0.025, 0, 0.95)],
     power: [0, 0],
     critters: [], tomatoes: [], fists: [0, 0], ammo: [0, 0], snowballs: [0, 0], boots: [0, 0],
+    ice: [], wave: -1, waveT: -1,
     rng: setup.seed | 0,
     ev: [],
   };
   newCritters(s, setup.versus ? 0 : setup.kicks ?? 0, !!setup.snow);
   if (setup.versus) s.boots = [0, 0];
+  newTraps(s, !!setup.snow, !!setup.beach);
   kickoff(s, 0);
   return s;
 }
@@ -205,7 +230,7 @@ function kickoff(s: MatchState, team: 0 | 1) {
   s.phase = Phase.Kickoff;
   s.phaseT = 0;
   const b = s.ball;
-  Object.assign(b, { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, owner: -1, last: -1, lastTeam: -1, since: 0, held: -1, to: -1, curl: 0, fire: false });
+  Object.assign(b, { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, owner: -1, last: -1, lastTeam: -1, since: 0, held: -1, to: -1, curl: 0, fire: false, how: 0 });
   for (const p of s.players) {
     const d = dirOf(p.team);
     const at = [[-HALF_L + 0.8, 0], [-9, 0], [-3.5, -5], [-3.5, 5]][p.slot];
@@ -304,6 +329,7 @@ export function stepMatch(s: MatchState, input: Input | null, input1: Input | nu
     else outfield(s, p, chasers[p.team] === p.i);
   }
   collide(s);
+  stepTraps(s);
   stepCritters(s);
   stepTomatoes(s);
   playBall(s);
@@ -329,7 +355,7 @@ function scoreGoal(s: MatchState, team: 0 | 1) {
   s.teams[team].goals += 1;
   s.scored = team;
   const p = b.lastTeam === team ? b.last : -1;
-  s.ev.push({ t: "goal", team, p, golden: s.golden });
+  s.ev.push({ t: "goal", team, p, golden: s.golden, kind: b.kind, sup: b.fire, how: b.how });
   s.phase = Phase.Goal;
   s.phaseT = 0;
   b.owner = -1; b.held = -1; b.to = -1;
@@ -354,7 +380,9 @@ function moveBody(s: MatchState, p: Player, wx: number, wz: number, mayBack: boo
   const dx = wx - p.vx, dz = wz - p.vz, d = Math.sqrt(dx * dx + dz * dz);
   // Speeding up along his way, or turning / braking.
   const along = p.vx * wx + p.vz * wz;
-  const rate = (along > 0 && top * top > p.vx * p.vx + p.vz * p.vz ? ACCEL : DECEL) * TICK;
+  // On the ice he hardly grips: slow to speed up, slow to stop — he slides on.
+  const grip = s.ice.length && onIce(s, p.x, p.z) ? ICE_GRIP : 1;
+  const rate = (along > 0 && top * top > p.vx * p.vx + p.vz * p.vz ? ACCEL : DECEL) * TICK * grip;
   if (d <= rate) { p.vx = wx; p.vz = wz; } else { p.vx += (dx / d) * rate; p.vz += (dz / d) * rate; }
   p.x += p.vx * TICK;
   p.z += p.vz * TICK;
@@ -608,6 +636,11 @@ function catchBall(s: MatchState, k: Player, quiet = false) {
 function startKick(s: MatchState, p: Player, kick: PlannedKick) {
   p.act = Act.Kick; p.actT = 0;
   p.actLen = kick.kind === Kick.Shot ? WIND_SHOT : kick.kind === Kick.Lob || kick.kind === Kick.Clear ? WIND_LOB : kick.kind === Kick.Cross ? WIND_CROSS : WIND_PASS;
+  // A short pass to a man behind him, on the run: off his heel, without turning.
+  if (kick.kind === Kick.Pass && !p.gk && s.ball.held !== p.i && len(p.vx, p.vz) > 2) {
+    const dx = kick.tx - p.x, dz = kick.tz - p.z, d = len(dx, dz) || 1;
+    if ((dx * p.hx + dz * p.hz) / d < HEEL_BEHIND && d < HEEL_RANGE) { kick = { ...kick, heel: true }; p.actLen = WIND_HEEL; }
+  }
   p.kick = kick;
 }
 
@@ -627,7 +660,7 @@ function strike(s: MatchState, p: Player) {
   const held = b.held === p.i;
   if (isAir(k.kind)) {
     // Met in the air: at his head, his hip, over him — or it has got past him.
-    const [lo, hi] = k.kind === Kick.Header ? [HEAD_LO, HEAD_HI] : k.kind === Kick.Volley ? [VOLLEY_LO, VOLLEY_HI] : [BIKE_LO, BIKE_HI];
+    const [lo, hi] = k.fish ? [FISH_LO, FISH_HI] : k.kind === Kick.Header ? [HEAD_LO, HEAD_HI] : k.kind === Kick.Volley ? [VOLLEY_LO, VOLLEY_HI] : [BIKE_LO, BIKE_HI];
     if (dist(p.x, p.z, b.x, b.z) > AIR_REACH + 0.3 || b.y < lo - 0.4 || b.y > hi + 0.4) return;
   } else if (!held && (toBall(p, b) > REACH + 0.2 || b.y > REACH_Y + 0.3)) return;
   if (held) {
@@ -722,13 +755,14 @@ function strike(s: MatchState, p: Player) {
   }
   if (vy > 0) b.y = Math.max(b.y, BALL_R + 0.01);
   b.owner = -1; b.to = k.to; b.kind = k.kind;
+  b.how = k.fish ? How.Fish : k.heel ? How.Heel : How.Plain;
   touched(s, p);
   p.touchCool = 16;
   if (toGoal) {
     s.teams[p.team].shots += 1;
     if (Math.abs(k.tz) < GOAL_HALF && k.vy < GOAL_H) s.teams[p.team].onTarget += 1;
   }
-  s.ev.push({ t: "kick", p: p.i, kind: k.kind, speed });
+  s.ev.push({ t: "kick", p: p.i, kind: k.kind, speed, how: b.how });
 }
 
 /** A ground pass to a team-mate, led to where he'll be. */
@@ -767,7 +801,7 @@ function superAt(s: MatchState, p: Player): PlannedKick {
 
 // --- in the air -------------------------------------------------------------------------------------
 
-type AirPlan = { kind: Kick; k: number; x: number; z: number; y: number };
+type AirPlan = { kind: Kick; k: number; x: number; z: number; y: number; fish?: boolean };
 
 /** The first moment he can meet the ball in the air, and how (head, volley, over his head);
  * `bike`: may he go over his head. Null: it won't come within his reach in the air. */
@@ -789,6 +823,11 @@ function airPlan(s: MatchState, p: Player, bike: boolean): AirPlan | null {
     else if (y >= HEAD_LO && y <= HEAD_HI) kind = Kick.Header;
     else if (y >= VOLLEY_LO && y <= VOLLEY_HI) kind = Kick.Volley;
     if (kind === -1) continue;
+    // A low ball across the box he has to run on to, facing the goal: he throws himself at it head first.
+    const facing = p.hx * towards > 0.5;
+    if (kind === Kick.Volley && facing && y >= FISH_LO && y <= FISH_HI && k >= 5 && inBox((1 - p.team) as 0 | 1, x, z) && dist(p.x, p.z, x, z) > FISH_FROM) {
+      return { kind: Kick.Header, k, x, z, y, fish: true };
+    }
     return { kind, k, x, z, y };
   }
   return null;
@@ -801,7 +840,7 @@ const airReady = (a: AirPlan) => a.k <= airWind(a.kind) && a.k >= 3;
 /** Goes up for it: the strike's wind-up ends on the contact. */
 function startAir(s: MatchState, p: Player, a: AirPlan, kick: PlannedKick) {
   p.act = Act.Kick; p.actT = 0; p.actLen = a.k;
-  p.kick = { ...kick, kind: a.kind, cx: a.x, cz: a.z };
+  p.kick = { ...kick, kind: a.kind, cx: a.x, cz: a.z, fish: a.fish };
 }
 
 /** Where an air strike goes: at goal near it, away from his own, else on to a team-mate. */
@@ -851,6 +890,7 @@ function stepAct(s: MatchState, p: Player) {
           strike(s, p);
           p.kick = null; p.think = 12;
           if (k.kind === Kick.Bicycle) { p.act = Act.Stagger; p.actT = 0; p.actLen = BIKE_DOWN; }
+          else if (k.fish) { p.act = Act.Stagger; p.actT = 0; p.actLen = FISH_DOWN; }
           else p.act = Act.None;
         }
         return;
@@ -860,7 +900,7 @@ function stepAct(s: MatchState, p: Player) {
         moveBody(s, p, b.vx + (tx - p.x) * 8, b.vz + (tz - p.z) * 8, false);
       } else moveBody(s, p, 0, 0, false);
       const fx = k.tx - p.x, fz = k.tz - p.z, fl = len(fx, fz);
-      if (fl > 0.1) face(p, fx / fl, fz / fl, 0.35);
+      if (fl > 0.1 && !k.heel) face(p, fx / fl, fz / fl, 0.35);
       if (p.actT >= p.actLen) { strike(s, p); p.act = Act.None; p.kick = null; p.think = 12; }
       return;
     }
@@ -908,6 +948,22 @@ function stepAct(s: MatchState, p: Player) {
       moveBody(s, p, 0, 0, false);
       return;
     case Act.Feint: {
+      if (p.feintSide === 0) {
+        // «Радуга»: the ball up over the man from behind his heel, and on after it.
+        const pace = FEINT_PACE * (p.actT < 6 ? 0.6 : 1.15);
+        p.vx = p.hx * pace; p.vz = p.hz * pace;
+        p.x = clamp(p.x + p.vx * TICK, -HALF_L + BODY_R, HALF_L - BODY_R);
+        p.z = clamp(p.z + p.vz * TICK, -HALF_W + BODY_R, HALF_W - BODY_R);
+        if (p.actT === RAINBOW_AT && b.owner === p.i && b.held < 0) {
+          b.vx = p.hx * RAINBOW_V; b.vz = p.hz * RAINBOW_V; b.vy = RAINBOW_VY;
+          b.y = Math.max(b.y, BALL_R + 0.02); b.owner = -1; b.to = -1; b.how = How.Rainbow;
+          touched(s, p);
+          p.touchCool = 30;
+          feintBeats(s, p, true);
+        }
+        if (p.actT >= p.actLen) { p.act = Act.None; p.think = 3; }
+        return;
+      }
       // Round the man: off to the side and on, the ball rolled along with his foot.
       const sd = p.feintSide;
       const ux = p.hx * 0.45 - p.hz * sd * 0.89, uz = p.hz * 0.45 + p.hx * sd * 0.89;
@@ -965,22 +1021,29 @@ function stepAct(s: MatchState, p: Player) {
   }
 }
 
-/** A trick on the ball: to his left (+1) or right (−1). */
+/** A trick on the ball: to his left (+1) or right (−1); a man square in front, close, and not
+ * in his own half: «радуга» over him (side 0). */
 function startFeint(s: MatchState, p: Player, side: number) {
   p.act = Act.Feint; p.actT = 0; p.actLen = FEINT_LEN; p.feintSide = side; p.tackleCool = 80;
+  if ((p.x * dirOf(p.team)) < -2) return;
+  for (const o of s.players) {
+    if (o.team === p.team || o.gk) continue;
+    const ox = o.x - p.x, oz = o.z - p.z, od = len(ox, oz);
+    if (od > 0.7 && od < 2.2 && (ox * p.hx + oz * p.hz) / od > 0.85) { p.feintSide = 0; return; }
+  }
 }
 
 /** The men close in front of him are sold it (or not): the ones sold are wrong-footed. */
-function feintBeats(s: MatchState, p: Player) {
+function feintBeats(s: MatchState, p: Player, rainbow = false) {
   let beat = 0;
   for (const o of s.players) {
     if (o.team === p.team || o.gk || o.act !== Act.None) continue;
     const dx = o.x - p.x, dz = o.z - p.z, d = len(dx, dz);
     if (d > 2.6) continue;
-    const chance = clamp(0.6 + (s.skill[p.team] - s.skill[o.team]) * 0.6, 0.25, 0.85);
+    const chance = clamp(0.6 + (s.skill[p.team] - s.skill[o.team]) * 0.6 + (rainbow ? 0.15 : 0), 0.25, 0.9);
     if (rnd(s) < chance) { o.act = Act.Stagger; o.actT = 0; o.actLen = FEINT_BEAT; beat += 1; }
   }
-  s.ev.push({ t: "feint", p: p.i, beat });
+  s.ev.push(rainbow ? { t: "feint", p: p.i, beat, rainbow } : { t: "feint", p: p.i, beat });
 }
 
 /** Goes to ground at where the ball will be in a moment. */
@@ -1054,6 +1117,13 @@ function tackleHits(s: MatchState, p: Player) {
     s.teams[p.team].tackles += 1;
     charge(s, p.team, POWER_TACKLE);
     s.ev.push({ t: "tackle", p: p.i, on: o ? o.i : -1, won: true });
+  } else if (o && len(o.vx, o.vz) > BARGE_PACE && rnd(s) < BARGE_CHANCE * Math.min(1, len(o.vx, o.vz) / 5)) {
+    // At full tilt he doesn't go down: a shoulder into the tackler, who is thrown back; the ball stays.
+    const l = len(o.vx, o.vz) || 1;
+    const side = (p.x - o.x) * -o.vz / l + (p.z - o.z) * o.vx / l > 0 ? 1 : -1;
+    p.vx = (o.vx / l) * 2 + (-o.vz / l) * side * 3; p.vz = (o.vz / l) * 2 + (o.vx / l) * side * 3;
+    p.act = Act.Knocked; p.actT = 0; p.actLen = BARGE_DOWN; p.kick = null;
+    s.ev.push({ t: "barge", p: o.i, on: p.i });
   } else {
     p.act = Act.Stagger; p.actT = 0; p.actLen = STAGGER_TICKS;
     s.ev.push({ t: "tackle", p: p.i, on: o ? o.i : -1, won: false });
