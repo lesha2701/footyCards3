@@ -663,6 +663,8 @@ class GameConfigOut(BaseModel):
     fergie_wolf_stars: int = 9
     fergie_girl_stars: int = 99
     fergie_penaldo_stars: int = 199
+    fergie_blonde_stars: int = 49
+    fergie_para_stars: int = 99
     fergie_kicks_per_match: int = 2
     zames_base_coins: int = 40
     zames_wave_coins: int = 20
@@ -1652,6 +1654,8 @@ class GameConfigUpdate(BaseModel):
     fergie_wolf_stars: Optional[int] = Field(default=None, ge=0)
     fergie_girl_stars: Optional[int] = Field(default=None, ge=0)
     fergie_penaldo_stars: Optional[int] = Field(default=None, ge=0)
+    fergie_blonde_stars: Optional[int] = Field(default=None, ge=0)
+    fergie_para_stars: Optional[int] = Field(default=None, ge=0)
     fergie_kicks_per_match: Optional[int] = Field(default=None, ge=0, le=10)
     zames_base_coins: Optional[int] = Field(default=None, ge=0)
     zames_wave_coins: Optional[int] = Field(default=None, ge=0)

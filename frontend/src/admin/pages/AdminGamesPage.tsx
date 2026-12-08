@@ -1292,6 +1292,8 @@ export default function AdminGamesPage() {
               {field("fergie_wolf_stars", "Волчата, звёзд (навсегда; 0 — не продаётся)")}
               {field("fergie_girl_stars", "Лючия, звёзд (навсегда; 0 — не продаётся)")}
               {field("fergie_penaldo_stars", "Пеналду, звёзд (навсегда; 0 — не продаётся)")}
+              {field("fergie_blonde_stars", "Блондинки, звёзд (навсегда; 0 — не продаётся)")}
+              {field("fergie_para_stars", "Десантники, звёзд (навсегда; 0 — не продаётся)")}
               {field("fergie_kicks_per_match", "Ударов с ноги в один матч, не больше")}
             </div>
           </AdminSection>

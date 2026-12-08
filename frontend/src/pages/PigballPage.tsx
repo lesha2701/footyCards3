@@ -105,7 +105,7 @@ export default function PigballPage() {
   const [buyingBreed, setBuyingBreed] = useState(false);
   const lockedBreeds: Partial<Record<Breed, number>> = status.data
     ? Object.fromEntries(Object.entries(status.data.breed_stars ?? {}).filter(([b]) => !(status.data.breeds ?? []).includes(b)))
-    : { wolves: 0, girls: 0, penaldo: 0 };
+    : { wolves: 0, girls: 0, penaldo: 0, blondes: 0, paras: 0 };
   const buyBreed = async (breed: Breed) => {
     if (!status.data || !(breed in (status.data.breed_stars ?? {}))) return;
     setBuyingBreed(true);
@@ -127,7 +127,7 @@ export default function PigballPage() {
   );
 }
 
-const BREED_NAMES: Partial<Record<Breed, string>> = { wolves: "Волчата", girls: "Лючия", penaldo: "Пеналду" };
+const BREED_NAMES: Partial<Record<Breed, string>> = { wolves: "Волчата", girls: "Лючия", penaldo: "Пеналду", blondes: "Блондинки", paras: "Десантники" };
 
 function rewardsOf(st: FergieStatus, onBuy: () => void, busy: boolean): Rewards {
   const bought = st.bonus_matches > 0 ? ` · куплено: ${st.bonus_matches}` : "";

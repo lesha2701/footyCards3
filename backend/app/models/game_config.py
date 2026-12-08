@@ -432,6 +432,8 @@ class GameConfig(TimestampMixin, Base):
     fergie_wolf_stars: Mapped[int] = mapped_column(Integer, default=9, nullable=False)
     fergie_girl_stars: Mapped[int] = mapped_column(Integer, default=99, nullable=False)
     fergie_penaldo_stars: Mapped[int] = mapped_column(Integer, default=199, nullable=False)
+    fergie_blonde_stars: Mapped[int] = mapped_column(Integer, default=49, nullable=False)
+    fergie_para_stars: Mapped[int] = mapped_column(Integer, default=99, nullable=False)
     # «Замес» (zames_service): the brawl runs on the phone; a finished run pays
     # a base fee plus a fee per cleared wave (waves capped by zames_max_waves).
     zames_base_coins: Mapped[int] = mapped_column(Integer, default=40, nullable=False)
