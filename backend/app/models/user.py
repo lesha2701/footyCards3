@@ -196,6 +196,9 @@ class User(TimestampMixin, Base):
     fergie_kicks: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # Paid «Хрюкбол» players bought for Stars, comma-separated breed codes ("wolves,girls").
     fergie_breeds: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    # «Хрюкбол» progress (fergie_progress.py): super goals by player, feats, tasks claimed,
+    # the league stage and cups, the day of the last trial match, skins bought.
+    fergie_progress: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     # «Замес» (zames_service)
     zames_rewarded_attempts_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     zames_attempts_reset_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

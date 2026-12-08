@@ -13,7 +13,7 @@ Keys: "calendar_catchup:<YYYY-MM-DD>", "cosmetic:<id>", "club_pass",
 "magic_run:<mode>:<YYYY-MM-DD>", "magic_retry:<run_id>", "magic_pack:1", "magic_heal:1",
 "lucky_board:1", "mascot_species:<id>", "mascot_food:<id>", "mascot_outfit:<id>",
 "mascot_background:<id>", "card_unbind:<user_card_id>", "pigball_match:1", "range_run:1", "zverobol_match:1", "arcade_match:1",
-"pigball_arena:<code>", "pigball_kick:1", "pigball_breed:<code>"."""
+"pigball_arena:<code>", "pigball_kick:1", "pigball_breed:<code>" (or "pigball_breed:gang"), "pigball_skin:<code>"."""
 import secrets
 from datetime import date
 from typing import Optional
@@ -57,6 +57,7 @@ LABELS = {
     "pigball_arena": "Хрюкбол: арена",
     "pigball_kick": "Хрюкбол: удар с ноги",
     "pigball_breed": "Хрюкбол: игрок",
+    "pigball_skin": "Хрюкбол: наряд",
     "range_run": "Мимолёт: ещё заход",
     "zverobol_match": "Зверобол: ещё матч",
     "arcade_match": "Аркада 4 на 4: ещё матч",
@@ -210,7 +211,11 @@ async def validate(db: AsyncSession, invoice: StarsInvoice) -> tuple[bool, str]:
     if kind == "pigball_breed":
         from app.services import fergie_service
 
-        return await fergie_service.validate_breed_stars(db, arg, invoice.stars_amount)
+        return await fergie_service.validate_breed_stars(db, arg, invoice.stars_amount, invoice.user_id)
+    if kind == "pigball_skin":
+        from app.services import fergie_service
+
+        return await fergie_service.validate_skin_stars(db, arg, invoice.stars_amount)
     if kind == "range_run":
         from app.services import target_range_service
 
@@ -354,6 +359,10 @@ async def deliver(
         from app.services import fergie_service
 
         return await fergie_service.deliver_breed_stars(db, user, arg)
+    if kind == "pigball_skin":
+        from app.services import fergie_service
+
+        return await fergie_service.deliver_skin_stars(db, user, arg)
     if kind == "range_run":
         from app.services import target_range_service
 

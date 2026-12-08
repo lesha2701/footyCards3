@@ -434,6 +434,15 @@ class GameConfig(TimestampMixin, Base):
     fergie_penaldo_stars: Mapped[int] = mapped_column(Integer, default=199, nullable=False)
     fergie_blonde_stars: Mapped[int] = mapped_column(Integer, default=49, nullable=False)
     fergie_para_stars: Mapped[int] = mapped_column(Integer, default=99, nullable=False)
+    # «Вся банда»: every paid player not yet owned, at this % of their prices together.
+    fergie_gang_pct: Mapped[int] = mapped_column(Integer, default=70, nullable=False)
+    # New Year hats on one's own side, ⭐ (sold only while «Зимняя сказка» runs; 0 = not sold).
+    fergie_xmas_stars: Mapped[int] = mapped_column(Integer, default=49, nullable=False)
+    # The league's cup (seven wins): coins, once a week; a task's tier k pays k × fergie_task_coins.
+    fergie_cup_coins: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
+    fergie_task_coins: Mapped[int] = mapped_column(Integer, default=50, nullable=False)
+    # Free matches a day with a paid player one doesn't own (0 = off).
+    fergie_trial_matches: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     # «Замес» (zames_service): the brawl runs on the phone; a finished run pays
     # a base fee plus a fee per cleared wave (waves capped by zames_max_waves).
     zames_base_coins: Mapped[int] = mapped_column(Integer, default=40, nullable=False)

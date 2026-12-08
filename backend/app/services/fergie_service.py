@@ -28,7 +28,14 @@ Paid players (looks and a super strike of their own, the same rules for everyone
 cubs `fergie_wolf_stars` ⭐, «Лючия» `fergie_girl_stars` ⭐, «Пеналду» `fergie_penaldo_stars` ⭐, the blondes
 `fergie_blonde_stars` ⭐ and the paratroopers `fergie_para_stars` ⭐,
 each bought once (shop_product "pigball_breed:<code>") into `users.fergie_breeds`; the client
-puts only the owned ones into the player's own lineup (the rivals may be anyone).
+puts only the owned ones into the player's own lineup (the rivals may be anyone). «Вся банда»
+(shop_product "pigball_breed:gang") is every one not owned yet at `fergie_gang_pct` % of their
+prices; one paid player a day plays free for a match (`fergie_progress.trial_breed`).
+
+Skins (looks only): the New Year hats on one's own side, `fergie_xmas_stars` ⭐, sold only while
+«Зимняя сказка» runs (shop_product "pigball_skin:xmas"), kept in the progress JSON.
+
+Progress — counters, tasks by player, the league and its cup: `fergie_progress.py`.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -41,7 +48,9 @@ from app.core.timeutil import ensure_aware, local_today
 from app.models.enums import GameSessionStatus, GameType, TransactionType
 from app.models.game import GameSession
 from app.models.user import User
-from app.schemas.game import FergieFinishIn, FergieFinishOut, FergieStartOut, FergieStatusOut
+from app.schemas.game import FergieFinishIn, FergieFinishOut, FergieStartIn, FergieStartOut, FergieStatusOut, FergieTaskClaimOut
+from app.services import fergie_progress as prog
+from app.services import winter_service
 from app.services.club_pass_service import extra_rewarded_attempts
 from app.services.game_config_service import get_config
 from app.services.wallet_service import credit_coins, lock_user_for_update
@@ -108,7 +117,20 @@ async def status(db: AsyncSession, user: User) -> FergieStatusOut:
         arena_stars=_arena_prices(config), arenas=owned_arenas(user),
         breed_stars=_breed_prices(config), breeds=owned_breeds(user),
         kicks=user.fergie_kicks, kick_stars=config.fergie_kick_stars, kicks_per_match=config.fergie_kicks_per_match,
+        **_progress_view(user, config),
     )
+
+
+def _progress_view(user: User, config) -> dict:
+    p = prog.progress_of(user)
+    owned = owned_breeds(user)
+    trial, trial_left = prog.trial_breed(p, owned, _breed_prices(config), config.fergie_trial_matches > 0)
+    return {
+        "goals": p["goals"], "feats": p["feats"], "tasks": prog.tasks(p, config.fergie_task_coins),
+        "league": prog.league_view(p), "cup_coins": config.fergie_cup_coins,
+        "trial_breed": trial, "trial_left": trial_left,
+        "gang_stars": _gang_price(config, owned), "skin_stars": _skin_prices(config), "skins": p["skins"],
+    }
 
 
 def _taken_kicks(session: GameSession) -> int:
@@ -116,9 +138,18 @@ def _taken_kicks(session: GameSession) -> int:
     return int(state.get("kicks") or 0)
 
 
-async def start(db: AsyncSession, user: User) -> FergieStartOut:
+async def start(db: AsyncSession, user: User, body: FergieStartIn | None = None) -> FergieStartOut:
     config = await get_config(db)
+    body = body or FergieStartIn()
     locked = await lock_user_for_update(db, user.id)
+    p = prog.progress_of(locked)
+    if body.trial:
+        # Today's free paid player: once a day, and only that one.
+        trial, left = prog.trial_breed(p, owned_breeds(locked), _breed_prices(config), config.fergie_trial_matches > 0)
+        if body.trial != trial or not left:
+            raise ConflictError("Пробный матч этим игроком сегодня уже сыгран")
+        prog.use_trial(p)
+        prog.save(locked, p)
     _ensure_daily_reset(db, locked)
     # Walked out of the last one: it stays unplayed (and a bought one goes back).
     stale = (await db.execute(
@@ -148,6 +179,11 @@ async def start(db: AsyncSession, user: User) -> FergieStartOut:
     state: dict = {}
     if bonus:
         state["bonus"] = True
+    league_stage = prog.league_view(p)["stage"] if body.league else None
+    if league_stage is not None:
+        state["league"] = league_stage
+    if body.trial:
+        state["trial"] = body.trial
     if kicks:
         state["kicks"] = kicks
     session = GameSession(
@@ -157,7 +193,7 @@ async def start(db: AsyncSession, user: User) -> FergieStartOut:
     db.add(session)
     db.add(locked)
     await db.commit()
-    return FergieStartOut(session_id=session.id, bonus=bonus, kicks=kicks)
+    return FergieStartOut(session_id=session.id, bonus=bonus, kicks=kicks, league_stage=league_stage, trial=body.trial)
 
 
 async def finish(db: AsyncSession, user: User, session_id: int, body: FergieFinishIn | None = None) -> FergieFinishOut:
@@ -180,9 +216,24 @@ async def finish(db: AsyncSession, user: User, session_id: int, body: FergieFini
         raise ConflictError("Матч ещё не мог закончиться")
 
     _ensure_daily_reset(db, locked)
+    body = body or FergieFinishIn()
     # The kicks not used go back.
     taken = _taken_kicks(session)
-    locked.fergie_kicks += taken - min(taken, (body or FergieFinishIn()).kicks_used)
+    locked.fergie_kicks += taken - min(taken, body.kicks_used)
+    # The counters, and the league if it was a league match (the stage it was started at).
+    p = prog.progress_of(locked)
+    prog.record_feats(p, body.supers, body.feats)
+    state = session.server_state if isinstance(session.server_state, dict) else {}
+    cup, cup_coins, league_stage = False, 0, None
+    if state.get("league") is not None and int(state["league"]) == prog.league_view(p)["stage"]:
+        cup, cup_coins = prog.league_result(p, body.won, config.fergie_cup_coins)
+        league_stage = prog.league_view(p)["stage"]
+    prog.save(locked, p)
+    if cup_coins > 0 and not locked.game_rewards_blocked:
+        await credit_coins(
+            db, locked, cup_coins, TransactionType.game_reward,
+            "Хрюкбол: кубок лиги", related_object_type="game_session", related_object_id=session.id,
+        )
     bought = isinstance(session.server_state, dict) and bool(session.server_state.get("bonus"))
     capped = False
     if not bought:
@@ -209,7 +260,32 @@ async def finish(db: AsyncSession, user: User, session_id: int, body: FergieFini
     db.add(locked)
     await db.commit()
     await db.refresh(locked)
-    return FergieFinishOut(reward_coins=reward, new_balance=locked.balance, daily_cap_reached=capped, bonus_matches=locked.fergie_bonus_matches, kicks=locked.fergie_kicks)
+    return FergieFinishOut(
+        reward_coins=reward, new_balance=locked.balance, daily_cap_reached=capped, bonus_matches=locked.fergie_bonus_matches,
+        kicks=locked.fergie_kicks, league_stage=league_stage, cup=cup, cup_coins=cup_coins if not locked.game_rewards_blocked else 0,
+    )
+
+
+async def claim_task(db: AsyncSession, user: User, breed: str) -> FergieTaskClaimOut:
+    """The next tier of a player's task, if its goals are reached."""
+    config = await get_config(db)
+    locked = await lock_user_for_update(db, user.id)
+    p = prog.progress_of(locked)
+    coins = prog.claim_task(p, breed, config.fergie_task_coins)
+    if coins < 0:
+        raise NotFoundError("Такого задания нет")
+    if coins == 0:
+        raise ConflictError("Задание ещё не выполнено")
+    prog.save(locked, p)
+    if not locked.game_rewards_blocked:
+        await credit_coins(
+            db, locked, coins, TransactionType.game_reward, "Хрюкбол: задание",
+            related_object_type="pigball_task", related_object_id=None,
+        )
+    db.add(locked)
+    await db.commit()
+    await db.refresh(locked)
+    return FergieTaskClaimOut(reward_coins=coins if not locked.game_rewards_blocked else 0, new_balance=locked.balance, tasks=prog.tasks(p, config.fergie_task_coins))
 
 
 # --- a rewarded match for Stars (shop_product "pigball_match:1") ---
@@ -348,6 +424,14 @@ def owned_breeds(user: User) -> list[str]:
 async def breed_order(db: AsyncSession, user: User, breed: str) -> tuple[str, int, str, str]:
     """(product, stars, title, description) for shop_product_service.create_invoice."""
     config = await get_config(db)
+    if breed == "gang":
+        stars = _gang_price(config, owned_breeds(user))
+        if stars <= 0:
+            raise ConflictError("«Вся банда» сейчас не продаётся")
+        return (
+            "pigball_breed:gang", stars, "Хрюкбол: «Вся банда»",
+            f"«Хрюкбол»: все платные игроки, которых у тебя ещё нет, навсегда — со скидкой {100 - config.fergie_gang_pct}%.",
+        )
     stars = _breed_prices(config).get(breed)
     if stars is None:
         raise NotFoundError("Такого игрока в продаже нет")
@@ -360,10 +444,15 @@ async def breed_order(db: AsyncSession, user: User, breed: str) -> tuple[str, in
     )
 
 
-async def validate_breed_stars(db: AsyncSession, breed: str, stars_amount: int) -> tuple[bool, str]:
+async def validate_breed_stars(db: AsyncSession, breed: str, stars_amount: int, user_id: int | None = None) -> tuple[bool, str]:
     """Pre-checkout: the player is on sale at this price (owning one already is let through:
-    delivery is a no-op then, never a lost payment refused late)."""
+    delivery is a no-op then, never a lost payment refused late). «Вся банда» is checked against
+    the invoice's price only (its price is the buyer's own; a player bought meanwhile is no loss)."""
     config = await get_config(db)
+    if breed == "gang":
+        if config.fergie_gang_pct <= 0 or not _breed_prices(config):
+            return False, "«Вся банда» сейчас не продаётся"
+        return True, ""
     stars = _breed_prices(config).get(breed)
     if stars is None:
         return False, "Этот игрок сейчас не продаётся"
@@ -377,8 +466,69 @@ async def deliver_breed_stars(db: AsyncSession, user: User, breed: str) -> dict:
     invoice's row lock and commits."""
     locked = await lock_user_for_update(db, user.id)
     owned = owned_breeds(locked)
-    if breed in BREED_NAMES and breed not in owned:
-        owned.append(breed)
+    for code in (list(BREED_NAMES) if breed == "gang" else [breed]):
+        if code in BREED_NAMES and code not in owned:
+            owned.append(code)
+    if ",".join(owned) != (locked.fergie_breeds or ""):
         locked.fergie_breeds = ",".join(owned)
         db.add(locked)
     return {"kind": "pigball_breed", "breed": breed, "breeds": owned}
+
+
+# --- «Вся банда» (shop_product "pigball_breed:gang") ---
+
+def _gang_price(config, owned: list[str]) -> int:
+    """Every paid player on sale and not owned, at fergie_gang_pct % (0: fewer than two left)."""
+    left = [stars for code, stars in _breed_prices(config).items() if code not in owned]
+    if len(left) < 2 or config.fergie_gang_pct <= 0:
+        return 0
+    return max(1, (sum(left) * config.fergie_gang_pct + 99) // 100)
+
+
+# --- skins for Stars (shop_product "pigball_skin:<code>") ---
+
+SKIN_NAMES = {"xmas": "Новогодние колпаки"}
+
+
+def _skin_prices(config) -> dict[str, int]:
+    """The skins on sale now: the hats only while «Зимняя сказка» runs."""
+    prices = {}
+    if config.fergie_xmas_stars > 0 and winter_service.is_active(config):
+        prices["xmas"] = config.fergie_xmas_stars
+    return prices
+
+
+async def skin_order(db: AsyncSession, user: User, skin: str) -> tuple[str, int, str, str]:
+    config = await get_config(db)
+    stars = _skin_prices(config).get(skin)
+    if stars is None:
+        raise NotFoundError("Такого наряда сейчас в продаже нет")
+    if skin in prog.progress_of(user)["skins"]:
+        raise ConflictError("Этот наряд уже твой")
+    name = SKIN_NAMES[skin]
+    return (
+        f"pigball_skin:{skin}", stars, f"Хрюкбол: «{name}»",
+        f"«Хрюкбол»: «{name}» на всю твою команду навсегда. Только вид, на награды не влияет.",
+    )
+
+
+async def validate_skin_stars(db: AsyncSession, skin: str, stars_amount: int) -> tuple[bool, str]:
+    config = await get_config(db)
+    stars = _skin_prices(config).get(skin)
+    if stars is None:
+        return False, "Этот наряд сейчас не продаётся"
+    if stars != stars_amount:
+        return False, "Цена изменилась — открой покупку заново"
+    return True, ""
+
+
+async def deliver_skin_stars(db: AsyncSession, user: User, skin: str) -> dict:
+    """Paid: the skin is the player's for good (idempotent). The caller holds the invoice's row
+    lock and commits."""
+    locked = await lock_user_for_update(db, user.id)
+    p = prog.progress_of(locked)
+    if skin in SKIN_NAMES and skin not in p["skins"]:
+        p["skins"].append(skin)
+        prog.save(locked, p)
+        db.add(locked)
+    return {"kind": "pigball_skin", "skin": skin, "skins": p["skins"]}

@@ -43,7 +43,9 @@ from app.schemas.game import (
     OtvetkaStartOut,
     FergieFinishIn,
     FergieFinishOut,
+    FergieStartIn,
     FergieStartOut,
+    FergieTaskClaimOut,
     FergieStatusOut,
     ZverobolFinishOut,
     ArcadeFinishOut,
@@ -464,9 +466,21 @@ async def fergie_kick_stars(db: AsyncSession = Depends(get_db), user: User = Dep
 
 
 @router.post("/fergie-time/start", response_model=FergieStartOut)
-async def fergie_start(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def fergie_start(body: FergieStartIn | None = None, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"fergie_start:{user.id}", max_calls=20, window_seconds=60)
-    return await fergie_service.start(db, user)
+    return await fergie_service.start(db, user, body)
+
+
+@router.post("/fergie-time/tasks/{breed}/claim", response_model=FergieTaskClaimOut)
+async def fergie_task_claim(breed: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"fergie_task:{user.id}", max_calls=20, window_seconds=60)
+    return await fergie_service.claim_task(db, user, breed)
+
+
+@router.post("/fergie-time/skin-invoice/{skin}", response_model=StarsInvoiceCreateOut)
+async def fergie_skin_stars(skin: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"fergie_stars:{user.id}", max_calls=10, window_seconds=60)
+    return await shop_product_service.create_invoice(db, user, *await fergie_service.skin_order(db, user, skin))
 
 
 @router.post("/fergie-time/{session_id}/finish", response_model=FergieFinishOut)

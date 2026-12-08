@@ -1294,6 +1294,11 @@ export default function AdminGamesPage() {
               {field("fergie_penaldo_stars", "Пеналду, звёзд (навсегда; 0 — не продаётся)")}
               {field("fergie_blonde_stars", "Блондинки, звёзд (навсегда; 0 — не продаётся)")}
               {field("fergie_para_stars", "Десантники, звёзд (навсегда; 0 — не продаётся)")}
+              {field("fergie_gang_pct", "«Вся банда»: % от суммы цен некупленных игроков")}
+              {field("fergie_xmas_stars", "Новогодние колпаки, звёзд (только в «Зимнюю сказку»; 0 — не продаются)")}
+              {field("fergie_cup_coins", "Кубок лиги (7 побед), монет — раз в неделю")}
+              {field("fergie_task_coins", "Задание на персонажа: монет за ступень (2-я ×2, 3-я ×3)")}
+              {field("fergie_trial_matches", "Пробный матч платным игроком в день (0 — выкл., 1 — вкл.)")}
               {field("fergie_kicks_per_match", "Ударов с ноги в один матч, не больше")}
             </div>
           </AdminSection>

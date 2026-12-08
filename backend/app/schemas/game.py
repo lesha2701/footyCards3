@@ -603,6 +603,26 @@ class FergieStatusOut(BaseModel):
     kicks: int = 0
     kick_stars: int = 0
     kicks_per_match: int = 0
+    # Progress (fergie_progress.py): super goals by player, feats, the tasks, the league.
+    goals: dict[str, int] = {}
+    feats: dict[str, int] = {}
+    tasks: list[dict] = []
+    league: dict = {}
+    cup_coins: int = 0
+    # Today's free paid player and whether its match is still to play.
+    trial_breed: Optional[str] = None
+    trial_left: bool = False
+    # «Вся банда»: every paid player not owned, for this many ⭐ (0: not sold / nothing left).
+    gang_stars: int = 0
+    # Skins on sale now (⭐) and the ones owned.
+    skin_stars: dict[str, int] = {}
+    skins: list[str] = []
+
+
+class FergieStartIn(BaseModel):
+    # A league match (its rival by the stage), and/or today's trial player in the lineup.
+    league: bool = False
+    trial: Optional[str] = Field(default=None, max_length=16)
 
 
 class FergieStartOut(BaseModel):
@@ -611,11 +631,19 @@ class FergieStartOut(BaseModel):
     bonus: bool = False
     # Bought kicks this match may use (taken off the player's; the unused come back at the end).
     kicks: int = 0
+    # A league match: the stage it is played at (0-based).
+    league_stage: Optional[int] = None
+    trial: Optional[str] = None
 
 
 class FergieFinishIn(BaseModel):
     # How many of the match's kicks were used (the rest go back).
     kicks_used: int = Field(default=0, ge=0, le=100)
+    # What the phone says of the match (capped on the server; nothing pays by the score but the
+    # league's cup, once a week): won, super goals by engine breed code, feats.
+    won: bool = False
+    supers: dict[str, int] = Field(default_factory=dict, max_length=12)
+    feats: dict[str, int] = Field(default_factory=dict, max_length=12)
 
 
 class FergieFinishOut(BaseModel):
@@ -624,6 +652,16 @@ class FergieFinishOut(BaseModel):
     daily_cap_reached: bool
     bonus_matches: int = 0
     kicks: int = 0
+    # A league match: the stage now (0 again after the cup), the cup won now and its coins.
+    league_stage: Optional[int] = None
+    cup: bool = False
+    cup_coins: int = 0
+
+
+class FergieTaskClaimOut(BaseModel):
+    reward_coins: int
+    new_balance: int
+    tasks: list[dict] = []
 
 
 # --- «Зверобол» ---

@@ -3,8 +3,8 @@ import { useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { fetchMyProfile } from "@/api/profile";
-import { createFergieArenaInvoice, createFergieBreedInvoice, createPigballDuel, joinPigballDuel, createFergieKickInvoice, createFergieStarsInvoice, fetchFergieStatus, finishFergieTime, startFergieTime, type FergieStatus } from "@/api/games";
-import PigballGame, { type DuelHooks, type Rewards } from "@/components/pigball/PigballGame";
+import { claimPigballTask, createFergieArenaInvoice, createFergieBreedInvoice, createFergieSkinInvoice, createPigballDuel, joinPigballDuel, createFergieKickInvoice, createFergieStarsInvoice, fetchFergieStatus, finishFergieTime, startFergieTime, type FergieStatus } from "@/api/games";
+import PigballGame, { type DuelHooks, type KickOff, type MatchReport, type ProgressHooks, type Rewards } from "@/components/pigball/PigballGame";
 import type { Breed } from "@/components/pigball/squad";
 import type { Arena } from "@/components/pigball/stadium";
 import { payShopWithStars } from "@/lib/shopStars";
@@ -30,23 +30,32 @@ export default function PigballPage() {
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: STATUS_KEY });
 
-  const kickOff = () => {
+  const league = useRef(false);
+  const kickOff = (o: KickOff) => {
     setReward(null);
-    const started = startFergieTime().then((r) => r, () => null);
+    league.current = o.league;
+    // Today's trial already played (another tab): the match is played all the same, without it.
+    const started = startFergieTime({ league: o.league, trial: o.trial })
+      .catch(() => (o.trial ? startFergieTime({ league: o.league }) : Promise.reject(new Error("no start"))))
+      .then((r) => r, () => null);
     session.current = started.then((r) => r?.session_id ?? null);
     void session.current.then(refresh);
     return started.then((r) => r?.kicks ?? 0);
   };
-  const fullTime = (kicksUsed: number) => {
+  const fullTime = (kicksUsed: number, report?: MatchReport) => {
     void session.current.then(async (id) => {
       if (id === null) {
         setReward("Этот матч без награды");
         return;
       }
       try {
-        const done = await finishFergieTime(id, kicksUsed);
+        const done = await finishFergieTime(id, kicksUsed, report);
         updateBalance(done.new_balance);
-        setReward(done.reward_coins > 0 ? `+${done.reward_coins} монет` : done.daily_cap_reached ? "Наградные матчи на сегодня закончились" : null);
+        const coins = done.reward_coins > 0 ? `+${done.reward_coins} монет` : done.daily_cap_reached ? "Наградные матчи на сегодня закончились" : null;
+        let lg: string | null = null;
+        if (done.cup) lg = done.cup_coins ? `🏆 Кубок лиги! +${done.cup_coins} монет` : "🏆 Кубок лиги! (награда за кубок на этой неделе уже была)";
+        else if (league.current && done.league_stage != null) lg = report?.won ? `Лига: победа! Дальше матч ${done.league_stage + 1}` : "Лига: соперник прошёл дальше — попробуй ещё раз";
+        setReward([lg, coins].filter(Boolean).join(" · ") || null);
       } catch {
         setReward("Награду за матч получить не удалось");
         return;
@@ -121,6 +130,52 @@ export default function PigballPage() {
     }
   };
 
+  // Progress: tasks claimed here; «Вся банда» and the hats bought here.
+  const [claiming, setClaiming] = useState(false);
+  const claim = async (breed: string) => {
+    setClaiming(true);
+    try {
+      const r = await claimPigballTask(breed);
+      updateBalance(r.new_balance);
+      setReward(`Задание выполнено: +${r.reward_coins} монет`);
+    } catch (e) {
+      setReward(e instanceof Error ? e.message : "Не удалось забрать награду");
+    } finally {
+      setClaiming(false);
+      refresh();
+    }
+  };
+  const buyGang = async () => {
+    setBuyingBreed(true);
+    try {
+      if ((await payShopWithStars(() => createFergieBreedInvoice("gang"))) === "paid") setReward("🎉 Вся банда в твоём составе — нажимай на игроков и выбирай!");
+    } catch (e) {
+      setReward(e instanceof Error ? e.message : "Покупка не прошла");
+    } finally {
+      setBuyingBreed(false);
+      refresh();
+    }
+  };
+  const buyHats = async () => {
+    setBuyingBreed(true);
+    try {
+      if ((await payShopWithStars(() => createFergieSkinInvoice("xmas"))) === "paid") setReward("🎅 Колпаки твои — твоя команда выйдет в них!");
+    } catch (e) {
+      setReward(e instanceof Error ? e.message : "Покупка не прошла");
+    } finally {
+      setBuyingBreed(false);
+      refresh();
+    }
+  };
+  const progress: ProgressHooks | undefined = st?.league && st.tasks ? {
+    league: { stage: st.league.stage, size: st.league.size, cups: st.league.cups, cupCoins: st.cup_coins ?? 0, cupPaid: st.league.cup_paid_this_week },
+    tasks: st.tasks, feats: st.feats ?? {}, onClaim: (b) => void claim(b), claiming,
+    trial: st.trial_left && st.trial_breed ? (st.trial_breed as Breed) : null,
+    gang: st.gang_stars ? { stars: st.gang_stars, onBuy: () => void buyGang() } : null,
+    hats: (st.skins ?? []).includes("xmas") ? { owned: true, stars: 0, onBuy: () => undefined }
+      : st.skin_stars?.xmas ? { owned: false, stars: st.skin_stars.xmas, onBuy: () => void buyHats() } : null,
+  } : undefined;
+
   // «С другом»: the invite link opens this page with ?duel=<code>.
   const [params] = useSearchParams();
   const user = useAuthStore((s) => s.user);
@@ -139,7 +194,7 @@ export default function PigballPage() {
     <PigballGame onExit={() => navigate("/play")} onKickOff={kickOff} onFullTime={fullTime} reward={reward}
       rewards={status.data ? rewardsOf(status.data, buy, buying) : undefined} kicks={kicks}
       locked={locked} onBuyArena={(a) => void buyArena(a)} arenaBusy={buyingArena}
-      lockedBreeds={lockedBreeds} onBuyBreed={(b) => void buyBreed(b)} breedBusy={buyingBreed} duel={duel} />
+      lockedBreeds={lockedBreeds} onBuyBreed={(b) => void buyBreed(b)} breedBusy={buyingBreed} duel={duel} progress={progress} />
   );
 }
 

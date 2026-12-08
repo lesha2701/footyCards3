@@ -382,3 +382,133 @@ async def test_a_price_of_zero_takes_a_player_off_sale(db_session):
     with pytest.raises(NotFoundError):
         await fergie_service.breed_order(db_session, user, "penaldo")
     assert (await fergie_service.validate_breed_stars(db_session, "penaldo", 199))[0] is False
+
+
+async def _finish(db, user, body: FergieFinishIn, **start):
+    from app.schemas.game import FergieStartIn
+
+    out = await fergie_service.start(db, user, FergieStartIn(**start))
+    session = await db.get(GameSession, out.session_id)
+    session.created_at = session.created_at - timedelta(seconds=fergie_service.MIN_SECONDS + 1)
+    await db.commit()
+    return out, await fergie_service.finish(db, user, out.session_id, body)
+
+
+@pytest.mark.asyncio
+async def test_super_goals_are_counted_by_player_capped_a_match_and_tasks_pay_each_tier_once(db_session):
+    from app.services import fergie_progress as prog
+
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_task_coins, config.fergie_hourly_limit, config.fergie_daily_limit = 50, 50, 50
+    await db_session.commit()
+    # Engine code 8 = the paratroopers; 99 a match is not believed.
+    await _finish(db_session, user, FergieFinishIn(supers={"8": 2, "0": 1}, feats={"bicycle": 1, "rainbow": 99}))
+    status = await fergie_service.status(db_session, user)
+    assert status.goals == {"paras": 2, "pigs": 1}
+    assert status.feats == {"bicycle": 1, "rainbow": prog.MAX_FEAT}
+    await _finish(db_session, user, FergieFinishIn(supers={"8": 50}))
+    assert (await fergie_service.status(db_session, user)).goals["paras"] == 2 + prog.MAX_SUPERS
+    paras = next(t for t in (await fergie_service.status(db_session, user)).tasks if t["breed"] == "paras")
+    assert paras["claimable"] and paras["reward"] == 50 and paras["super"] == "Десант"
+    balance = (await db_session.get(User, user.id)).balance
+    out = await fergie_service.claim_task(db_session, user, "paras")
+    assert out.reward_coins == 50 and out.new_balance == balance + 50
+    # The next tier (10 goals) isn't reached yet.
+    with pytest.raises(ConflictError):
+        await fergie_service.claim_task(db_session, user, "paras")
+    with pytest.raises(NotFoundError):
+        await fergie_service.claim_task(db_session, user, "dragons")
+
+
+@pytest.mark.asyncio
+async def test_the_league_moves_on_by_wins_and_its_cup_pays_once_a_week(db_session):
+    from app.services import fergie_progress as prog
+
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_cup_coins, config.fergie_hourly_limit, config.fergie_daily_limit = 300, 50, 50
+    await db_session.commit()
+    start, out = await _finish(db_session, user, FergieFinishIn(won=False), league=True)
+    assert start.league_stage == 0 and out.league_stage == 0 and not out.cup
+    # A match not started as a league one doesn't move it.
+    _, out = await _finish(db_session, user, FergieFinishIn(won=True))
+    assert out.league_stage is None
+    for stage in range(1, prog.LEAGUE_SIZE):
+        _, out = await _finish(db_session, user, FergieFinishIn(won=True), league=True)
+        assert out.league_stage == stage
+    balance = (await db_session.get(User, user.id)).balance
+    _, out = await _finish(db_session, user, FergieFinishIn(won=True), league=True)
+    assert out.cup and out.cup_coins == 300 and out.league_stage == 0
+    assert out.new_balance == balance + 300 + out.reward_coins
+    league = (await fergie_service.status(db_session, user)).league
+    assert league["cups"] == 1 and league["cup_paid_this_week"]
+    # A second cup the same week: counted, not paid.
+    for _ in range(prog.LEAGUE_SIZE):
+        _, out = await _finish(db_session, user, FergieFinishIn(won=True), league=True)
+    assert out.cup and out.cup_coins == 0
+    assert (await fergie_service.status(db_session, user)).league["cups"] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_paid_player_plays_free_once_a_day(db_session):
+    user = await _user(db_session)
+    status = await fergie_service.status(db_session, user)
+    assert status.trial_breed in status.breed_stars and status.trial_left
+    out, _ = await _finish(db_session, user, FergieFinishIn(), trial=status.trial_breed)
+    assert out.trial == status.trial_breed
+    assert not (await fergie_service.status(db_session, user)).trial_left
+    from app.schemas.game import FergieStartIn
+    with pytest.raises(ConflictError):
+        await fergie_service.start(db_session, user, FergieStartIn(trial=status.trial_breed))
+    # Owning them all: no trial.
+    await fergie_service.deliver_breed_stars(db_session, user, "gang")
+    await db_session.commit()
+    assert (await fergie_service.status(db_session, user)).trial_breed is None
+
+
+@pytest.mark.asyncio
+async def test_the_whole_gang_is_every_player_not_owned_at_a_discount(db_session):
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_gang_pct = 70
+    await db_session.commit()
+    assert (await fergie_service.status(db_session, user)).gang_stars == (455 * 70 + 99) // 100
+    await fergie_service.deliver_breed_stars(db_session, user, "penaldo")
+    await db_session.commit()
+    product, stars, title, _ = await fergie_service.breed_order(db_session, user, "gang")
+    assert product == "pigball_breed:gang" and stars == (256 * 70 + 99) // 100 and "Вся банда" in title
+    assert await fergie_service.validate_breed_stars(db_session, "gang", stars, user.id) == (True, "")
+    out = await fergie_service.deliver_breed_stars(db_session, user, "gang")
+    await db_session.commit()
+    assert sorted(out["breeds"]) == sorted(fergie_service.BREED_NAMES)
+    status = await fergie_service.status(db_session, user)
+    assert status.gang_stars == 0
+    with pytest.raises(ConflictError):
+        await fergie_service.breed_order(db_session, user, "gang")
+
+
+@pytest.mark.asyncio
+async def test_new_year_hats_are_sold_only_while_the_winter_event_runs(db_session):
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    now = datetime.now(timezone.utc)
+    config.fergie_xmas_stars, config.winter_enabled = 49, True
+    config.winter_starts_at, config.winter_ends_at = now + timedelta(days=1), now + timedelta(days=10)
+    await db_session.commit()
+    assert (await fergie_service.status(db_session, user)).skin_stars == {}
+    with pytest.raises(NotFoundError):
+        await fergie_service.skin_order(db_session, user, "xmas")
+    assert (await fergie_service.validate_skin_stars(db_session, "xmas", 49))[0] is False
+    config.winter_starts_at = now - timedelta(days=1)
+    await db_session.commit()
+    assert (await fergie_service.status(db_session, user)).skin_stars == {"xmas": 49}
+    assert (await fergie_service.skin_order(db_session, user, "xmas"))[:2] == ("pigball_skin:xmas", 49)
+    assert await fergie_service.validate_skin_stars(db_session, "xmas", 49) == (True, "")
+    await fergie_service.deliver_skin_stars(db_session, user, "xmas")
+    await fergie_service.deliver_skin_stars(db_session, user, "xmas")
+    await db_session.commit()
+    assert (await fergie_service.status(db_session, user)).skins == ["xmas"]
+    with pytest.raises(ConflictError):
+        await fergie_service.skin_order(db_session, user, "xmas")
+    assert shop_product_service.LABELS["pigball_skin"] == "Хрюкбол: наряд"

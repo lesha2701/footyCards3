@@ -10,6 +10,7 @@ import { Act, BALL_R, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA
 import { aimedMate, attacking, createMatch, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
 
 import { Anim } from "./anim";
+import { jointAt, type Baked } from "./baked";
 import * as say from "./commentary";
 import { waveReach } from "@/lib/pigball/traps";
 import type { MatchAssets } from "./assets";
@@ -191,6 +192,14 @@ export class MatchGame {
   private readonly ballShadow: THREE.Mesh;
   /** The wave's water over the pitch (the beach). */
   private water: THREE.Mesh | null = null;
+  /** Each man's model size and whether he is the old cartoon pig (a big head): for the hats. */
+  private readonly sizeOf: number[] = Array.from({ length: PEOPLE }, () => 1);
+  private readonly cartoonOf: boolean[] = Array.from({ length: PEOPLE }, () => false);
+  /** New Year hats on our side (`wearHats`), by man (null: none). */
+  private hats: (THREE.Group | null)[] = [];
+  private readonly baked: Baked;
+  private headBone = -1;
+  private readonly hatAt = new THREE.Vector3();
   private foam: THREE.Mesh | null = null;
   private readonly marker: THREE.Mesh;
   private readonly arrow: THREE.Mesh;
@@ -265,11 +274,12 @@ export class MatchGame {
       const model = people ?? assets;
       const squad = makeSquad(model.near, model.far, assets.baked, people?.map ?? assets.map, people?.hairMap ?? assets.hairMap, looks(breed, setup.seed, !!people?.hq), breed, !people, people?.scale ?? 1);
       this.squads.push(squad);
-      for (let i = 0; i < PEOPLE; i++) if (breedOf(i) === breed) this.squadOf[i] = squad;
+      for (let i = 0; i < PEOPLE; i++) if (breedOf(i) === breed) { this.squadOf[i] = squad; this.sizeOf[i] = people?.scale ?? 1; this.cartoonOf[i] = !people; }
       this.scene.add(squad.group);
     }
     setOinks(Array.from({ length: PEOPLE }, (_, i) => breedOf(i)).includes("pigs"));
     this.anim = new Anim(assets.baked, assets.moves, assets.paces, PEOPLE);
+    this.baked = assets.baked;
 
     const geo = ballGeometry();
     geo.computeBoundingSphere();
@@ -379,6 +389,42 @@ export class MatchGame {
     if (best < 0) return false;
     this.press = { k: "throw", to: best };
     return true;
+  }
+
+  /** «Новогодние колпаки» (bought): a Santa hat on each of our men, riding on his head joint. */
+  wearHats() {
+    if (this.hats.length) return;
+    this.headBone = this.baked.bones.findIndex((n) => /Head$/i.test(n));
+    if (this.headBone < 0) return;
+    const red = new THREE.MeshLambertMaterial({ color: "#d61f2c" }), white = new THREE.MeshLambertMaterial({ color: "#ffffff" });
+    const cone = new THREE.ConeGeometry(0.12, 0.3, 14).translate(0, 0.15, 0);
+    const brim = new THREE.TorusGeometry(0.115, 0.035, 8, 18).rotateX(Math.PI / 2);
+    const pom = new THREE.SphereGeometry(0.045, 10, 8);
+    for (let i = 0; i < PEOPLE; i++) {
+      if ((i < SIDE ? 0 : 1) !== this.me) { this.hats.push(null); continue; }
+      const g = new THREE.Group();
+      const tip = new THREE.Group();
+      tip.add(new THREE.Mesh(cone, red));
+      const ball = new THREE.Mesh(pom, white);
+      ball.position.set(0, 0.3, 0);
+      tip.add(ball);
+      // The tip flops back a little.
+      tip.rotation.x = -0.35;
+      g.add(tip, new THREE.Mesh(brim, white));
+      g.scale.setScalar(this.sizeOf[i] * (this.cartoonOf[i] ? 1.5 : 1));
+      this.scene.add(g);
+      this.hats.push(g);
+    }
+  }
+
+  private placeHat(i: number, x: number, z: number) {
+    const v = jointAt(this.baked, this.anim.pose[i], this.headBone, this.hatAt).multiplyScalar(this.sizeOf[i]);
+    const yaw = this.yaw[i], c = Math.cos(yaw), sn = Math.sin(yaw);
+    // Over the crown: the head joint is at the neck end of the head.
+    const up = (this.cartoonOf[i] ? 0.36 : 0.2) * this.sizeOf[i];
+    const h = this.hats[i]!;
+    h.position.set(x + v.x * c + v.z * sn, v.y + up, z - v.x * sn + v.z * c);
+    h.rotation.set(0, yaw, 0);
   }
 
   dispose() {
@@ -642,6 +688,7 @@ export class MatchGame {
       this.yaw[i] += Math.max(-most, Math.min(most, turn));
       const dx = x - this.camera.position.x, dz = z - this.camera.position.z;
       this.squadOf[i].set(i, x, 0, z, this.yaw[i], this.anim.pose[i], dx * dx + dz * dz < NEAR_LOD * NEAR_LOD);
+      if (this.hats[i]) this.placeHat(i, x, z);
       this.mischief.drawStars(i, p.act, x, z, 2.15);
     }
     this.mischief.update(s, dt);

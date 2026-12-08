@@ -347,12 +347,22 @@ export async function finishArcade(sessionId: number): Promise<ArcadeFinish> {
 
 // --- «Ферги Тайм» ---
 
-export async function startFergieTime(): Promise<{ session_id: number; kicks?: number }> {
-  const { data } = await api.post<{ session_id: number; kicks?: number }>("/games/fergie-time/start");
+export type FergieStart = { session_id: number; kicks?: number; league_stage?: number | null; trial?: string | null };
+
+/** `league`: a league match (its rival by the stage); `trial`: today's free paid player is in the lineup. */
+export async function startFergieTime(body: { league?: boolean; trial?: string | null } = {}): Promise<FergieStart> {
+  const { data } = await api.post<FergieStart>("/games/fergie-time/start", body);
   return data;
 }
 
-export type FergieFinish = { reward_coins: number; new_balance: number; daily_cap_reached: boolean; bonus_matches: number; kicks?: number };
+export type FergieFinish = {
+  reward_coins: number; new_balance: number; daily_cap_reached: boolean; bonus_matches: number; kicks?: number;
+  /** A league match: the stage now (0 again after the cup), the cup won now and its coins. */
+  league_stage?: number | null; cup?: boolean; cup_coins?: number;
+};
+
+/** A task «Забей N голов суперударом …» of one player (fergie_progress.tasks). */
+export type PigTask = { breed: string; super: string; goals: number; target: number; tier: number; tiers: number; done: boolean; claimable: boolean; reward: number };
 
 /** «Хрюкбол»: rewarded matches left today / this hour, bought ones, the price of one more. */
 export type FergieStatus = {
@@ -364,6 +374,13 @@ export type FergieStatus = {
   breed_stars?: Record<string, number>; breeds?: string[];
   /** «Удар с ноги»: bought, the price of one (0: not sold), how many a match takes. */
   kicks?: number; kick_stars?: number; kicks_per_match?: number;
+  /** Progress: super goals by player, feats, the tasks, the league and its cup. */
+  goals?: Record<string, number>; feats?: Record<string, number>; tasks?: PigTask[];
+  league?: { stage: number; size: number; cups: number; cup_paid_this_week: boolean }; cup_coins?: number;
+  /** Today's free paid player, and whether its match is still to play. */
+  trial_breed?: string | null; trial_left?: boolean;
+  /** «Вся банда» for this many ⭐ (0: not sold). Skins on sale (⭐) and owned. */
+  gang_stars?: number; skin_stars?: Record<string, number>; skins?: string[];
 };
 
 export async function fetchFergieStatus(): Promise<FergieStatus> {
@@ -401,8 +418,23 @@ export async function joinPigballDuel(code: string): Promise<{ code: string; tic
   return data;
 }
 
-export async function finishFergieTime(sessionId: number, kicksUsed = 0): Promise<FergieFinish> {
-  const { data } = await api.post<FergieFinish>(`/games/fergie-time/${sessionId}/finish`, { kicks_used: kicksUsed });
+/** What the phone says of the match: won, super goals by engine breed code, feats. */
+export type FergieReport = { won: boolean; supers: Record<string, number>; feats: Record<string, number> };
+
+export async function finishFergieTime(sessionId: number, kicksUsed = 0, report?: FergieReport): Promise<FergieFinish> {
+  const { data } = await api.post<FergieFinish>(`/games/fergie-time/${sessionId}/finish`, { kicks_used: kicksUsed, ...report });
+  return data;
+}
+
+/** The next tier of a player's task. */
+export async function claimPigballTask(breed: string): Promise<{ reward_coins: number; new_balance: number; tasks: PigTask[] }> {
+  const { data } = await api.post<{ reward_coins: number; new_balance: number; tasks: PigTask[] }>(`/games/fergie-time/tasks/${encodeURIComponent(breed)}/claim`);
+  return data;
+}
+
+/** A skin (the New Year hats): a Telegram Stars invoice. */
+export async function createFergieSkinInvoice(skin: string): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>(`/games/fergie-time/skin-invoice/${encodeURIComponent(skin)}`);
   return data;
 }
 
