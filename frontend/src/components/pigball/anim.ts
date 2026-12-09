@@ -214,6 +214,12 @@ export class Anim {
         return;
       }
       case Act.Knocked: {
+        // Under the fridge: squashed out of sight, then up and reeling — the dizzy clip all along.
+        if (s.fridge?.on === p.i) {
+          const dizzy = this.or("dizzy_idle", "receive_punch_to_the_face");
+          this.enter(i, dizzy, false, Math.max(0.5, this.duration(dizzy) / (p.actLen / HZ)), 0, QUICK);
+          return;
+        }
         const name = this.or("stumble_backwards", "trip");
         this.enter(i, name, false, Math.max(0.9, (this.duration(name) - 0.2) / (p.actLen / HZ)), 0.2, QUICK);
         return;

@@ -317,7 +317,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
   const [failed, setFailed] = useState(false);
   const [game, setGame] = useState<MatchGame | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
-  const [message, setMessage] = useState<{ text: string; big: boolean; id: number } | null>(null);
+  const [message, setMessage] = useState<{ text: string; big: boolean; goal?: boolean; id: number } | null>(null);
   // The commentator's last line.
   const [comment, setComment] = useState<{ text: string; id: number } | null>(null);
   const [paused, setPaused] = useState(false);
@@ -454,7 +454,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
           : { home: SETUP.home, away: SETUP.away, seed, level, anger: demo ? 0 : Math.min(streakRef.current, MAX_ANGER) };
       const g = new MatchGame(canvas.current!, assets, setup, {
         onHud: setHud,
-        onMessage: (text, big = false) => setMessage({ text, big, id: performance.now() }),
+        onMessage: (text, big = false, goal = false) => setMessage({ text, big, goal, id: performance.now() }),
         onComment: (text) => setComment({ text, id: performance.now() }),
         onEnd: (e) => {
           pitchShot.current = g.snapshot();
@@ -602,7 +602,11 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
           </div>
         )}
         {message && (
-          <div key={`m${message.id}`} style={{ position: "absolute", top: message.big ? "28%" : 40, left: "50%", transform: "translateX(-50%)", padding: message.big ? "8px 22px" : "4px 12px", borderRadius: 10, background: message.big ? "linear-gradient(90deg, #ff5c8a, #ff9f1c)" : "rgba(10,30,50,.6)", fontWeight: message.big ? 900 : 600, fontSize: message.big ? 26 : 13, whiteSpace: "nowrap", pointerEvents: "none", textShadow: message.big ? "0 2px 0 rgba(0,0,0,.25)" : undefined }}>
+          <div key={`m${message.id}`} style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", borderRadius: 10, whiteSpace: "nowrap", pointerEvents: "none",
+            // The goal big in the middle; the other shouts (a super, an empty goal, a kick) low and blue, off the play.
+            ...(message.goal ? { top: "28%", padding: "8px 22px", background: "linear-gradient(90deg, #ff5c8a, #ff9f1c)", fontWeight: 900, fontSize: 26 }
+              : message.big ? { bottom: 34, left: "40%", padding: "5px 16px", background: "linear-gradient(90deg, #1e6fd9, #33c3f0)", fontWeight: 900, fontSize: 17 }
+              : { top: 40, padding: "4px 12px", background: "rgba(10,30,50,.6)", fontWeight: 600, fontSize: 13 }), textShadow: message.big ? "0 2px 0 rgba(0,0,0,.25)" : undefined }}>
             {message.text}
           </div>
         )}

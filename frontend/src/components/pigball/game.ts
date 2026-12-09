@@ -12,6 +12,10 @@ import { aimedMate, attacking, createMatch, stepMatch, type Input, type Press } 
 import { Anim } from "./anim";
 import { jointAt, type Baked } from "./baked";
 import { FRIDGE_DOWN, FRIDGE_FALL } from "@/lib/pigball/extras";
+
+/** Ticks after it lands still in slow motion; the last ticks of his time down he's out from under it, dizzy. */
+const FRIDGE_SLOW = 30;
+const FRIDGE_UP = 50;
 import * as say from "./commentary";
 import { waveReach } from "@/lib/pigball/traps";
 import type { MatchAssets } from "./assets";
@@ -123,7 +127,8 @@ export type Flash = "big" | "small" | "trick" | "super" | "cross" | "punch" | "t
 
 export type GameHooks = {
   onHud: (h: Hud) => void;
-  onMessage: (text: string, big?: boolean) => void;
+  /** `big`: a shout (at the bottom, blue); `goal`: the goal's own, big in the middle. */
+  onMessage: (text: string, big?: boolean, goal?: boolean) => void;
   /** The commentator's line. */
   onComment?: (text: string) => void;
   onEnd: (e: GameEnd) => void;
@@ -210,6 +215,8 @@ export class MatchGame {
   private foam: THREE.Mesh | null = null;
   /** «Холодильник»: falls on their keeper and lies on him (shown while `s.fridge`). */
   private fridge: THREE.Object3D | null = null;
+  /** The splat where the keeper was, under the fridge. */
+  private splat: THREE.Mesh | null = null;
   private readonly marker: THREE.Mesh;
   private readonly arrow: THREE.Mesh;
   private readonly aim: THREE.Mesh;
@@ -277,6 +284,10 @@ export class MatchGame {
       this.fridge = new THREE.Group().add(model);
       this.fridge.visible = false;
       this.scene.add(this.fridge);
+      this.splat = new THREE.Mesh(new THREE.CircleGeometry(1, 20), new THREE.MeshBasicMaterial({ color: "#3a2a1a", transparent: true, opacity: 0.5, depthWrite: false }));
+      this.splat.rotation.x = -Math.PI / 2;
+      this.splat.visible = false;
+      this.scene.add(this.splat);
     }
     this.scene.add(this.mischief.group);
     const light = this.stadium.light;
@@ -414,16 +425,25 @@ export class MatchGame {
   private placeFridge() {
     const f = this.s.fridge, m = this.fridge;
     if (!m) return;
-    m.visible = !!f;
-    if (!f) return;
+    // Gone (and the splat with it) when he crawls out.
+    const off = FRIDGE_FALL + FRIDGE_DOWN - FRIDGE_UP;
+    m.visible = !!f && f.t < off;
+    if (this.splat) this.splat.visible = !!f && f.t >= FRIDGE_FALL && f.t < off;
+    if (!f || f.t >= off) return;
     const k = this.s.players[f.on];
+    if (this.splat) { this.splat.position.set(k.x, 0.02, k.z); this.splat.scale.set(1.3, 0.9, 1); }
     const fall = Math.min(1, f.t / FRIDGE_FALL);
-    // Falls upright and turning; lands and lies flat on him (its middle on his).
-    m.position.set(k.x, fall < 1 ? 0.85 + 12 * (1 - fall * fall) : 0.42, k.z);
-    m.rotation.set(fall < 1 ? 0 : -Math.PI / 2, 0, fall < 1 ? 0 : Math.atan2(k.hz, k.hx));
-    // Off in the last few ticks: it shrinks away as he gets up.
-    const left = FRIDGE_FALL + FRIDGE_DOWN - f.t;
-    m.scale.setScalar(left < 12 ? Math.max(0.01, left / 12) : 1);
+    // Falls upright, turning, and stands where he stood — a little squash and wobble as it lands.
+    const since = Math.max(0, f.t - FRIDGE_FALL);
+    const wob = fall < 1 ? 0 : Math.sin(since * 0.7) * 0.12 * Math.max(0, 1 - since / 25);
+    m.position.set(k.x, fall < 1 ? 0.85 + 12 * (1 - fall * fall) : 0.85, k.z);
+    m.rotation.set(wob, fall < 1 ? fall * 4 : 4, wob * 0.6);
+    // It shrinks away in the last few ticks before he's out.
+    const left = off - f.t;
+    const k2 = left < 10 ? Math.max(0.01, left / 10) : 1;
+    const squash = fall < 1 ? 1 : 1 - 0.18 * Math.max(0, 1 - since / 8);
+    m.scale.set(k2 * (2 - squash), k2 * squash, k2 * (2 - squash));
+    if (fall >= 1) m.position.y = 0.85 * squash;
   }
 
   wearHats() {
@@ -491,7 +511,7 @@ export class MatchGame {
       this.stepReplay(dt);
     } else if (!this.paused) {
       this.stadium.update(dt);
-      this.acc += dt;
+      this.acc += dt * this.slowmo();
       let n = 0;
       this.waiting = false;
       while (this.acc >= TICK && n < 6) {
@@ -507,6 +527,19 @@ export class MatchGame {
     this.hudT -= dt;
     if (this.hudT <= 0) { this.hudT = 0.1; this.sendHud(); }
   };
+
+  /** «Холодильник»: the fall and the landing in slow motion (not with a friend: both phones keep the same pace). */
+  private slowmo(): number {
+    const f = this.s.fridge;
+    if (this.duel || !f) return 1;
+    return f.t < FRIDGE_FALL + FRIDGE_SLOW ? 0.3 : 1;
+  }
+
+  /** The keeper squashed under the fridge: not drawn (a splat instead) till he crawls out, dizzy. */
+  private squashed(i: number): boolean {
+    const f = this.s.fridge;
+    return !!f && f.on === i && f.t >= FRIDGE_FALL && f.t < FRIDGE_FALL + FRIDGE_DOWN - FRIDGE_UP;
+  }
 
   /** The replay on: the frames played slowly, the match standing still meanwhile. */
   private stepReplay(dt: number) {
@@ -668,7 +701,7 @@ export class MatchGame {
         this.stadium.cheer(e.team);
         if (ours) haptic("heavy");
         const how = e.how === How.Fish ? " Рыбкой!" : e.kind === Kick.Header ? " Головой!" : e.kind === Kick.Bicycle ? " Через себя!" : e.kind === Kick.Volley ? " С лёта!" : "";
-        this.hooks.onMessage((e.golden ? "Золотой гол!" : "ГОЛ!") + how, true);
+        this.hooks.onMessage((e.golden ? "Золотой гол!" : "ГОЛ!") + how, true, true);
         const scorer = e.p >= 0 ? s.players[e.p] : null;
         // Worth seeing again: a super strike, over his head, a diving header.
         if (!this.duel && (e.sup || e.kind === Kick.Bicycle || e.how === How.Fish) && this.hist.length > 30) {
@@ -712,7 +745,7 @@ export class MatchGame {
         break;
       case "whistle":
         whistle(e.n);
-        if (e.n === 2) this.hooks.onMessage("Золотой гол: кто забьёт — победил", true);
+        if (e.n === 2) this.hooks.onMessage("Золотой гол: кто забьёт — победил", true, true);
         break;
       default:
     }
@@ -728,9 +761,12 @@ export class MatchGame {
       const turn = shortest(this.yaw[i], Math.atan2(p.hx, p.hz)) * damp(9, dt), most = 10 * dt;
       this.yaw[i] += Math.max(-most, Math.min(most, turn));
       const dx = x - this.camera.position.x, dz = z - this.camera.position.z;
-      this.squadOf[i].set(i, x, 0, z, this.yaw[i], this.anim.pose[i], dx * dx + dz * dz < NEAR_LOD * NEAR_LOD);
+      const flat = this.squashed(i);
+      this.squadOf[i].set(i, x, flat ? -9 : 0, z, this.yaw[i], this.anim.pose[i], dx * dx + dz * dz < NEAR_LOD * NEAR_LOD);
       if (this.hats[i]) this.placeHat(i, x, z);
-      this.mischief.drawStars(i, p.act, x, z, 2.15);
+      // Out from under it: dizzy, stars round his head.
+      const dizzy = !flat && s.fridge?.on === i && s.fridge.t >= FRIDGE_FALL;
+      this.mischief.drawStars(i, dizzy ? Act.Dazed : p.act, x, flat ? -9 : z, 2.15);
     }
     this.mischief.update(s, dt);
     if (this.water) {
