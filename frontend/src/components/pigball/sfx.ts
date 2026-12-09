@@ -253,3 +253,27 @@ export function stopMusic() {
   music?.stop();
   music = null;
 }
+
+// --- recorded lines (the only sounds from files) -----------------------------------------------------------
+
+const voices = new Map<string, Promise<AudioBuffer | null>>();
+
+/** A recorded line (the ninja's «Иди сюда!»), off with the app's «Звуки» like the rest. */
+export function voice(url: string, vol = 1) {
+  const ac = ctx();
+  if (!ac) return;
+  let buf = voices.get(url);
+  if (!buf) {
+    buf = fetch(url).then((r) => r.arrayBuffer()).then((a) => ac.decodeAudioData(a)).catch(() => null);
+    voices.set(url, buf);
+  }
+  void buf.then((b) => {
+    if (!b) return;
+    const src = ac.createBufferSource();
+    const g = ac.createGain();
+    g.gain.value = vol;
+    src.buffer = b;
+    src.connect(g).connect(out(ac));
+    src.start();
+  });
+}

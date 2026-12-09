@@ -61,8 +61,8 @@ export type Kit = { shirt: string; shorts: string; socks: string };
 export type Look = { kit: Kit; skin: string; hair: string; bald?: boolean; strong?: boolean; number: number };
 /** Who plays: piglets and boars (cartoon heads, flat skin), footballers or wolf cubs (Meshy
  * models as they are; the cubs' fur keeps its own colour). */
-export type Breed = "pigs" | "people" | "wolves" | "sharks" | "bees" | "girls" | "penaldo" | "blondes" | "paras" | "bears";
-export const BREEDS: readonly Breed[] = ["pigs", "people", "wolves", "sharks", "bees", "girls", "penaldo", "blondes", "paras", "bears"];
+export type Breed = "pigs" | "people" | "wolves" | "sharks" | "bees" | "girls" | "penaldo" | "blondes" | "paras" | "bears" | "ninjas";
+export const BREEDS: readonly Breed[] = ["pigs", "people", "wolves", "sharks", "bees", "girls", "penaldo", "blondes", "paras", "bears", "ninjas"];
 
 /** Per-instance data of one mesh (an instance slot can hold anyone). */
 type Layer = { mesh: THREE.InstancedMesh; pose: THREE.InstancedBufferAttribute; poseW: THREE.InstancedBufferAttribute; look: THREE.InstancedBufferAttribute };

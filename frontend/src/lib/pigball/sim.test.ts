@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { Act, BALL_R, Kick, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, type MatchEvent, type MatchState } from "./core";
+import { Act, BALL_R, Kick, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, type MatchEvent, type MatchState } from "./core";
 import { createMatch, stepMatch, type Input, type Press } from "./sim";
-import { FRIDGE_FALL } from "./extras";
+import { CHAIN_FLY, CHAIN_PULL, FRIDGE_FALL } from "./extras";
 
 const play = (seed: number, level = 1, each?: (s: MatchState) => void) => {
   const s = createMatch({ home: "A", away: "B", seed, level }, false);
@@ -180,6 +180,44 @@ describe("pigball match", () => {
     let goal: MatchEvent | undefined;
     for (let i = 0; i < 30 && !goal; i++) { stepMatch(s, press(null)); goal = s.ev.find((e) => e.t === "goal"); }
     expect(goal).toMatchObject({ t: "goal", team: 0, sup: true });
+  });
+
+  it("«Цепь»: on the ball the ninja pulls their keeper out of goal; without it, the man on the ball to him", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1, breeds: Array.from({ length: 8 }, () => BREED_NINJA) }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    const me = s.players[s.user];
+    const gk = s.players.find((q) => q.gk && q.team === 1)!;
+    Object.assign(me, { x: 6, z: 0, act: Act.None });
+    Object.assign(s.ball, { x: me.x + 0.3, z: me.z, y: BALL_R, owner: me.i, held: -1, vx: 0, vz: 0 });
+    s.power[0] = 1;
+    stepMatch(s, press({ k: "super" }));
+    expect(s.chain).toMatchObject({ on: gk.i, gk: true });
+    expect(s.power[0]).toBe(0);
+    for (let i = 0; i < CHAIN_FLY + CHAIN_PULL + 2; i++) stepMatch(s, press(null));
+    // Out of his goal, by the ninja, stunned.
+    expect(gk.act).toBe(Act.Knocked);
+    expect(Math.abs(gk.x - HALF_L)).toBeGreaterThan(5);
+    Object.assign(s.ball, { x: HALF_L - 0.5, z: 0, y: BALL_R, owner: -1, held: -1, vx: 8, vz: 0, vy: 0 });
+    let goal: MatchEvent | undefined;
+    for (let i = 0; i < 30 && !goal; i++) { stepMatch(s, press(null)); goal = s.ev.find((e) => e.t === "goal"); }
+    expect(goal).toMatchObject({ t: "goal", team: 0, sup: true, sb: BREED_NINJA });
+  });
+
+  it("«Цепь» in defence: the man on the ball comes to the ninja, the ball with him, and stands stunned", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1, breeds: Array.from({ length: 8 }, () => BREED_NINJA) }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    const me = s.players[s.user];
+    const o = s.players[6];
+    Object.assign(me, { x: -8, z: 0, act: Act.None });
+    Object.assign(o, { x: 1, z: 2, vx: 0, vz: 0, act: Act.None });
+    Object.assign(s.ball, { x: o.x + 0.3, z: o.z, y: BALL_R, owner: o.i, held: -1, vx: 0, vz: 0 });
+    s.power[0] = 1;
+    stepMatch(s, press({ k: "super" }));
+    expect(s.chain).toMatchObject({ on: o.i, gk: false });
+    for (let i = 0; i < CHAIN_FLY + CHAIN_PULL; i++) stepMatch(s, press(null));
+    expect(o.act).toBe(Act.Knocked);
+    expect(Math.hypot(o.x - me.x, o.z - me.z)).toBeLessThan(3);
+    expect(Math.hypot(s.ball.x - me.x, s.ball.z - me.z)).toBeLessThan(3.5);
   });
 
   it("kicks a man down with a bought roundhouse, only as many as bought", () => {

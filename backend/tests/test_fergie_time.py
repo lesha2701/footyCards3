@@ -350,7 +350,7 @@ async def test_a_price_of_zero_takes_kicks_off_sale(db_session):
 async def test_paid_players_are_sold_once_for_stars(db_session):
     user = await _user(db_session)
     status = await fergie_service.status(db_session, user)
-    assert status.breed_stars == {"wolves": 9, "girls": 99, "penaldo": 199, "blondes": 49, "paras": 99, "bears": 149} and status.breeds == []
+    assert status.breed_stars == {"wolves": 9, "girls": 99, "penaldo": 199, "blondes": 49, "paras": 99, "bears": 149, "ninjas": 149} and status.breeds == []
     product, stars, title, description = await fergie_service.breed_order(db_session, user, "girls")
     assert (product, stars) == ("pigball_breed:girls", 99) and "Лючия" in title and "На награды не влияет" in description
     assert (await fergie_service.breed_order(db_session, user, "penaldo"))[:2] == ("pigball_breed:penaldo", 199)
@@ -474,11 +474,11 @@ async def test_the_whole_gang_is_every_player_not_owned_at_a_discount(db_session
     config.fergie_gang_pct = 70
     config.fergie_gang_stars = 0
     await db_session.commit()
-    assert (await fergie_service.status(db_session, user)).gang_stars == (604 * 70 + 99) // 100
+    assert (await fergie_service.status(db_session, user)).gang_stars == (753 * 70 + 99) // 100
     await fergie_service.deliver_breed_stars(db_session, user, "penaldo")
     await db_session.commit()
     product, stars, title, _ = await fergie_service.breed_order(db_session, user, "gang")
-    assert product == "pigball_breed:gang" and stars == (405 * 70 + 99) // 100 and "Вся банда" in title
+    assert product == "pigball_breed:gang" and stars == (554 * 70 + 99) // 100 and "Вся банда" in title
     assert await fergie_service.validate_breed_stars(db_session, "gang", stars, user.id) == (True, "")
     out = await fergie_service.deliver_breed_stars(db_session, user, "gang")
     await db_session.commit()

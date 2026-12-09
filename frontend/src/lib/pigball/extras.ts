@@ -327,3 +327,65 @@ export function stepFridge(s: MatchState) {
   }
   if (f.t >= FRIDGE_FALL + FRIDGE_DOWN) s.fridge = null;
 }
+
+// --- «Цепь» (the ninja's super) -------------------------------------------------------------------------------
+
+/** The chain flies (ticks), pulls him in, then he stands stunned: the goal empty (or the ball loose). */
+export const CHAIN_FLY = 12;
+export const CHAIN_PULL = 24;
+export const CHAIN_STUN = HZ;
+/** How far it reaches for the man on the ball. */
+export const CHAIN_RANGE = 15;
+/** Where the pulled man ends up: this far in front of the ninja. */
+const CHAIN_STOP = 1.4;
+
+/** The ninja's super. On the ball (or at his feet), in their half: at their keeper — out of his goal.
+ * Without it: at the man on the ball within reach — to him, the ball along. */
+export function throwChain(s: MatchState, p: Player): boolean {
+  const b = s.ball;
+  if (s.chain || s.power[p.team] < 1) return false;
+  let on: Player | undefined;
+  const mine = b.owner === p.i || (b.owner < 0 && b.held < 0 && dist(b.x, b.z, p.x, p.z) < 1.2);
+  if (mine) {
+    if (p.x * dirOf(p.team) <= 0) return false;
+    on = s.players.find((q) => q.gk && q.team !== p.team);
+  } else {
+    const o = b.owner >= 0 ? s.players[b.owner] : null;
+    if (!o || o.team === p.team || dist(o.x, o.z, p.x, p.z) > CHAIN_RANGE) return false;
+    on = o;
+  }
+  if (!on || !standing(s, on)) return false;
+  s.power[p.team] = 0;
+  s.chain = { p: p.i, on: on.i, team: p.team, gk: mine, ball: false, t: 0 };
+  s.ev.push({ t: "super", p: p.i, breed: p.breed }, { t: "chain", p: p.i, on: on.i, gk: mine });
+  return true;
+}
+
+/** It catches him (down, the ball off his foot), pulls him to the ninja (the ball along), then lets go:
+ * he stands stunned a second. */
+export function stepChain(s: MatchState) {
+  const c = s.chain;
+  if (!c) return;
+  c.t += 1;
+  const k = s.players[c.on], p = s.players[c.p], b = s.ball;
+  if (c.t === CHAIN_FLY) {
+    c.ball = b.owner === k.i;
+    if (b.held === k.i) { b.held = -1; b.vx = 0; b.vz = 0; b.vy = 1; }
+    down(s, k, Act.Knocked, CHAIN_PULL + CHAIN_STUN);
+    if (c.ball) { b.owner = -1; b.vx = 0; b.vz = 0; }
+    s.ev.push({ t: "chain", p: c.p, on: k.i, gk: c.gk, hook: true });
+  }
+  if (c.t > CHAIN_FLY && c.t <= CHAIN_FLY + CHAIN_PULL) {
+    const dx = k.x - p.x, dz = k.z - p.z, d = Math.max(0.001, len(dx, dz));
+    const left = CHAIN_FLY + CHAIN_PULL - c.t + 1;
+    // The rest of the way over the ticks left: quick, and he stops in front of the ninja.
+    const step = Math.max(0, d - CHAIN_STOP) / left;
+    k.x = clamp(k.x - (dx / d) * step, -HALF_L, HALF_L); k.z = clamp(k.z - (dz / d) * step, -HALF_W, HALF_W);
+    k.vx = 0; k.vz = 0;
+    // The ball he had comes along at his feet till someone takes it.
+    if (c.ball && b.owner < 0 && b.held < 0 && dist(b.x, b.z, k.x, k.z) < 2) {
+      b.x = k.x - (dx / d) * 0.45; b.z = k.z - (dz / d) * 0.45; b.vx = 0; b.vz = 0;
+    } else c.ball = false;
+  }
+  if (c.t >= CHAIN_FLY + CHAIN_PULL + CHAIN_STUN) s.chain = null;
+}

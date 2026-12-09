@@ -24,11 +24,11 @@ from app.core.timeutil import local_today
 from app.models.user import User
 
 # The engine's breed codes (lib/pigball/core.ts BREED_*) → the players' codes.
-BREEDS = ["pigs", "people", "wolves", "sharks", "bees", "girls", "penaldo", "blondes", "paras", "bears"]
+BREEDS = ["pigs", "people", "wolves", "sharks", "bees", "girls", "penaldo", "blondes", "paras", "bears", "ninjas"]
 SUPER_NAMES = {
     "pigs": "Таран", "people": "Сухой лист", "wolves": "Зигзаг", "sharks": "Торпеда", "bees": "Жало",
     "girls": "Банан", "penaldo": "Ножницы", "blondes": "Молния", "paras": "Десант",
-    "bears": "Холодильник",
+    "bears": "Холодильник", "ninjas": "Цепь",
 }
 FEATS = ("bicycle", "fish", "rainbow", "heel", "barge")
 # A match is a minute (and a golden goal): no more than this many of each are believed.

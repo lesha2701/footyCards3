@@ -34,6 +34,9 @@ export const BREED_BLONDE = 7;
 export const BREED_PARA = 8;
 /** A polar bear: his super is no strike — «Холодильник» drops on their keeper (`dropFridge`). */
 export const BREED_BEAR = 9;
+/** A ninja: his super is no strike — «Цепь» pulls their keeper out of goal (on the ball) or the man
+ * on it to him (without it); see `throwChain`. */
+export const BREED_NINJA = 10;
 export const NET_DEPTH = 1.4;
 /** The keeper's area. */
 export const BOX_D = 6.5;
@@ -229,6 +232,8 @@ export type MatchEvent =
   | { t: "super"; p: number; breed: number }
   /** «Холодильник»: dropped by `p` (it falls now), lands on their keeper `on` (`land`: this tick it hits him). */
   | { t: "fridge"; p: number; on: number; land?: boolean }
+  /** «Цепь»: thrown by `p` at `on` (`gk`: their keeper); `hook`: this tick it catches him. */
+  | { t: "chain"; p: number; on: number; gk: boolean; hook?: boolean }
   | { t: "feint"; p: number; beat: number; rainbow?: boolean }
   /** Run over the chicken: his side's super charges. */
   | { t: "chicken"; p: number; x: number; z: number }
@@ -310,6 +315,9 @@ export type MatchState = {
   waveT: number;
   /** «Холодильник» on a keeper: `on` the keeper, `team` the side that dropped it, `t` ticks since (null: none). */
   fridge: { on: number; team: number; t: number } | null;
+  /** «Цепь» on its way or pulling: `p` the ninja, `on` whom it caught, `gk` their keeper, `ball` the ball
+   * dragged along with him, `t` ticks since (null: none). */
+  chain: { p: number; on: number; team: number; gk: boolean; ball: boolean; t: number } | null;
   rng: number;
   /** This tick's events. */
   ev: MatchEvent[];

@@ -65,8 +65,10 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
   const ready = hud.power >= 1;
 
   const defence = !attack && !keeper;
-  const shown = (k: Slot) => k === "big" || k === "small" || (!keeper && k === "trick") || (attack && (k === "super" || k === "cross"))
-    || (defence && (k === "punch" || k === "tomato" || (k === "boot" && hud.boots > 0) || (k === "snowball" && hud.snowballs > 0)));
+  // The ninja's chain, ready, without the ball: in the punch's place.
+  const chainD = defence && !!hud.chain && ready;
+  const shown = (k: Slot) => k === "big" || k === "small" || (!keeper && k === "trick") || ((attack || chainD) && k === "super") || (attack && k === "cross")
+    || (defence && ((k === "punch" && !chainD) || k === "tomato" || (k === "boot" && hud.boots > 0) || (k === "snowball" && hud.snowballs > 0)));
   const slotAt = (x: number, y: number): Slot | null => {
     for (const k of Object.keys(PLACE) as Slot[]) {
       if (!shown(k)) continue;
@@ -178,16 +180,16 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
       {btn("small", keeper ? "Бросок" : attack ? "Пас" : "Сменить")}
       {!keeper && btn("trick", attack ? "Финт" : "Прес-\nсинг", attack ? DARK : "rgba(30,110,220,.8)")}
       {attack && btn("cross", "Навес", "rgba(40,150,190,.8)")}
-      {defence && btn("punch", `👊\n${hud.fists}`, "rgba(150,60,30,.85)", hud.fists === 0)}
+      {defence && !chainD && btn("punch", `👊\n${hud.fists}`, "rgba(150,60,30,.85)", hud.fists === 0)}
       {defence && btn("tomato", `🍅\n${hud.ammo}`, "rgba(190,30,30,.8)", hud.ammo === 0)}
       {defence && hud.snowballs > 0 && btn("snowball", `❄️
 ${hud.snowballs}`, "rgba(70,140,210,.85)")}
       {defence && hud.boots > 0 && btn("boot", `🦵\n${hud.boots}`, "rgba(122,60,255,.85)")}
-      {attack && (
+      {(attack || chainD) && (
         <div style={{ ...face(ready ? "linear-gradient(135deg, #ff9f1c, #ff3d3d)" : DARK, !ready), right: PLACE.super.right, bottom: PLACE.super.bottom, width: SMALL, height: SMALL,
           boxShadow: ready ? "0 0 16px 4px rgba(255,120,30,.8)" : face(DARK).boxShadow,
           backgroundImage: ready ? undefined : `conic-gradient(rgba(255,159,28,.85) ${hud.power * 360}deg, rgba(0,0,0,.55) 0deg)`, ...lit("super") }}>
-          {ready ? "СУПЕР" : `${Math.floor(hud.power * 100)}%`}
+          {ready ? (hud.chain ? "ЦЕПЬ" : "СУПЕР") : `${Math.floor(hud.power * 100)}%`}
         </div>
       )}
       {game.auto && (

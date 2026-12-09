@@ -15,12 +15,12 @@
  * - a defender takes it off him with a tackle, or picks off a heavy touch.
  */
 import {
-  Act, BALL_R, BOX_D, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, BOX_HALF, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, GRAVITY, HALF_L, HALF_W, HZ, How, Kick, MATCH_SECONDS, PLAYERS, Phase, ROLL_DECEL, SIDE, TICK,
+  Act, BALL_R, BOX_D, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, BOX_HALF, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, GRAVITY, HALF_L, HALF_W, HZ, How, Kick, MATCH_SECONDS, PLAYERS, Phase, ROLL_DECEL, SIDE, TICK,
   clamp, dirOf, dist, goalLine, len, onIce, rnd, rndN, rollSpeed, rollTime, segDist, stepBall,
   type Ball, type MatchState, type PlannedKick, type Player, type Setup,
 } from "./core";
 import { ICE_GRIP, newTraps, stepTraps } from "./traps";
-import { PUNCH_HIT, ROUND_HIT, aiMischief, dropFridge, stepFridge, newCritters, punchHits, roundhouseHits, startPunch, startRoundhouse, stepCritters, stepTomatoes, throwTomato } from "./extras";
+import { PUNCH_HIT, ROUND_HIT, aiMischief, dropFridge, stepFridge, stepChain, throwChain, CHAIN_RANGE, newCritters, punchHits, roundhouseHits, startPunch, startRoundhouse, stepCritters, stepTomatoes, throwTomato } from "./extras";
 
 /** The human's buttons. */
 export type Press =
@@ -213,7 +213,7 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
     skill: [0.72, setup.versus ? 0.72 : clamp([0.48, 0.64, 0.8][level] + (setup.anger ?? 0) * 0.025, 0, 0.95)],
     power: [0, 0],
     critters: [], tomatoes: [], fists: [0, 0], ammo: [0, 0], snowballs: [0, 0], boots: [0, 0],
-    ice: [], wave: -1, waveT: -1, fridge: null,
+    ice: [], wave: -1, waveT: -1, fridge: null, chain: null,
     rng: setup.seed | 0,
     ev: [],
   };
@@ -331,6 +331,7 @@ export function stepMatch(s: MatchState, input: Input | null, input1: Input | nu
   collide(s);
   stepTraps(s);
   stepFridge(s);
+  stepChain(s);
   stepCritters(s);
   stepTomatoes(s);
   playBall(s);
@@ -357,9 +358,13 @@ function scoreGoal(s: MatchState, team: 0 | 1) {
   s.scored = team;
   const p = b.lastTeam === team ? b.last : -1;
   // Into the goal a fridge emptied: the bear's super, whoever put it in.
+  // Or one a chain pulled the keeper out of: the ninja's.
   const fridged = s.fridge !== null && s.fridge.team === team;
-  s.ev.push({ t: "goal", team, p, golden: s.golden, kind: b.kind, sup: b.fire || fridged, how: b.how, ...(fridged && !b.fire ? { sb: BREED_BEAR } : {}) });
+  const chained = s.chain !== null && s.chain.gk && s.chain.team === team;
+  const sb = b.fire ? undefined : fridged ? BREED_BEAR : chained ? BREED_NINJA : undefined;
+  s.ev.push({ t: "goal", team, p, golden: s.golden, kind: b.kind, sup: b.fire || fridged || chained, how: b.how, ...(sb !== undefined ? { sb } : {}) });
   s.fridge = null;
+  s.chain = null;
   s.phase = Phase.Goal;
   s.phaseT = 0;
   b.owner = -1; b.held = -1; b.to = -1;
@@ -1353,6 +1358,9 @@ function outfield(s: MatchState, p: Player, chaser: boolean) {
   }
   if (!ours && chaser) {
     const o = b.owner >= 0 ? s.players[b.owner] : null;
+    // A ninja with the super: the chain at the man on the ball coming at our goal.
+    if (o && p.breed === BREED_NINJA && s.power[p.team] >= 1 && o.x * dirOf(p.team) < 0 && dist(o.x, o.z, p.x, p.z) > 4
+      && dist(o.x, o.z, p.x, p.z) < CHAIN_RANGE && rnd(s) < 0.03 && throwChain(s, p)) return;
     if (o && aiMischief(s, p)) return;
     if (o) {
       // Pressing the man on the ball: goal-side of him, then in for it. If he shields it (his body
@@ -1511,6 +1519,7 @@ function onBall(s: MatchState, p: Player) {
         const side = k.z > 0.2 ? -1 : k.z < -0.2 ? 1 : rnd(s) < 0.5 ? -1 : 1;
         const err = 0.07 - skill * 0.05 + (press < 1.5 ? 0.02 : 0);
         if (s.power[p.team] >= 1 && p.breed === BREED_BEAR) { if (dropFridge(s, p)) return; }
+        else if (s.power[p.team] >= 1 && p.breed === BREED_NINJA && toGoal > 6) { if (throwChain(s, p)) return; }
         else if (s.power[p.team] >= 1 && toGoal > 6 && rnd(s) < 0.7) { startKick(s, p, superAt(s, p)); return; }
         startKick(s, p, shotAt(s, p, side * (GOAL_HALF - 0.55), 18 + rnd(s) * 6, 0.35 + rnd(s) * 1.1, err));
         return;
@@ -1717,6 +1726,8 @@ function human(s: MatchState, p: Player, input: Input) {
       return;
     }
     if (press.k === "super" && p.breed === BREED_BEAR && s.power[p.team] >= 1) { dropFridge(s, p); return; }
+    // The ninja's chain: on the ball at their keeper, without it at the man on it.
+    if (press.k === "super" && p.breed === BREED_NINJA && s.power[p.team] >= 1) { throwChain(s, p); return; }
     if (press.k === "super" && (onIt || near) && s.power[p.team] >= 1) { startKick(s, p, superAt(s, p)); return; }
     if (press.k === "tackle" && !onIt && p.tackleCool === 0) {
       // Close: a poke at it; further (up to a slide away): feet first.

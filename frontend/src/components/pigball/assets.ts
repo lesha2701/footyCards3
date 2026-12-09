@@ -40,6 +40,8 @@ import footballerParaUrl from "@/assets/3d/footballer-para.glb?url";
 // The Meshy polar bear (head on the head bone, arms pulled in) and his super's fridge (2.5k triangles, 1.7 m).
 import footballerBearUrl from "@/assets/3d/footballer-bear.glb?url";
 import fridgeUrl from "@/assets/3d/pigball-fridge.glb?url";
+// «Пепел» the ninja: the footballer with the Meshy ninja's hood and mask on the head bone, arms in dark wraps.
+import footballerNinjaUrl from "@/assets/3d/footballer-ninja.glb?url";
 // The Meshy golden hen (3k triangles): the chicken that runs about the pitch.
 import henUrl from "@/assets/3d/pigball-hen.glb?url";
 import type { Breed } from "./squad";
@@ -168,7 +170,7 @@ async function load(onProgress: (share: number) => void): Promise<MatchAssets> {
 /** Each Meshy player's file (pigs: the piglet; `?old=1` on the dev stand: the cartoon pig). */
 const BREED_URLS: Partial<Record<Breed, string>> = {
   wolves: footballerWolfUrl, sharks: footballerSharkUrl, bees: footballerBeeUrl, girls: footballerBeachUrl,
-  penaldo: footballerPenaldoUrl, blondes: footballerBlondeUrl, paras: footballerParaUrl, bears: footballerBearUrl,
+  penaldo: footballerPenaldoUrl, blondes: footballerBlondeUrl, paras: footballerParaUrl, bears: footballerBearUrl, ninjas: footballerNinjaUrl,
   ...(import.meta.env.DEV && /[?&]old=1/.test(location.search) ? {} : { pigs: footballerPigletUrl }),
 };
 

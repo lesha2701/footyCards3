@@ -6,12 +6,13 @@ import * as THREE from "three";
 
 import { ballGeometry } from "@/components/freeKick3d/textures";
 import { haptic } from "@/lib/telegram";
-import { Act, BALL_R, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, HALF_W, How, Kick, Phase, SIDE, TICK, HZ, clamp, clockText, type MatchEvent, type MatchState, type Setup } from "@/lib/pigball/core";
+import { Act, BALL_R, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_NINJA, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, HALF_W, How, Kick, Phase, SIDE, TICK, HZ, clamp, clockText, type MatchEvent, type MatchState, type Setup } from "@/lib/pigball/core";
 import { aimedMate, attacking, createMatch, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
 
 import { Anim } from "./anim";
 import { jointAt, type Baked } from "./baked";
-import { FRIDGE_DOWN, FRIDGE_FALL } from "@/lib/pigball/extras";
+import { CHAIN_FLY, CHAIN_PULL, FRIDGE_DOWN, FRIDGE_FALL } from "@/lib/pigball/extras";
+import comeHereUrl from "@/assets/pigball-come-here.mp3?url";
 
 /** Ticks after it lands still in slow motion; the last ticks of his time down he's out from under it, dizzy. */
 const FRIDGE_SLOW = 30;
@@ -20,7 +21,7 @@ import * as say from "./commentary";
 import { waveReach } from "@/lib/pigball/traps";
 import type { MatchAssets } from "./assets";
 import { Mischief } from "./mischief";
-import { play, setOinks, startMusic, stopMusic } from "./sfx";
+import { play, setOinks, startMusic, stopMusic, voice } from "./sfx";
 import { BREEDS, PEOPLE, makeSquad, type Breed, type Look, type Squad } from "./squad";
 import { SUN, makeStadium, type Arena, type Stadium } from "./stadium";
 import type { DuelLink } from "./duel";
@@ -40,7 +41,7 @@ const FURS = ["#ffffff", "#f3e9df", "#e8eef3", "#efe4d6", "#f7f7f2"];
 /** Beach girls: their painted tan, a little lighter or warmer from one to the next. */
 const TANS = ["#ffffff", "#fff4ec", "#fbefe6", "#ffffff", "#f6e6da"];
 
-const BREED_CODE: Record<Breed, number> = { pigs: BREED_PIG, people: BREED_MAN, wolves: BREED_WOLF, sharks: BREED_SHARK, bees: BREED_BEE, girls: BREED_GIRL, penaldo: BREED_PENALDO, blondes: BREED_BLONDE, paras: BREED_PARA, bears: BREED_BEAR };
+const BREED_CODE: Record<Breed, number> = { pigs: BREED_PIG, people: BREED_MAN, wolves: BREED_WOLF, sharks: BREED_SHARK, bees: BREED_BEE, girls: BREED_GIRL, penaldo: BREED_PENALDO, blondes: BREED_BLONDE, paras: BREED_PARA, bears: BREED_BEAR, ninjas: BREED_NINJA };
 
 /** `plain`: the model's shirt has no place for a number (the Meshy footballer). */
 function looks(breed: Breed, seed: number, plain = false): Look[] {
@@ -59,6 +60,11 @@ function looks(breed: Breed, seed: number, plain = false): Look[] {
       // White fur as painted (the boars' side a touch creamier).
       const fur = team ? "#fff3e0" : "#ffffff";
       out.push({ kit, skin: fur, hair: fur, number });
+      continue;
+    }
+    if (breed === "ninjas") {
+      // Hood, mask and arm wraps painted as they are.
+      out.push({ kit, skin: "#ffffff", hair: "#ffffff", number });
       continue;
     }
     if (breed === "wolves" || breed === "sharks" || breed === "bees") {
@@ -110,6 +116,8 @@ export type Hud = {
   replay?: boolean;
   /** Our super strike's charge, 0..1. */
   power: number;
+  /** Our man is a ninja: his super («Цепь») is there without the ball too. */
+  chain?: boolean;
   /** Our keeper has it in his hands: a tap on a team-mate throws it to him. */
   keeper: boolean;
   /** Playing by itself: the button it just pressed (lit for a moment). */
@@ -217,6 +225,9 @@ export class MatchGame {
   private fridge: THREE.Object3D | null = null;
   /** The splat where the keeper was, under the fridge. */
   private splat: THREE.Mesh | null = null;
+  /** «Цепь»: links from the ninja's hand to a bronze weight (shown while `s.chain` flies or pulls). */
+  private readonly chain: THREE.Mesh;
+  private readonly weight: THREE.Mesh;
   private readonly marker: THREE.Mesh;
   private readonly arrow: THREE.Mesh;
   private readonly aim: THREE.Mesh;
@@ -348,6 +359,19 @@ export class MatchGame {
     this.marker.rotation.x = -Math.PI / 2;
     this.marker.renderOrder = 2;
     this.scene.add(this.marker);
+    // The chain: dark steel links (a striped texture, repeated along it), a bronze weight at the end.
+    const links = document.createElement("canvas");
+    links.width = 8; links.height = 32;
+    const lc = links.getContext("2d");
+    if (lc) { lc.fillStyle = "#2b2f36"; lc.fillRect(0, 0, 8, 32); lc.fillStyle = "#9aa3ad"; lc.fillRect(0, 3, 8, 10); lc.fillStyle = "#5d646d"; lc.fillRect(0, 19, 8, 10); }
+    const linkMap = new THREE.CanvasTexture(links);
+    linkMap.wrapT = THREE.RepeatWrapping;
+    this.chain = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2),
+      new THREE.MeshStandardMaterial({ map: linkMap, metalness: 0.6, roughness: 0.35, emissive: "#ff6a1a", emissiveIntensity: 0.25 }));
+    this.chain.visible = false;
+    this.weight = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), new THREE.MeshStandardMaterial({ color: "#b0742f", metalness: 0.8, roughness: 0.3, emissive: "#ff5a1a", emissiveIntensity: 0.35 }));
+    this.weight.visible = false;
+    this.scene.add(this.chain, this.weight);
     this.arrow = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.34, 4), new THREE.MeshBasicMaterial({ color: "#d6ff3f", toneMapped: false }));
     this.arrow.rotation.x = Math.PI;
     this.scene.add(this.arrow);
@@ -449,6 +473,28 @@ export class MatchGame {
     const squash = fall < 1 ? 1 : 1 - 0.18 * Math.max(0, 1 - since / 8);
     m.scale.set(k2 * (2 - squash), k2 * squash, k2 * (2 - squash));
     if (fall >= 1) m.position.y = 0.85 * squash;
+  }
+
+  /** «Цепь»: out from the ninja's hand to the man, then taut while it pulls him in. */
+  private placeChain() {
+    const c = this.s.chain, m = this.chain;
+    // Seen till he's over the stun (it holds him, a moment to see what happened).
+    const on = !!c;
+    m.visible = on; this.weight.visible = on;
+    if (!c || !on) return;
+    const p = this.s.players[c.p], k = this.s.players[c.on];
+    const from = new THREE.Vector3(p.x + p.hx * 0.35, 1.25, p.z + p.hz * 0.35);
+    const to = new THREE.Vector3(k.x, 1.1, k.z);
+    // Flying: a little arc on the way; caught: straight and taut.
+    const f = Math.min(1, c.t / CHAIN_FLY);
+    const end = from.clone().lerp(to, f);
+    if (f < 1) end.y += Math.sin(f * Math.PI) * 0.8;
+    const d = from.distanceTo(end);
+    m.position.copy(from);
+    m.lookAt(end);
+    m.scale.set(1, 1, Math.max(0.01, d));
+    (m.material as THREE.MeshStandardMaterial).map!.repeat.set(1, Math.max(1, d * 6));
+    this.weight.position.copy(end);
   }
 
   wearHats() {
@@ -679,10 +725,19 @@ export class MatchGame {
           this.comment(say.onFridge());
         }
         break;
+      case "chain": {
+        const ours = s.players[e.p].team === this.me;
+        if (!e.hook) { voice(comeHereUrl, 1); haptic("medium"); break; }
+        play("hard", 1.1); haptic("heavy");
+        if (e.gk) this.hooks.onMessage(ours ? "Ворота пустые — бей!" : "Нашего вратаря утащили!", true);
+        else this.hooks.onMessage(ours ? "Попался! Мяч наш" : "Тебя тянут цепью!", true);
+        this.comment(say.onChain());
+        break;
+      }
       case "touch": break;
       case "super":
         play(e.breed === BREED_WOLF ? "zigzag" : "hard", 1); haptic("medium");
-        this.hooks.onMessage(e.breed === BREED_PIG ? "ТАРАН!" : e.breed === BREED_MAN ? "СУХОЙ ЛИСТ!" : e.breed === BREED_SHARK ? "ТОРПЕДА!" : e.breed === BREED_BEE ? "ЖАЛО!" : e.breed === BREED_GIRL ? "БАНАН!" : e.breed === BREED_PENALDO ? "НОЖНИЦЫ!" : e.breed === BREED_BLONDE ? "МОЛНИЯ!" : e.breed === BREED_PARA ? "ДЕСАНТ!" : e.breed === BREED_BEAR ? "ХОЛОДИЛЬНИК!" : "ЗИГЗАГ!", true);
+        this.hooks.onMessage(e.breed === BREED_PIG ? "ТАРАН!" : e.breed === BREED_MAN ? "СУХОЙ ЛИСТ!" : e.breed === BREED_SHARK ? "ТОРПЕДА!" : e.breed === BREED_BEE ? "ЖАЛО!" : e.breed === BREED_GIRL ? "БАНАН!" : e.breed === BREED_PENALDO ? "НОЖНИЦЫ!" : e.breed === BREED_BLONDE ? "МОЛНИЯ!" : e.breed === BREED_PARA ? "ДЕСАНТ!" : e.breed === BREED_BEAR ? "ХОЛОДИЛЬНИК!" : e.breed === BREED_NINJA ? "ЦЕПЬ!" : "ЗИГЗАГ!", true);
         break;
       case "feint":
         if (e.rainbow) {
@@ -770,7 +825,7 @@ export class MatchGame {
       this.squadOf[i].set(i, x, flat ? -9 : 0, z, this.yaw[i], this.anim.pose[i], dx * dx + dz * dz < NEAR_LOD * NEAR_LOD);
       if (this.hats[i]) this.placeHat(i, x, z);
       // Out from under it: dizzy, stars round his head.
-      const dizzy = !flat && s.fridge?.on === i && s.fridge.t >= FRIDGE_FALL;
+      const dizzy = (!flat && s.fridge?.on === i && s.fridge.t >= FRIDGE_FALL) || (s.chain?.on === i && s.chain.t >= CHAIN_FLY + CHAIN_PULL);
       this.mischief.drawStars(i, dizzy ? Act.Dazed : p.act, x, flat ? -9 : z, 2.15);
     }
     this.mischief.update(s, dt);
@@ -785,6 +840,7 @@ export class MatchGame {
       this.foam!.position.set(0, 0.03, -HALF_W + r);
     }
     this.placeFridge();
+    this.placeChain();
     for (const q of this.squads) q.commit();
     const b = s.ball;
     const bx = this.pb.x + (b.x - this.pb.x) * alpha, by = this.pb.y + (b.y - this.pb.y) * alpha, bz = this.pb.z + (b.z - this.pb.z) * alpha;
@@ -906,6 +962,7 @@ export class MatchGame {
       ended: s.phase === Phase.FullTime,
       replay: !!this.replay,
       power: s.power[this.me],
+      chain: this.uid >= 0 && s.players[this.uid]?.breed === BREED_NINJA,
       keeper: b.held >= 0 && s.players[b.held].team === this.me && this.uid >= 0,
       flash: this.flash && performance.now() - this.flash.at < 420 ? this.flash.slot : null,
       fists: s.fists[this.me],

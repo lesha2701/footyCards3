@@ -28,16 +28,17 @@ const SIDES: Record<Breed, { home: string; away: string; homeIcon: string; awayI
   blondes: { home: "Блондинки", away: "Звёздочки", homeIcon: "👱‍♀️", awayIcon: "👱‍♀️" },
   paras: { home: "Десант", away: "Спецназ", homeIcon: "🪂", awayIcon: "🪂" },
   bears: { home: "Мишки", away: "Умки", homeIcon: "🐻‍❄️", awayIcon: "🐻‍❄️" },
+  ninjas: { home: "Ниндзя", away: "Тени", homeIcon: "🥷", awayIcon: "🥷" },
 };
 /** A mixed side (ours picked man by man; theirs drawn by the seed). */
 const MIXED = { home: "Сборная", away: "Соперник", homeIcon: "⭐", awayIcon: "⚽" };
-const ICON: Record<Breed, string> = { pigs: "🐷", people: "⚽", wolves: "🐺", sharks: "🦈", bees: "🐝", girls: "🌴", penaldo: "🐐", blondes: "👱‍♀️", paras: "🪂", bears: "🐻‍❄️" };
-const NAME: Record<Breed, string> = { pigs: "Поросята", people: "Футболисты", wolves: "Волчата", sharks: "Акулы", bees: "Пчёлки", girls: "Лючия", penaldo: "Пеналду", blondes: "Блондинки", paras: "Десантники", bears: "Мишки" };
+const ICON: Record<Breed, string> = { pigs: "🐷", people: "⚽", wolves: "🐺", sharks: "🦈", bees: "🐝", girls: "🌴", penaldo: "🐐", blondes: "👱‍♀️", paras: "🪂", bears: "🐻‍❄️", ninjas: "🥷" };
+const NAME: Record<Breed, string> = { pigs: "Поросята", people: "Футболисты", wolves: "Волчата", sharks: "Акулы", bees: "Пчёлки", girls: "Лючия", penaldo: "Пеналду", blondes: "Блондинки", paras: "Десантники", bears: "Мишки", ninjas: "Ниндзя" };
 const ROLES = ["Вратарь", "Защитник", "Левый", "Правый"];
 /** Our four, keeper first: each a pig, a footballer or a wolf cub. */
 const LINEUP_KEY = "pigball.lineup";
 const BREED_KEY = "pigball.breed";
-const asBreed = (b: string | null): Breed => (b === "people" || b === "wolves" || b === "sharks" || b === "bees" || b === "girls" || b === "penaldo" || b === "blondes" || b === "paras" || b === "bears" ? b : "pigs");
+const asBreed = (b: string | null): Breed => (b === "people" || b === "wolves" || b === "sharks" || b === "bees" || b === "girls" || b === "penaldo" || b === "blondes" || b === "paras" || b === "bears" || b === "ninjas" ? b : "pigs");
 /** Theirs picked by hand (absent: drawn, see `theirLineup`). */
 const RIVALS_KEY = "pigball.rivals";
 /** The New Year hats on or off (when bought). */
@@ -638,7 +639,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
                 </button>
                 {help && (
                   <div style={{ fontSize: 11, lineHeight: 1.35, marginTop: 4, opacity: 0.85, textAlign: "left" }}>
-                    {"Суперудары: 🐷 «Таран» · ⚽ «Сухой лист» · 🐺 «Зигзаг» · 🦈 «Торпеда» · 🐝 «Жало» · 🌴 «Банан» · 🐐 «Ножницы» · 👱‍♀️ «Молния» · 🪂 «Десант» · 🐻‍❄️ «Холодильник» (падает на вратаря: 2 секунды пустые ворота — добей сам или отдай пас). "}
+                    {"Суперудары: 🐷 «Таран» · ⚽ «Сухой лист» · 🐺 «Зигзаг» · 🦈 «Торпеда» · 🐝 «Жало» · 🌴 «Банан» · 🐐 «Ножницы» · 👱‍♀️ «Молния» · 🪂 «Десант» · 🐻‍❄️ «Холодильник» (падает на вратаря: 2 секунды пустые ворота — добей сам или отдай пас) · 🥷 «Цепь» (с мячом — выдёргивает вратаря из ворот, без мяча — тянет к себе соперника с мячом; вратарь или соперник секунду оглушён). "}
                     {KEYBOARD
                       ? "Стрелки — бег (Shift — рывок). С мячом: D — удар (подержи — сильнее), S — пас, A — навес, Q — финт, W — супер, когда накопится. Пас летит к тебе — жми D заранее: удар с лёта. Без мяча: D — отбор (издали — подкат), S — сменить игрока, A — прессинг (держи — игрок сам бежит к мячу и отбирает), E — в морду 👊, R — помидор 🍅 (их мало), T — снежок ❄️ (на снегу), F — удар с ноги 🦵 (покупается). Сбей курицу — подзарядишь супер, а краба обходи. Отпустил стрелки — игрок сам бежит к мячу. Мяч у вратаря: D — выбить, S — бросить."
                       : "Слева — джойстик (до упора — рывок). С мячом: «Удар» (подержи — сильнее), «Пас», «Навес», «Финт», «Супер» — когда накопится. Пас летит к тебе — жми «Удар» заранее: с лёта или головой. Без мяча: «Отбор» (издали — подкат), «Сменить», «Прессинг» (держи — игрок сам бежит к мячу и отбирает), 👊 — в морду, 🍅 — помидор (их мало), ❄️ — снежок (на снегу), 🦵 — удар с ноги (покупается). Сбей курицу — подзарядишь супер, а краба обходи. Мяч у вратаря — нажми на игрока, и вратарь бросит ему."}
