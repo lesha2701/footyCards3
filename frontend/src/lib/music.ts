@@ -24,6 +24,7 @@ const TITLES: Record<string, string> = {
   the_march_of_the_conde: "The March of the Condé",
   wistful_piano_trance: "Wistful Piano Trance",
   puls_v_tishine: "Пульс в тишине",
+  the_road_we_havent_taken: "The Road We Haven't Taken",
 };
 
 const FILES = import.meta.glob("../assets/music/playlist/*.mp3", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
