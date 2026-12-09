@@ -228,6 +228,7 @@ export class MatchGame {
   /** «Цепь»: links from the ninja's hand to a bronze weight (shown while `s.chain` flies or pulls). */
   private readonly chain: THREE.Mesh;
   private readonly weight: THREE.Mesh;
+  private readonly chainGlow: THREE.Mesh;
   private readonly marker: THREE.Mesh;
   private readonly arrow: THREE.Mesh;
   private readonly aim: THREE.Mesh;
@@ -359,17 +360,29 @@ export class MatchGame {
     this.marker.rotation.x = -Math.PI / 2;
     this.marker.renderOrder = 2;
     this.scene.add(this.marker);
-    // The chain: dark steel links (a striped texture, repeated along it), a bronze weight at the end.
+    // The chain: thin burning links (a fire-striped texture running along it), a glowing ember weight at the end.
     const links = document.createElement("canvas");
-    links.width = 8; links.height = 32;
+    links.width = 8; links.height = 64;
     const lc = links.getContext("2d");
-    if (lc) { lc.fillStyle = "#2b2f36"; lc.fillRect(0, 0, 8, 32); lc.fillStyle = "#9aa3ad"; lc.fillRect(0, 3, 8, 10); lc.fillStyle = "#5d646d"; lc.fillRect(0, 19, 8, 10); }
+    if (lc) {
+      const grad = lc.createLinearGradient(0, 0, 0, 64);
+      grad.addColorStop(0, "#fff3a0"); grad.addColorStop(0.25, "#ffb21a"); grad.addColorStop(0.5, "#ff4d0a");
+      grad.addColorStop(0.75, "#ffb21a"); grad.addColorStop(1, "#fff3a0");
+      lc.fillStyle = grad; lc.fillRect(0, 0, 8, 64);
+      // The links' gaps, a dark red between them.
+      lc.fillStyle = "#8a1a05"; lc.fillRect(0, 28, 8, 5); lc.fillRect(0, 60, 8, 4);
+    }
     const linkMap = new THREE.CanvasTexture(links);
     linkMap.wrapT = THREE.RepeatWrapping;
-    this.chain = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2),
-      new THREE.MeshStandardMaterial({ map: linkMap, metalness: 0.6, roughness: 0.35, emissive: "#ff6a1a", emissiveIntensity: 0.25 }));
+    this.chain = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: linkMap, toneMapped: false }));
+    // A soft glow round it: a wider see-through sleeve, added on.
+    this.chainGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1, 8, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: "#ff6a1a", transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    this.chain.add(this.chainGlow);
     this.chain.visible = false;
-    this.weight = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), new THREE.MeshStandardMaterial({ color: "#b0742f", metalness: 0.8, roughness: 0.3, emissive: "#ff5a1a", emissiveIntensity: 0.35 }));
+    this.weight = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), new THREE.MeshBasicMaterial({ color: "#ffc23a", toneMapped: false }));
+    this.weight.add(new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), new THREE.MeshBasicMaterial({ color: "#ff5a0a", transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })));
     this.weight.visible = false;
     this.scene.add(this.chain, this.weight);
     this.arrow = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.34, 4), new THREE.MeshBasicMaterial({ color: "#d6ff3f", toneMapped: false }));
@@ -493,8 +506,14 @@ export class MatchGame {
     m.position.copy(from);
     m.lookAt(end);
     m.scale.set(1, 1, Math.max(0.01, d));
-    (m.material as THREE.MeshStandardMaterial).map!.repeat.set(1, Math.max(1, d * 6));
+    // The fire runs along it from the ninja's hand, and flickers.
+    const map = (m.material as THREE.MeshBasicMaterial).map!;
+    map.repeat.set(1, Math.max(1, d * 4));
+    map.offset.y = -c.t * 0.35;
+    const flick = 0.28 + 0.14 * Math.sin(c.t * 1.7) + 0.06 * Math.sin(c.t * 4.3);
+    (this.chainGlow.material as THREE.MeshBasicMaterial).opacity = flick;
     this.weight.position.copy(end);
+    this.weight.scale.setScalar(1 + 0.15 * Math.sin(c.t * 2.1));
   }
 
   wearHats() {
