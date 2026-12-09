@@ -703,7 +703,7 @@ class GameConfig(TimestampMixin, Base):
     my_player_role_change_coins: Mapped[int] = mapped_column(Integer, default=25000, nullable=False)
     my_player_role_change_stars: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
     # A portrait drawn to order: price in Stars (0 = not sold) and orders a week for everyone.
-    my_player_portrait_stars: Mapped[int] = mapped_column(Integer, default=500, nullable=False)
+    my_player_portrait_stars: Mapped[int] = mapped_column(Integer, default=400, nullable=False)
     my_player_portrait_weekly_limit: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
     # --- «Карьера игрока» (services/player_career_service.py) ---
     player_career_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
