@@ -5,6 +5,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { ClubLogo } from "@/components/clubs/ClubLogo";
 import { ClubNow, ClubSection, ClubTabs, ClubTile } from "@/components/clubs/ClubNow";
 import { ClubToday } from "@/components/clubs/ClubToday";
+import { ClubDerbyBanner } from "@/components/clubs/ClubDerbyBanner";
 import { ClubPreviewPopup } from "@/components/clubs/ClubPreviewPopup";
 import { ClubSheet } from "@/components/clubs/ClubSheet";
 import { SponsorBadge } from "@/components/clubs/SponsorBadge";
@@ -331,6 +332,7 @@ function ClubHome({ club }: { club: Club }) {
       {claimError && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-400">{claimError}</p>}
 
       {tab === "now" && <>
+      <ClubDerbyBanner />
       <ClubToday club={club} onClaim={() => claimMutation.mutate()} claiming={claimMutation.isPending} />
       <ClubNow
         club={club}

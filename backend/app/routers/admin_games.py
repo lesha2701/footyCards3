@@ -95,6 +95,13 @@ async def update_config(payload: GameConfigUpdate, request: Request, db: AsyncSe
             updates["manager_finance"] = manager_finance.validate(updates["manager_finance"])
         except (ValueError, TypeError) as exc:
             raise ConflictError(f"Кабинет президента: {exc}")
+    if updates.get("club_derby") is not None:
+        from app.services import club_derby_service
+
+        try:
+            updates["club_derby"] = club_derby_service.validate(updates["club_derby"])
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ConflictError(f"Клубные матчи: {exc}")
     if updates.get("prospect") is not None:
         from app.services import prospect_service
 

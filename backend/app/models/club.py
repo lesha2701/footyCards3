@@ -55,6 +55,8 @@ class Club(Base):
     # budget spenders buy the club's Stars goods (emblem layers) from it.
     # Not to be confused with stars_count (tournament stars).
     star_balance: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # «Клубные матчи» (club_derby_service): the Elo both weekly matches pair by.
+    derby_rating: Mapped[int] = mapped_column(Integer, default=1000, nullable=False)
 
     __table_args__ = (
         CheckConstraint("budget >= 0", name="ck_clubs_budget_non_negative"),

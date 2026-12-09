@@ -121,9 +121,13 @@ Main features:
   spare-card sale/exchange (`club_market_service`), roles (vice-captain, treasurer),
   wall, shop / weekly quests / wars whose member rewards go through one claim
   mechanism (`club_reward_service`), league divisions with seasons and a trophy
-  room. Quests, wars and league settlement have no scheduler of their own: they
-  run lazily on reads and from bot sweeps (`/internal/clubs/...`), idempotent via
-  unique rows;
+  room, «Клубные матчи» (`club_derby_service.py`, docs/club-derby.md): once a week
+  «Матч Академии» (each member fields an academy card / diamond / «Воспитанник»,
+  duels by rating, the owner taps for his own) and «Матч сборных» (the members'
+  «Мои игроки» as one XI, every member's taps add up) against another club or a
+  city NPC. Quests, wars, league settlement and the matches have no scheduler of
+  their own: they run lazily on reads and from bot sweeps (`/internal/clubs/...`),
+  idempotent via unique rows;
 - «Менеджер» (`manager_service.py`, `manager_shop.py`): every user's own club.
   Squad: his «Мой игрок» and up to two «Академия» cards (`academy_slots`; the
   second in `office["academy2"]`; all of them always start), up to

@@ -36,6 +36,7 @@ from services.comeback import run_comeback_loop
 from services.newbie_reminder import run_newbie_reminder_loop
 from services.card_offer_scheduler import run_card_offer_reminder_loop
 from services.club_base_scheduler import run_club_base_sweep_loop
+from services.club_derby_scheduler import run_club_derby_sweep_loop
 from services.notifier import run_notification_dispatcher
 from services.premium_subscription_check import run_premium_subscription_check
 from services.stars_delivery import run_stars_payment_retry_loop
@@ -94,6 +95,7 @@ async def run_polling() -> None:
         asyncio.create_task(run_prospect_sweep_loop()),
         asyncio.create_task(run_match_day_sync_loop()),
         asyncio.create_task(run_club_base_sweep_loop()),
+        asyncio.create_task(run_club_derby_sweep_loop()),
         asyncio.create_task(run_weekly_top_loop()),
         asyncio.create_task(run_auction_sweep_loop()),
         asyncio.create_task(run_stars_payment_retry_loop(bot)),
@@ -142,6 +144,7 @@ async def run_webhook() -> None:
     asyncio.create_task(run_prospect_sweep_loop())
     asyncio.create_task(run_match_day_sync_loop())
     asyncio.create_task(run_club_base_sweep_loop())
+    asyncio.create_task(run_club_derby_sweep_loop())
     asyncio.create_task(run_weekly_top_loop())
     asyncio.create_task(run_auction_sweep_loop())
     asyncio.create_task(run_stars_payment_retry_loop(bot))

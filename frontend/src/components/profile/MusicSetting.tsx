@@ -31,7 +31,7 @@ export default function MusicSetting() {
           <div className="mt-3 flex items-center gap-2 rounded-xl bg-black/20 p-2">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-lime/15 text-lg">🎵</span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-bold text-ink-chalk">{track?.title ?? "Campeones"}</span>
+              <span className="block truncate text-sm font-bold text-ink-chalk">{track?.title ?? "Саундтрек VICTOR FC"}</span>
               <span className="block text-[11px] text-ink-mist">{playing ? "Играет" : "На паузе"}</span>
             </span>
             <button

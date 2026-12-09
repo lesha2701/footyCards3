@@ -199,6 +199,16 @@ async def card_offers_remind(db: AsyncSession = Depends(get_db)):
     return {"sent": await card_offer_service.remind_due(db)}
 
 
+@router.post("/clubs/derby/sweep")
+async def club_derby_sweep(db: AsyncSession = Depends(get_db)):
+    """Called by the bot every 30 s: pairs the week's «Клубные матчи»,
+    reminds before kickoff and resolves running ones. Safe alongside the
+    lazy work on reads — every match is resolved under its row lock."""
+    from app.services import club_derby_service
+
+    return await club_derby_service.sweep(db)
+
+
 @router.post("/club-base/sweep")
 async def club_base_sweep(db: AsyncSession = Depends(get_db)):
     """Called by the bot every minute: completes «Клубная база»
