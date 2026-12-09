@@ -1848,6 +1848,15 @@ export async function uploadPortrait(id: number, file: File): Promise<void> {
   await api.post(`/admin/my-player/portraits/${id}/image`, formData, { headers: { "Content-Type": "multipart/form-data" } });
 }
 
+/** A portrait straight onto a player's card, no in-game order: `who` is «@username», a Telegram ID or the user id. */
+export async function uploadPortraitDirect(who: string, file: File): Promise<{ player_name: string; user_name: string }> {
+  const formData = new FormData();
+  formData.append("who", who);
+  formData.append("file", file);
+  const { data } = await api.post("/admin/my-player/portraits/direct", formData, { headers: { "Content-Type": "multipart/form-data" } });
+  return data;
+}
+
 export async function refundPortrait(id: number): Promise<void> {
   await api.post(`/admin/my-player/portraits/${id}/refund`);
 }

@@ -71,14 +71,19 @@ def prompt_for(mp: MyPlayer, wishes: str, has_photo: bool) -> str:
     )
     kit = f"{_pick(KIT, a.get('kit'))} football kit with {_pick(KIT_PATTERN, a.get('kit_pattern'))}, number {mp.number}"
     parts = [
-        "Portrait art for a collectible football card, vertical 3:4, the player from the waist up filling the frame, "
-        "dramatic stadium lighting, painterly semi-realistic style, no text, no logos of real clubs or brands.",
+        "Portrait art for a collectible football card, vertical 3:4, full-bleed (the picture is the whole card, "
+        "background included), the player from the waist up, painterly semi-realistic style, dramatic lighting.",
+        "Do not draw any text, numbers of rating, names, frames or card borders, and no logos of real clubs or brands: "
+        "the game puts the rating and position in the top-left corner, a badge in the top-right corner and the name "
+        "with stats over the bottom quarter, so keep the face and key details in the middle, away from those areas.",
         f"The player: {POSITION_POSE.get(category_of(mp.position), 'a footballer')}; {look}; {kit}.",
     ]
     if has_photo:
         parts.append("Use the attached photo for the face likeness.")
     if wishes:
-        parts.append(f"Player's wishes (in Russian): {wishes}")
+        parts.append(f"Player's wishes (in Russian), they come first, the background too: {wishes}")
+    else:
+        parts.append("Background: a stadium at night under floodlights.")
     return "\n".join(parts)
 
 
@@ -288,6 +293,54 @@ async def complete(db: AsyncSession, order_id: int, image_path: str) -> dict:
         )
     await db.commit()
     return {"old_path": old}
+
+
+async def find_user(db: AsyncSession, who: str) -> User:
+    """A player by «@username», a Telegram ID or the user id."""
+    who = who.strip().lstrip("@").strip()
+    if not who:
+        raise NotFoundError("Укажи @username, Telegram ID или id игрока")
+    if who.isdigit():
+        query = select(User).where(or_(User.telegram_id == int(who), User.id == int(who)))
+        users = (await db.execute(query)).scalars().all()
+        # A Telegram ID wins over a user id that happens to be the same number.
+        user = next((u for u in users if u.telegram_id == int(who)), users[0] if users else None)
+    else:
+        user = (await db.execute(
+            select(User).where(func.lower(User.username) == who.lower()).limit(1)
+        )).scalar_one_or_none()
+    if user is None:
+        raise NotFoundError(f"Игрок «{who}» не найден")
+    return user
+
+
+async def give_direct(db: AsyncSession, who: str, image_path: str) -> dict:
+    """A portrait the admin drew outside the in-game order (agreed and paid
+    in person): straight on the card, recorded as a closed order with 0 ⭐
+    (no week — it never takes a slot of the weekly limit), the player told.
+    Returns the old portrait path to delete."""
+    user = await find_user(db, who)
+    mp = (await db.execute(
+        select(MyPlayer).where(MyPlayer.user_id == user.id).with_for_update()
+    )).scalar_one_or_none()
+    if mp is None:
+        raise NotFoundError("Этот игрок ещё не создал «Мой игрок»")
+    now = datetime.now(timezone.utc)
+    order = MyPlayerPortraitOrder(
+        user_id=user.id, status="done", wishes="Загружен админом напрямую", stars=0,
+        image_path=image_path, paid_at=now, closed_at=now,
+    )
+    db.add(order)
+    old = mp.portrait_path
+    mp.portrait_path = image_path
+    await db.flush()
+    await notify(
+        db, user.id, NotificationType.my_player_portrait, "🎨 Твой портрет готов",
+        f"Портрет игрока {mp.name} уже на его карточке. Загляни в «Мой игрок»!",
+        related_object_type="portrait_order", related_object_id=order.id,
+    )
+    await db.commit()
+    return {"old_path": old, "order_id": order.id, "player_name": mp.name, "user_name": user.full_display_name()}
 
 
 async def refund(db: AsyncSession, order_id: int) -> None:

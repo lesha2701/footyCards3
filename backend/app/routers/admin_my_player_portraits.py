@@ -3,7 +3,7 @@ the player's photo (served only here), the upload of the drawn portrait and
 the refund of an order that won't be drawn."""
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_admin
@@ -49,6 +49,28 @@ async def upload_portrait(
     )
     await db.commit()
     return {"ok": True, "image_path": path}
+
+
+@router.post("/direct")
+async def upload_direct(
+    request: Request, who: str = Form(...), file: UploadFile = File(...), db: AsyncSession = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+):
+    """A portrait for a player straight from the admin — no in-game order."""
+    await my_player_portrait.find_user(db, who)  # a typo fails before anything is saved
+    path = await save_portrait_image(file, f"portrait_direct_{who.strip().lstrip('@')[:40]}")
+    try:
+        result = await my_player_portrait.give_direct(db, who, path)
+    except Exception:
+        delete_portrait_image(path)
+        raise
+    delete_portrait_image(result["old_path"])
+    await log_action(
+        db, admin.id, "my_player_portrait_direct", "my_player_portrait_order", result["order_id"],
+        new_value={"image_path": path, "who": who}, ip_address=request.client.host if request.client else None,
+    )
+    await db.commit()
+    return {"ok": True, "image_path": path, "player_name": result["player_name"], "user_name": result["user_name"]}
 
 
 @router.post("/{order_id}/refund")

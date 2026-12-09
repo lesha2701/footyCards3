@@ -44,7 +44,7 @@ async def test_order_pay_draw_and_show_on_card(client, db_session, bot_token, mo
     user_id, headers = await _player(client, db_session, bot_token, 891001)
     admin = await _admin_auth(client, bot_token)
     view = (await client.get(f"{API}/my-player/portrait", headers=headers)).json()
-    assert view["stars"] == 500 and view["slots_left"] == 10 and view["order"] is None
+    assert view["stars"] == 400 and view["slots_left"] == 10 and view["order"] is None
 
     assert (await _draft(client, headers)).status_code == 409  # neither wishes nor photo
     assert (await _draft(client, headers, "в дождь", photo=True, own=False)).status_code == 409  # not confirmed
@@ -56,7 +56,7 @@ async def test_order_pay_draw_and_show_on_card(client, db_session, bot_token, mo
     delivered = await _stars(client, monkeypatch, headers, 891001, "pt-1", purchase="portrait", item_id=draft["order_id"])
     assert delivered.json()["my_player_result"]["kind"] == "portrait"
     await db_session.refresh(order)
-    assert order.status == "paid" and order.stars == 500 and order.week
+    assert order.status == "paid" and order.stars == 400 and order.week
     alerts = (await db_session.execute(select(Notification).where(
         Notification.type == NotificationType.my_player_portrait_order))).scalars().all()
     assert alerts and "есть фото" in alerts[0].body and "Празднование под дождём" in alerts[0].body
@@ -114,7 +114,7 @@ async def test_weekly_limit_and_price_switch(client, db_session, bot_token, monk
     config.my_player_portrait_weekly_limit, config.my_player_portrait_stars = 10, 0
     await db_session.commit()
     assert (await _draft(client, headers, "как Роналду")).status_code == 409
-    config.my_player_portrait_stars = 500
+    config.my_player_portrait_stars = 400
     await db_session.commit()
     draft = (await _draft(client, headers, "как Роналду")).json()
     # The limit filled between the draft and the invoice.
@@ -122,3 +122,34 @@ async def test_weekly_limit_and_price_switch(client, db_session, bot_token, monk
     await db_session.commit()
     resp = await _stars(client, monkeypatch, headers, 891003, "pt-3", purchase="portrait", item_id=draft["order_id"])
     assert resp.status_code == 409
+
+
+async def test_admin_gives_a_portrait_directly_by_username(client, db_session, bot_token):
+    from tests.factories import get_user_by_telegram_id
+
+    user_id, headers = await _player(client, db_session, bot_token, 891004)
+    admin = await _admin_auth(client, bot_token)
+    user = await get_user_by_telegram_id(db_session, 891004)
+    user.username = "Xylinet888"
+    await db_session.commit()
+    art = {"file": ("art.png", _png((10, 120, 200)), "image/png")}
+
+    missing = await client.post(f"{API}/admin/my-player/portraits/direct", headers=admin, data={"who": "@nobody"}, files=art)
+    assert missing.status_code == 404
+    assert (await client.post(f"{API}/admin/my-player/portraits/direct", headers=headers,
+                              data={"who": "@xylinet888"}, files=art)).status_code in (401, 403)
+
+    resp = await client.post(f"{API}/admin/my-player/portraits/direct", headers=admin, data={"who": " @xylinet888 "}, files=art)
+    assert resp.status_code == 200, resp.text
+    me = (await client.get(f"{API}/my-player", headers=headers)).json()
+    assert me["player"]["portrait"] == resp.json()["image_path"]
+    # By Telegram ID too; it never takes a slot of the weekly limit.
+    again = await client.post(f"{API}/admin/my-player/portraits/direct", headers=admin, data={"who": "891004"}, files=art)
+    assert again.status_code == 200 and again.json()["image_path"] != resp.json()["image_path"]
+    view = (await client.get(f"{API}/my-player/portrait", headers=headers)).json()
+    assert view["slots_left"] == 10 and view["portrait_path"] == again.json()["image_path"]
+    done = (await client.get(f"{API}/admin/my-player/portraits?status=done", headers=admin)).json()
+    assert [o["stars"] for o in done if o["user_id"] == user_id] == [0, 0]
+    ready = (await db_session.execute(select(Notification).where(
+        Notification.user_id == user_id, Notification.type == NotificationType.my_player_portrait))).scalars().all()
+    assert len(ready) == 2

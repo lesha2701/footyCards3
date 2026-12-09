@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { fetchPortraitOrders, fetchPortraitPhoto, refundPortrait, uploadPortrait, type AdminPortraitOrder } from "@/admin/api";
+import { fetchPortraitOrders, fetchPortraitPhoto, refundPortrait, uploadPortrait, uploadPortraitDirect, type AdminPortraitOrder } from "@/admin/api";
 import { ApiRequestError, staticUrl } from "@/lib/api";
 import { showConfirm } from "@/lib/telegram";
 
@@ -26,6 +26,7 @@ export default function AdminPortraitsPage() {
           а бот напишет ему. Формат — вертикальный 3:4. Фото игрока удаляется после загрузки портрета или возврата.
         </p>
       </div>
+      <DirectUpload />
       <div className="flex gap-2">
         {TABS.map(([id, label]) => (
           <button key={id} onClick={() => setStatus(id)}
@@ -37,6 +38,43 @@ export default function AdminPortraitsPage() {
       {isLoading && <p className="text-sm text-slate-400">Загрузка…</p>}
       {orders?.length === 0 && <p className="text-sm text-slate-400">Пусто.</p>}
       {orders?.map((order) => <OrderCard key={order.id} order={order} />)}
+    </div>
+  );
+}
+
+/** A portrait agreed with the player in person: no in-game order, straight onto his card. */
+function DirectUpload() {
+  const queryClient = useQueryClient();
+  const [who, setWho] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const send = useMutation({
+    mutationFn: () => uploadPortraitDirect(who.trim(), file as File),
+    onSuccess: (res) => {
+      setDone(`Готово: портрет на карточке «${res.player_name}» (${res.user_name}), бот ему написал.`);
+      setWho(""); setFile(null); setError(null);
+      void queryClient.invalidateQueries({ queryKey: ["admin-portraits"] });
+    },
+    onError: (err: unknown) => { setDone(null); setError(err instanceof ApiRequestError ? err.message : "Не получилось"); },
+  });
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl bg-bg-surface p-4" data-testid="portrait-direct">
+      <p className="font-semibold">Портрет игроку напрямую</p>
+      <p className="text-xs text-slate-400">Без заказа в игре: укажи игрока, выбери картинку — она сразу встанет на его карточку.</p>
+      <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="@username, Telegram ID или id"
+        className="rounded-xl bg-bg-base px-3 py-2 text-sm outline-none" />
+      <label className="cursor-pointer truncate rounded-xl bg-bg-base px-3 py-2 text-sm text-slate-300">
+        {file ? `🖼 ${file.name}` : "🖼 Выбрать картинку (PNG, JPG, WebP, до 5 МБ)"}
+        <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" data-testid="portrait-direct-file"
+          onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+      </label>
+      <button disabled={!who.trim() || !file || send.isPending} onClick={() => send.mutate()}
+        className="rounded-xl bg-sky-500 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+        {send.isPending ? "Загружаю…" : "Поставить портрет"}
+      </button>
+      {done && <p className="text-sm text-emerald-400">{done}</p>}
+      {error && <p className="text-sm text-red-400">{error}</p>}
     </div>
   );
 }

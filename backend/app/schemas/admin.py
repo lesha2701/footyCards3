@@ -477,7 +477,7 @@ class GameConfigOut(BaseModel):
     my_player_duel_xp: int = 10
     my_player_role_change_coins: int = 25000
     my_player_role_change_stars: int = 300
-    my_player_portrait_stars: int = 500
+    my_player_portrait_stars: int = 400
     my_player_portrait_weekly_limit: int = 10
     my_player_cosmetic_stars_prices: dict[str, int] = {}
     my_player_limited_supply: dict[str, int] = {}
