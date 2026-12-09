@@ -582,9 +582,13 @@ export class MatchGame {
 
   /** «Холодильник»: the fall and the landing in slow motion (not with a friend: both phones keep the same pace). */
   private slowmo(): number {
-    const f = this.s.fridge;
-    if (this.duel || !f) return 1;
-    return f.t < FRIDGE_FALL + FRIDGE_SLOW ? 0.3 : 1;
+    // Not in a friend's match: both phones must keep the same pace.
+    if (this.duel) return 1;
+    const f = this.s.fridge, c = this.s.chain;
+    if (f && f.t < FRIDGE_FALL + FRIDGE_SLOW) return 0.3;
+    // The chain: slow from the throw till he's pulled in (and the shout is heard).
+    if (c && c.t < CHAIN_FLY + CHAIN_PULL + 10) return 0.35;
+    return 1;
   }
 
   /** The keeper squashed under the fridge: not drawn (a splat instead) till he crawls out, dizzy. */
@@ -728,7 +732,7 @@ export class MatchGame {
         break;
       case "chain": {
         const ours = s.players[e.p].team === this.me;
-        if (!e.hook) { voice(comeHereUrl, 1); haptic("medium"); break; }
+        if (!e.hook) { voice(comeHereUrl, 1.6); haptic("medium"); break; }
         play("hard", 1.1); haptic("heavy");
         if (e.gk) this.hooks.onMessage(ours ? "Ворота пустые — бей!" : "Нашего вратаря утащили!", true);
         else this.hooks.onMessage(ours ? "Попался! Мяч наш" : "Тебя тянут цепью!", true);
