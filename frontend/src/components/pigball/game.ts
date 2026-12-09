@@ -279,6 +279,11 @@ export class MatchGame {
     if (assets.fridge) {
       // Centred on its middle, so it lies right on top of him whichever way it's turned.
       const model = assets.fridge.clone();
+      // A red retro fridge: seen from across the pitch (the Meshy one is pale mint, lost on snow).
+      model.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) mesh.material = new THREE.MeshStandardMaterial({ color: "#e0262b", roughness: 0.35, metalness: 0.1 });
+      });
       const box = new THREE.Box3().setFromObject(model), mid = box.getCenter(new THREE.Vector3());
       model.position.sub(mid);
       this.fridge = new THREE.Group().add(model);
