@@ -513,6 +513,7 @@ class GameConfigOut(BaseModel):
     player_career_moments: int = 2
     player_career_moment_hit_pct: int = 18
     player_career_moment_window_hours: int = 6
+    player_career_cup_moments: int = 3
     player_career_bench_gap: int = 3
     player_career_bench_play_pct: int = 40
     player_career_trust_starter: int = 70
@@ -1541,6 +1542,7 @@ class GameConfigUpdate(BaseModel):
     player_career_moments: Optional[int] = Field(default=None, ge=0, le=5)
     player_career_moment_hit_pct: Optional[int] = Field(default=None, ge=0, le=60)
     player_career_moment_window_hours: Optional[int] = Field(default=None, ge=1, le=48)
+    player_career_cup_moments: Optional[int] = Field(default=None, ge=0, le=5)
     player_career_bench_gap: Optional[int] = Field(default=None, ge=0, le=30)
     player_career_bench_play_pct: Optional[int] = Field(default=None, ge=0, le=100)
     player_career_trust_starter: Optional[int] = Field(default=None, ge=0, le=100)

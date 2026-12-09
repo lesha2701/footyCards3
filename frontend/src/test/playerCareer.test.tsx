@@ -11,6 +11,7 @@ const signPlayerCareerContract = vi.fn();
 const counterPlayerCareerOffer = vi.fn();
 const acceptPlayerCareerOffer = vi.fn();
 const playPlayerCareerMoment = vi.fn();
+const playPlayerCareerCupMoment = vi.fn();
 const answerPlayerCareerEvent = vi.fn();
 const openPlayerCareerChest = vi.fn();
 const fetchFriendsLeague = vi.fn();
@@ -22,6 +23,7 @@ vi.mock("@/api/playerCareer", async (orig) => ({
   counterPlayerCareerOffer: (...args: unknown[]) => counterPlayerCareerOffer(...args),
   acceptPlayerCareerOffer: (...args: unknown[]) => acceptPlayerCareerOffer(...args),
   playPlayerCareerMoment: (...args: unknown[]) => playPlayerCareerMoment(...args),
+  playPlayerCareerCupMoment: (...args: unknown[]) => playPlayerCareerCupMoment(...args),
   answerPlayerCareerEvent: (...args: unknown[]) => answerPlayerCareerEvent(...args),
   openPlayerCareerChest: () => openPlayerCareerChest(),
   fetchFriendsLeague: () => fetchFriendsLeague(),
@@ -161,7 +163,7 @@ describe("PlayerCareerPage", () => {
       national: { country: "Испания", prestige_needed: 150, called_up: true },
       cups: [{
         id: 3, kind: "national", title: "Турнир сборных · Испания", status: "active", rounds_played: 1,
-        next_round_at: "2026-10-17T16:00:00Z", alive: true, won: false, award: null, coins_earned: 200, my_team: "Испания",
+        next_round_at: "2026-10-17T16:00:00Z", alive: true, won: false, award: null, coins_earned: 200, my_team: "Испания", pending: null,
         rounds: [
           {
             label: "1/4 финала", at: null, me: { played: true, goals: 1, assists: 0, rating: 7.4, own: 2, opp: 1, pens: false, won: true, opponent: "Бразилия" },
@@ -237,6 +239,36 @@ describe("PlayerCareerPage", () => {
     await waitFor(() => expect(playPlayerCareerMoment).toHaveBeenCalled());
     expect(playPlayerCareerMoment.mock.calls[0].slice(0, 2)).toEqual([0, "shot"]);
     expect(await screen.findByText("ГОЛ!")).toBeInTheDocument();
+  });
+
+  it("plays the decisive penalty kick of a level Champions League tie", async () => {
+    const kick = {
+      i: 2, kind: "penalty" as const, minute: 120, text: "Ничья! Серия пенальти — решающий удар за тобой", status: "open" as const,
+      choice: null, hit: null, success: null, auto: false,
+      options: [{ code: "corner", label: "В угол", chance: 62, chance_hit: 80 }, { code: "panenka", label: "Панненка", chance: 46, chance_hit: 64 }],
+    };
+    const cup = {
+      id: 9, kind: "cl" as const, title: "Лига чемпионов", status: "active" as const, rounds_played: 1, next_round_at: null,
+      alive: true, won: false, award: null, coins_earned: 0, my_team: "Юность",
+      pending: { round: 1, label: "1/2 финала", deadline: "2099-01-01T12:00:00Z", line: "FWD", opponent: "Бавария", own: 1, opp: 1, moments: [kick] },
+      rounds: [{ label: "1/2 финала", at: null, me: null, matches: [{ home: "Юность", away: "Бавария", home_mine: true, away_mine: false, hs: 1, away_score: 1, pens: null, winner_mine: null, home_won: null }] }],
+    };
+    const view = { ...base, club: clubs[1], cups: [cup], contract: { salary: 150, seasons_left: 1, expired: false, free_agent_level: 4 } };
+    fetchPlayerCareer.mockResolvedValue(view);
+    playPlayerCareerCupMoment.mockResolvedValue({
+      ...view, cups: [{ ...cup, pending: null }],
+      moment_result: { i: 2, kind: "penalty", choice: "corner", success: true, chance: 80, tie_won: true, score: "1:1" },
+    });
+    renderPage();
+    const block = await screen.findByTestId("cup-moments-cl");
+    expect(block).toHaveTextContent("Лига чемпионов, 1/2 финала · «Бавария» · пока 1:1");
+    fireEvent.click(screen.getByRole("button", { name: "Играть" }));
+    fireEvent.click(screen.getByRole("button", { name: /В угол/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Сейчас!" }));
+    await waitFor(() => expect(playPlayerCareerCupMoment).toHaveBeenCalled());
+    expect(playPlayerCareerCupMoment.mock.calls[0].slice(0, 3)).toEqual([9, 2, "corner"]);
+    expect(await screen.findByText("ЗАБИЛ!")).toBeInTheDocument();
+    expect(screen.getByTestId("tie-verdict")).toHaveTextContent("1:1 (пен.) — проход дальше!");
   });
 
   it("answers a story event and shows role, trust and an injury", async () => {

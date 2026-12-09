@@ -506,6 +506,7 @@ export interface GameConfig {
   player_career_moments: number;
   player_career_moment_hit_pct: number;
   player_career_moment_window_hours: number;
+  player_career_cup_moments: number;
   player_career_bench_gap: number;
   player_career_bench_play_pct: number;
   player_career_trust_starter: number;

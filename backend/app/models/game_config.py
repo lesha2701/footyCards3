@@ -844,6 +844,10 @@ class GameConfig(TimestampMixin, Base):
     player_career_moment_hit_pct: Mapped[int] = mapped_column(Integer, default=18, nullable=False)
     # Key moments wait at most this long (or until the next round).
     player_career_moment_window_hours: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
+    # Key moments in the player's cup tie — Лига чемпионов / сборная (+1 with
+    # «Карьера Pro»; 0 = cup ties are simulated whole, as before). A tie still
+    # level after them goes to his own penalty kick.
+    player_career_cup_moments: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     # Rating this far below the club average = bench (unless the coach trusts him).
     player_career_bench_gap: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     # A bench player comes on in this % of matches.

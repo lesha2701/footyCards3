@@ -15,6 +15,11 @@ Chance = option base + (attribute - 60) x 0.6 + timing hit bonus
 (config.player_career_moment_hit_pct), clamped 10..90%. Moments still open
 at the deadline are played by the AI (the safest option, no timing bonus).
 The match is then finalized (score, rating, rewards) by player_career_service.
+
+Cup matches (player_career_cups) play the same moments; a cup tie still
+level after them goes to a penalty shootout decided by one more moment, the
+player's own kick («penalty», a keeper's save «penalty_save»): success wins
+the tie, failure loses it. It never changes the score.
 """
 import random
 from datetime import datetime, timedelta
@@ -37,14 +42,26 @@ OPTIONS = {
         ("dive", "Прыжок в угол", 60, "def", "stop"),
         ("angle", "Сократить угол", 66, "def", "stop"),
     ],
+    "penalty": [
+        ("corner", "В угол", 62, "atk", "shootout"),
+        ("power", "Сильно по центру", 56, "atk", "shootout"),
+        ("panenka", "Панненка", 46, "atk", "shootout"),
+    ],
+    "penalty_save": [
+        ("guess", "Угадать угол", 44, "def", "shootout"),
+        ("wait", "Стоять до конца", 38, "def", "shootout"),
+    ],
 }
+PENALTY_KINDS = ("penalty", "penalty_save")
 KIND_TEXT = {
     "attack": "Ты получаешь мяч у штрафной — момент!",
     "defense": "Соперник прорывается к воротам — останови его!",
     "save": "Удар в упор — спасай ворота!",
+    "penalty": "Ничья! Серия пенальти — решающий удар за тобой",
+    "penalty_save": "Ничья! Серия пенальти — решающий удар соперника, спасай!",
 }
 # A dribble that works is the prettiest goal: a bigger rating boost.
-RATING_BONUS = {"goal": 0.3, "assist": 0.2, "stop": 0.3}
+RATING_BONUS = {"goal": 0.3, "assist": 0.2, "stop": 0.3, "shootout": 0.2}
 DRIBBLE_EXTRA = 0.3
 
 
@@ -72,6 +89,16 @@ def make_moments(line: str, count: int, rng: random.Random) -> list[dict]:
         }
         for i, kind in enumerate(kinds_for(line, count, rng))
     ]
+
+
+def penalty_moment(line: str, index: int) -> dict:
+    """The decisive kick of a level cup tie: the player's own (a keeper saves)."""
+    kind = "penalty_save" if line == "GK" else "penalty"
+    return {
+        "i": index, "kind": kind, "minute": 120, "text": KIND_TEXT[kind],
+        "options": [{"code": code, "label": label} for code, label, *_ in OPTIONS[kind]],
+        "status": "open", "choice": None, "hit": None, "success": None, "auto": False,
+    }
 
 
 def chance(kind: str, option: str, stats: dict, hit: Optional[bool], config) -> int:
@@ -110,6 +137,9 @@ def totals(moments: list[dict]) -> dict:
         if m["status"] != "done":
             continue
         effect = effect_of(m)
+        if effect == "shootout":  # decides the tie, never the score
+            out["rating"] += RATING_BONUS["shootout"] if m["success"] else -0.1
+            continue
         if effect == "stop":
             if m["success"]:
                 out["stops"] += 1
@@ -123,6 +153,27 @@ def totals(moments: list[dict]) -> dict:
             out["goals" if effect == "goal" else "assists"] += 1
             out["rating"] += RATING_BONUS[effect] + (DRIBBLE_EXTRA if m["choice"] == "dribble" else 0)
     return out
+
+
+def shootout_of(moments: list[dict]) -> Optional[bool]:
+    """The penalty kick's outcome: True — the tie is won, None — none played."""
+    kick = next((m for m in moments if m["kind"] in PENALTY_KINDS and m["status"] == "done"), None)
+    return None if kick is None else bool(kick["success"])
+
+
+def auto_play(moments: list[dict], stats: dict, config, rng: random.Random) -> None:
+    """The coach plays every moment still open (the safest option, no timing)."""
+    for m in moments:
+        if m["status"] == "open":
+            resolve(m, best_option(m["kind"], stats, config), None, stats, config, rng, auto=True)
+
+
+def options_out(m: dict, stats: dict, config) -> list[dict]:
+    return [
+        {**o, "chance": chance(m["kind"], o["code"], stats, False, config),
+         "chance_hit": chance(m["kind"], o["code"], stats, True, config)}
+        for o in m["options"]
+    ]
 
 
 def deadline_for(round_at: datetime, next_at: Optional[datetime], config) -> datetime:

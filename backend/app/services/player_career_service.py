@@ -242,9 +242,11 @@ async def get_view(db: AsyncSession, user: User) -> dict:
     if season is not None:
         await resolve_due(db, season.id)
         season = await db.get(PlayerCareerSeason, season.id)
-    active_cup = await cups.active_cup(db, user.id)
-    if active_cup is not None:
-        await cups.resolve_cup(db, active_cup.id)
+    # Both cups may run at once (the national team and the Champions League).
+    for kind in cups.CUP_TITLES:
+        active_cup = await cups.active_cup(db, user.id, kind)
+        if active_cup is not None:
+            await cups.resolve_cup(db, active_cup.id)
     await cups.award_golden_ball(db)
     if config.player_career_enabled:
         await cups.ensure_national(db, user.id, config)
@@ -729,6 +731,18 @@ async def play_moment(
         season.state = state
         flag_modified(season, "state")
     await db.commit()
+    view = await get_view(db, user)
+    view["moment_result"] = result
+    return view
+
+
+async def play_cup_moment(
+    db: AsyncSession, user: User, cup_id: int, moment_index: int, option: str, hit: bool, rng: Optional[random.Random] = None,
+) -> dict:
+    """The player's decision in a key moment of his cup tie (ЛЧ / сборная)."""
+    config = await get_config(db)
+    _require_enabled(config)
+    result = await cups.play_moment(db, user, cup_id, moment_index, option, hit, rng)
     view = await get_view(db, user)
     view["moment_result"] = result
     return view

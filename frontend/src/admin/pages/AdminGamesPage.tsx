@@ -820,6 +820,7 @@ export default function AdminGamesPage() {
               {field("player_career_moments", "Ключевых моментов в матче")}
               {field("player_career_moment_hit_pct", "Момент: +% шанса за тайминг")}
               {field("player_career_moment_window_hours", "Момент: ждать решения, часов")}
+              {field("player_career_cup_moments", "Ключевых моментов в матче ЛЧ / сборной (0 — без них)")}
               {field("player_career_bench_gap", "Скамейка: рейтинг ниже клуба больше чем на")}
               {field("player_career_bench_play_pct", "Запасной выходит в % матчей")}
               {field("player_career_trust_starter", "Доверие для основы")}

@@ -259,6 +259,9 @@ class PlayerCareerCupOut(BaseModel):
     coins_earned: int
     rounds: list[PlayerCareerCupRoundOut]
     my_team: Optional[str] = None
+    # The player's tie waiting for his key moments: {round, label, deadline,
+    # line, opponent, own, opp, moments: [...]}.
+    pending: Optional[dict] = None
 
 
 class PlayerCareerGoldenBallEntryOut(BaseModel):

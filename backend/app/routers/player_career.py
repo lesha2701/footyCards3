@@ -71,6 +71,16 @@ async def play_moment(
     return await player_career_service.play_moment(db, user, moment_index, payload.option, payload.hit)
 
 
+@router.post("/cups/{cup_id}/moments/{moment_index}", response_model=PlayerCareerViewOut)
+async def play_cup_moment(
+    cup_id: int, moment_index: int, payload: PlayerCareerMomentIn,
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+):
+    """A decision in a key moment of the player's cup tie (Лига чемпионов / сборная)."""
+    await check_rate_limit(f"player_career_moment:{user.id}", max_calls=20, window_seconds=60)
+    return await player_career_service.play_cup_moment(db, user, cup_id, moment_index, payload.option, payload.hit)
+
+
 @router.post("/events/{event_id}", response_model=PlayerCareerViewOut)
 async def answer_event(
     event_id: int, payload: PlayerCareerEventIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),

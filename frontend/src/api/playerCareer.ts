@@ -31,7 +31,8 @@ export type PlayerCareerRole = "bench" | "starter" | "captain";
 
 export interface PlayerCareerMoment {
   i: number;
-  kind: "attack" | "defense" | "save";
+  /** penalty / penalty_save — the decisive kick of a level cup tie. */
+  kind: "attack" | "defense" | "save" | "penalty" | "penalty_save";
   minute: number;
   text: string;
   status: "open" | "done";
@@ -129,6 +130,17 @@ export interface PlayerCareerCupMatch {
   home_won: boolean | null;
 }
 
+export interface PlayerCareerCupPending {
+  round: number;
+  label: string;
+  deadline: string;
+  line: string;
+  opponent: string;
+  own: number;
+  opp: number;
+  moments: PlayerCareerMoment[];
+}
+
 export interface PlayerCareerCup {
   id: number;
   kind: "cl" | "national";
@@ -141,6 +153,8 @@ export interface PlayerCareerCup {
   award: string | null;
   coins_earned: number;
   my_team: string | null;
+  /** The player's tie waiting for his key moments. */
+  pending: PlayerCareerCupPending | null;
   rounds: {
     label: string;
     at: string | null;
@@ -290,7 +304,14 @@ export interface PlayerCareerView {
   injury_rounds: number;
   pending: { round: number; deadline: string; line: string; moments: PlayerCareerMoment[] } | null;
   /** Only on the key-moment response. */
-  moment_result?: { i: number; kind: string; choice: string; success: boolean; chance: number } | null;
+  moment_result?: {
+    i: number; kind: string; choice: string; success: boolean; chance: number;
+    /** A cup tie: still level after the moments — the kick comes next. */
+    shootout?: boolean;
+    /** A cup tie finished by this moment: won or out, and the final score. */
+    tie_won?: boolean | null;
+    score?: string;
+  } | null;
   event: PlayerCareerEvent | null;
   news: { round: number; headline: string }[];
   legends: PlayerCareerLegend[];
@@ -384,6 +405,11 @@ export async function counterPlayerCareerOffer(clubKey: string, raisePct: number
 
 export async function playPlayerCareerMoment(index: number, option: string, hit: boolean): Promise<PlayerCareerView> {
   const { data } = await api.post<PlayerCareerView>(`/player-career/moments/${index}`, { option, hit });
+  return data;
+}
+
+export async function playPlayerCareerCupMoment(cupId: number, index: number, option: string, hit: boolean): Promise<PlayerCareerView> {
+  const { data } = await api.post<PlayerCareerView>(`/player-career/cups/${cupId}/moments/${index}`, { option, hit });
   return data;
 }
 

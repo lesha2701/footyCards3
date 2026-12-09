@@ -39,7 +39,8 @@ from app.models.my_player import MyPlayer
 from app.models.player import Player
 from app.models.player_career import PlayerCareerCup, PlayerCareerGoldenBall, PlayerCareerMonthAward, PlayerCareerMonthStat
 from app.models.user import User
-from app.services import my_player_service, player_career_clubs as pcc, tournament_match_engine, wallet_service
+from app.core.exceptions import ConflictError, NotFoundError
+from app.services import my_player_service, player_career_clubs as pcc, player_career_moments as moments, tournament_match_engine, wallet_service
 from app.services.career_service import build_schedule
 from app.services.notification_service import notify
 
@@ -506,8 +507,22 @@ def _rewards(kind: str, config) -> list[int]:
     return list((config.player_career_cl_rewards if kind == "cl" else config.player_career_national_rewards) or [])
 
 
+def _round_at(state: dict, r: int) -> datetime:
+    schedule = state.get("schedule") or []
+    return ensure_aware(datetime.fromisoformat(schedule[r])) if r < len(schedule) else datetime.now(timezone.utc)
+
+
+def _next_at(state: dict, r: int) -> Optional[datetime]:
+    schedule = state.get("schedule") or []
+    return ensure_aware(datetime.fromisoformat(schedule[r + 1])) if r + 1 < len(schedule) else None
+
+
 async def _play_cup_round(db: AsyncSession, cup: PlayerCareerCup, config) -> None:
-    from app.services import player_career_service as pcs
+    """Plays a round of the bracket. The other ties are final at once; the
+    player's own tie waits for his key moments (state["pending"]) when he
+    plays and config.player_career_cup_moments > 0, else it is finalized
+    right away (a level tie then goes to a coin-flip shootout as before)."""
+    from app.services import player_career_life as life, player_career_service as pcs
 
     state = copy.deepcopy(cup.state)
     r = cup.rounds_played
@@ -515,8 +530,8 @@ async def _play_cup_round(db: AsyncSession, cup: PlayerCareerCup, config) -> Non
     mine = await my_player_service.engine_card(db, cup.user_id, config)
     my_id = mine.id if mine is not None else None
     rng = random.Random(cup.id * 7741 + r)
-    results, winners = [], []
-    my_entry = None
+    results = []
+    my_index, events, my_side = None, [], "a"
     for home, away in state["pairs"][r]:
         side_h = pcs._side(teams[home], mine if home == 0 else None, config)
         side_a = pcs._side(teams[away], mine if away == 0 else None, config)
@@ -527,25 +542,120 @@ async def _play_cup_round(db: AsyncSession, cup: PlayerCareerCup, config) -> Non
         pens = hs == as_
         winner = (home if rng.random() < 0.5 else away) if pens else (home if hs > as_ else away)
         entry = {"home": home, "away": away, "hs": hs, "as": as_, "pens": pens, "winner": winner}
-        results.append(entry)
-        winners.append(winner)
         if 0 in (home, away):
-            my_entry = (entry, match.event_log, "a" if home == 0 else "b")
+            my_index, events, my_side = len(results), match.event_log, "a" if home == 0 else "b"
+        results.append(entry)
     state["results"].append(results)
 
-    entry, events, my_side = my_entry
+    entry = results[my_index]
     own, opp = (entry["hs"], entry["as"]) if my_side == "a" else (entry["as"], entry["hs"])
     goals = sum(1 for e in events if e.get("event_type") == "goal" and e.get("team") == my_side
                 and (e.get("payload") or {}).get("shooter_id") == my_id and my_id is not None)
     assists = sum(1 for e in events if e.get("event_type") == "goal" and e.get("team") == my_side
                   and (e.get("payload") or {}).get("assist_id") == my_id and my_id is not None)
-    won = entry["winner"] == 0
     line = my_player_service.category_of(mine.player.position) if mine is not None else "FWD"
-    rating = pcs._match_rating(goals, assists, own + (1 if won and entry["pens"] else 0), opp, rng, line) if mine else None
     opponent = teams[entry["away"] if my_side == "a" else entry["home"]]["name"]
+    base = {
+        "played": mine is not None, "goals": goals, "assists": assists, "own": own, "opp": opp,
+        "opponent": opponent, "line": line,
+    }
+    count = 0
+    mp = None
+    if mine is not None:
+        mp = await my_player_service.get_my_player(db, cup.user_id)
+        count = config.player_career_cup_moments + (1 if mp is not None and life.is_pro(mp) else 0) \
+            if config.player_career_cup_moments > 0 else 0
+    if count > 0 and mp is not None:
+        at = _round_at(state, r)
+        deadline = moments.deadline_for(at, _next_at(state, r), config)
+        stats = await my_player_service.match_stats(db, mp, config, at)
+        entry["winner"] = None  # decided by the moments
+        state["pending"] = {
+            "round": r, "entry_index": my_index, "my_side": my_side, "line": line, "base": base,
+            "deadline": deadline.isoformat(), "stats": {"attack": stats["attack"], "defense": stats["defense"]},
+            "moments": moments.make_moments(line, count, rng),
+        }
+        cup.state = state
+        flag_modified(cup, "state")
+        await notify(
+            db, cup.user_id, NotificationType.player_career_round_result,
+            f"{state['title']}, {ROUND_LABELS[r]}: ключевые моменты!",
+            f"Матч с «{opponent}» ждёт твоих решений — успей до "
+            f"{deadline.astimezone(app_timezone()).strftime('%H:%M')}, иначе решит тренер",
+            related_object_type="player_career_cup", related_object_id=cup.id,
+        )
+        return
+    await _finish_cup_round(db, cup, state, r, base, None, config)
+
+
+def _live_score(pending: dict) -> tuple[int, int]:
+    t = moments.totals(pending["moments"])
+    return pending["base"]["own"] + t["own"], pending["base"]["opp"] + t["opp"]
+
+
+def _needs_kick(pending: dict) -> bool:
+    """Every moment is played, the tie is level and no kick was taken yet."""
+    if any(m["status"] == "open" for m in pending["moments"]):
+        return False
+    own, opp = _live_score(pending)
+    return own == opp and not any(m["kind"] in moments.PENALTY_KINDS for m in pending["moments"])
+
+
+async def _settle_cup_pending(db: AsyncSession, cup: PlayerCareerCup, config) -> None:
+    """The deadline: the coach plays what is still open (the kick too)."""
+    state = copy.deepcopy(cup.state)
+    pending = state["pending"]
+    rng = random.Random(cup.id * 7741 + pending["round"] + 500)
+    moments.auto_play(pending["moments"], pending["stats"], config, rng)
+    if _needs_kick(pending):
+        pending["moments"].append(moments.penalty_moment(pending["line"], len(pending["moments"])))
+        moments.auto_play(pending["moments"], pending["stats"], config, rng)
+    await _finish_cup_round(db, cup, state, pending["round"], pending["base"], pending, config)
+
+
+async def _finish_cup_round(
+    db: AsyncSession, cup: PlayerCareerCup, state: dict, r: int, base: dict, pending: Optional[dict], config,
+) -> None:
+    """The player's tie (with its moments) is final: the score, the winner,
+    the rating, coins, XP, the month table; then the next round's pairs or
+    the end of the cup."""
+    from app.services import player_career_service as pcs
+
+    results = state["results"][r]
+    rng = random.Random(cup.id * 7741 + r + 1000)
+    goals, assists, own, opp = base["goals"], base["assists"], base["own"], base["opp"]
+    bonus = 0.0
+    if pending is not None:
+        entry = results[pending["entry_index"]]
+        t = moments.totals(pending["moments"])
+        own, opp = own + t["own"], opp + t["opp"]
+        goals, assists, bonus = goals + t["goals"], assists + t["assists"], t["rating"]
+        if pending["my_side"] == "a":
+            entry["hs"], entry["as"] = own, opp
+        else:
+            entry["hs"], entry["as"] = opp, own
+        mine_idx = entry["home"] if pending["my_side"] == "a" else entry["away"]
+        other = entry["away"] if pending["my_side"] == "a" else entry["home"]
+        entry["pens"] = own == opp
+        if own != opp:
+            entry["winner"] = mine_idx if own > opp else other
+        else:
+            kick = moments.shootout_of(pending["moments"])
+            won_kick = kick if kick is not None else rng.random() < 0.5
+            entry["winner"] = mine_idx if won_kick else other
+        state.pop("pending", None)
+    entry = next(e for e in results if 0 in (e["home"], e["away"]))
+    won = entry["winner"] == 0
+    line = base.get("line") or "FWD"
+    played = base["played"]
+    rating = None
+    if played:
+        rating = pcs._match_rating(goals, assists, own + (1 if won and entry["pens"] else 0), opp, rng, line) + bonus
+        rating = round(max(4.0, min(10.0, rating)), 1)
     state["my_rounds"][str(r)] = {
-        "played": mine is not None, "goals": goals, "assists": assists, "rating": rating, "own": own, "opp": opp,
-        "pens": entry["pens"], "won": won, "opponent": opponent,
+        "played": played, "goals": goals, "assists": assists, "rating": rating, "own": own, "opp": opp,
+        "pens": entry["pens"], "won": won, "opponent": base["opponent"],
+        **({"moments": pending["moments"]} if pending is not None else {}),
     }
     rewards = _rewards(cup.kind, config)
     reward = pcc.pick(rewards, r) if won and r < len(rewards) else 0
@@ -556,8 +666,8 @@ async def _play_cup_round(db: AsyncSession, cup: PlayerCareerCup, config) -> Non
             related_object_type="player_career_cup", related_object_id=cup.id,
         )
         cup.coins_earned += reward
-    at = ensure_aware(datetime.fromisoformat(state["schedule"][r])) if r < len(state["schedule"]) else datetime.now(timezone.utc)
-    if mine is not None:
+    at = _round_at(state, r)
+    if played:
         locked = await wallet_service.lock_user_for_update(db, cup.user_id)
         my_player_service.add_xp(
             locked, config.player_career_match_xp, config, bonus_pct=await my_player_service.xp_bonus_pct(db, cup.user_id),
@@ -569,12 +679,13 @@ async def _play_cup_round(db: AsyncSession, cup: PlayerCareerCup, config) -> Non
     elif r == CUP_ROUNDS - 1:
         state["won"] = True
     else:
+        winners = [e["winner"] for e in results]
         state["pairs"].append([[winners[i], winners[i + 1]] for i in range(0, len(winners), 2)])
     personal = (f" · голы: {goals}" if goals else "") + (f" · передачи: {assists}" if assists else "")
     await notify(
         db, cup.user_id, NotificationType.player_career_event,
         f"{state['title']}, {label}: {'проход дальше' if won and r < CUP_ROUNDS - 1 else 'победа в турнире!' if won else 'вылет'}",
-        f"{own}:{opp}{' (пен.)' if entry['pens'] else ''} против «{opponent}»{personal}" + (f" · +{reward} монет" if reward else ""),
+        f"{own}:{opp}{' (пен.)' if entry['pens'] else ''} против «{base['opponent']}»{personal}" + (f" · +{reward} монет" if reward else ""),
         related_object_type="player_career_cup", related_object_id=cup.id,
     )
     cup.rounds_played = r + 1
@@ -595,16 +706,32 @@ async def _play_cup_round(db: AsyncSession, cup: PlayerCareerCup, config) -> Non
     flag_modified(cup, "state")
 
 
+async def _lock_cup(db: AsyncSession, cup_id: int) -> Optional[PlayerCareerCup]:
+    return (await db.execute(
+        select(PlayerCareerCup).where(PlayerCareerCup.id == cup_id).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+
+
 async def resolve_cup(db: AsyncSession, cup_id: int, now: Optional[datetime] = None) -> int:
+    """Plays every due round under the cup's row lock; a tie waiting for
+    the player's moments is settled by the coach at its deadline (or when
+    the next round is due)."""
     from app.services.game_config_service import get_config
 
     now = now or datetime.now(timezone.utc)
     config = await get_config(db)
-    cup = (await db.execute(
-        select(PlayerCareerCup).where(PlayerCareerCup.id == cup_id).with_for_update().execution_options(populate_existing=True)
-    )).scalar_one_or_none()
+    cup = await _lock_cup(db, cup_id)
     played = 0
-    while cup is not None and cup.status == "active" and cup.rounds_played < CUP_ROUNDS:
+    while cup is not None and cup.status == "active":
+        pending = (cup.state or {}).get("pending")
+        if pending:
+            next_at = _next_at(cup.state, pending["round"])
+            if now >= ensure_aware(datetime.fromisoformat(pending["deadline"])) or (next_at is not None and next_at <= now):
+                await _settle_cup_pending(db, cup, config)
+                continue
+            break
+        if cup.rounds_played >= CUP_ROUNDS:
+            break
         schedule = (cup.state or {}).get("schedule") or []
         at = ensure_aware(datetime.fromisoformat(schedule[cup.rounds_played])) if cup.rounds_played < len(schedule) else None
         if at is None or at > now:
@@ -615,6 +742,68 @@ async def resolve_cup(db: AsyncSession, cup_id: int, now: Optional[datetime] = N
     return played
 
 
+async def play_moment(
+    db: AsyncSession, user: User, cup_id: int, moment_index: int, option: str, hit: bool,
+    rng: Optional[random.Random] = None,
+) -> dict:
+    """The player's decision in a key moment of his pending cup tie; the
+    last one finalizes it — or, the tie still level, brings the kick.
+    Returns the played moment."""
+    from app.services.game_config_service import get_config
+
+    config = await get_config(db)
+    await wallet_service.lock_user_for_update(db, user.id)
+    cup = await _lock_cup(db, cup_id)
+    if cup is None or cup.user_id != user.id:
+        raise NotFoundError("Турнир не найден")
+    state = copy.deepcopy(cup.state)
+    pending = state.get("pending")
+    if cup.status != "active" or not pending:
+        raise ConflictError("Сейчас нет ключевых моментов")
+    if datetime.now(timezone.utc) >= ensure_aware(datetime.fromisoformat(pending["deadline"])):
+        raise ConflictError("Время вышло — момент уже разыграл тренер")
+    moment = next((m for m in pending["moments"] if m["i"] == moment_index), None)
+    if moment is None:
+        raise NotFoundError("Момент не найден")
+    if moment["status"] != "open":
+        raise ConflictError("Этот момент уже сыгран")
+    if option not in {o["code"] for o in moment["options"]}:
+        raise ConflictError("Такого действия нет")
+    moments.resolve(moment, option, bool(hit), pending["stats"], config, rng or random.Random())
+    result = dict(moment)
+    if _needs_kick(pending):
+        pending["moments"].append(moments.penalty_moment(pending["line"], len(pending["moments"])))
+        result["shootout"] = True  # the tie is level: the kick comes next
+    if all(m["status"] == "done" for m in pending["moments"]):
+        result["tie_won"] = None
+        await _finish_cup_round(db, cup, state, pending["round"], pending["base"], pending, config)
+        me = cup.state["my_rounds"][str(pending["round"])]
+        result["tie_won"], result["score"] = me["won"], f"{me['own']}:{me['opp']}"
+    else:
+        cup.state = state
+        flag_modified(cup, "state")
+    await db.commit()
+    return result
+
+
+def pending_out(cup: PlayerCareerCup, config) -> Optional[dict]:
+    """The cup tie waiting for the player: its moments with the odds, the
+    live score and the opponent."""
+    pending = (cup.state or {}).get("pending")
+    if not pending or cup.status != "active":
+        return None
+    own, opp = _live_score(pending)
+    return {
+        "round": pending["round"], "label": ROUND_LABELS[pending["round"]], "deadline": pending["deadline"],
+        "line": pending["line"], "opponent": pending["base"]["opponent"], "own": own, "opp": opp,
+        "moments": [
+            {**{k: m[k] for k in ("i", "kind", "minute", "text", "status", "choice", "hit", "success", "auto")},
+             "options": moments.options_out(m, pending["stats"], config)}
+            for m in pending["moments"]
+        ],
+    }
+
+
 async def resolve_all_due(db: AsyncSession, now: Optional[datetime] = None) -> int:
     ids = (await db.execute(select(PlayerCareerCup.id).where(PlayerCareerCup.status == "active"))).scalars().all()
     total = sum([await resolve_cup(db, cup_id, now) for cup_id in ids])
@@ -622,7 +811,7 @@ async def resolve_all_due(db: AsyncSession, now: Optional[datetime] = None) -> i
     return total
 
 
-def cup_out(cup: PlayerCareerCup) -> dict:
+def cup_out(cup: PlayerCareerCup, config=None) -> dict:
     state = cup.state or {}
     teams = state.get("teams") or []
     rounds = []
@@ -634,21 +823,25 @@ def cup_out(cup: PlayerCareerCup) -> dict:
             "matches": [
                 {
                     "home": teams[h]["name"], "away": teams[a]["name"], "home_mine": h == 0, "away_mine": a == 0,
-                    **({"hs": m["hs"], "away_score": m["as"], "pens": m["pens"], "winner_mine": m["winner"] == 0,
-                        "home_won": m["winner"] == h} if (m := next((x for x in played or [] if x["home"] == h), None)) else {}),
+                    # A tie still waiting for the player's moments has no winner yet.
+                    **({"hs": m["hs"], "away_score": m["as"], "pens": m["pens"] if m["winner"] is not None else None,
+                        "winner_mine": m["winner"] == 0 if m["winner"] is not None else None,
+                        "home_won": m["winner"] == h if m["winner"] is not None else None}
+                       if (m := next((x for x in played or [] if x["home"] == h), None)) else {}),
                 }
                 for h, a in pairs
             ],
             "me": (state.get("my_rounds") or {}).get(str(r)),
         })
     next_at = None
-    if cup.status == "active" and cup.rounds_played < len(state.get("schedule") or []):
+    if cup.status == "active" and not state.get("pending") and cup.rounds_played < len(state.get("schedule") or []):
         next_at = state["schedule"][cup.rounds_played]
     return {
         "id": cup.id, "kind": cup.kind, "title": state.get("title") or CUP_TITLES.get(cup.kind, ""), "status": cup.status,
         "rounds_played": cup.rounds_played, "next_round_at": next_at, "alive": state.get("alive", True),
         "won": state.get("won", False), "award": state.get("award"), "coins_earned": cup.coins_earned, "rounds": rounds,
         "my_team": teams[0]["name"] if teams else None,
+        "pending": pending_out(cup, config) if config is not None else None,
     }
 
 
@@ -661,4 +854,7 @@ async def cups_view(db: AsyncSession, user_id: int) -> list[dict]:
     for cup in rows:
         if cup.kind not in shown or (cup.status == "active" and shown[cup.kind].status != "active"):
             shown[cup.kind] = cup
-    return [cup_out(c) for c in sorted(shown.values(), key=lambda c: (c.status != "active", -c.id))]
+    from app.services.game_config_service import get_config
+
+    config = await get_config(db)
+    return [cup_out(c, config) for c in sorted(shown.values(), key=lambda c: (c.status != "active", -c.id))]

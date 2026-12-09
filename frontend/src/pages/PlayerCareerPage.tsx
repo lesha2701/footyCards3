@@ -151,7 +151,7 @@ export default function PlayerCareerPage() {
 
       {error && <p className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</p>}
 
-      {tab === "cups" && <CupsTab view={data} />}
+      {tab === "cups" && <CupsTab view={data} onView={onView} onError={onError} />}
       {tab === "friends" && <FriendsLeagueTab hasClub={!!data.club && !expired} />}
       {tab === "ranks" && <RankingsTab />}
       {tab === "ball" && data.golden_ball && <GoldenBallTab ball={data.golden_ball} />}
@@ -159,6 +159,8 @@ export default function PlayerCareerPage() {
 
       {tab === "club" && (
         <>
+          {/* Mounted for every cup: the result popup outlives the tie's `pending`. */}
+          {data.cups.map((c) => <KeyMoments key={c.id} view={data} onView={onView} onError={onError} cup={c} />)}
           <KeyMoments view={data} onView={onView} onError={onError} />
           <StoryEvent view={data} onView={onView} onError={onError} />
           <CareerStatus view={data} onView={onView} onError={onError} />
@@ -614,7 +616,9 @@ function TransferWindow({
   );
 }
 
-function CupsTab({ view }: { view: PlayerCareerView }) {
+function CupsTab({
+  view, onView, onError,
+}: { view: PlayerCareerView; onView: (v: PlayerCareerView) => void; onError: (e: unknown) => void }) {
   const national = view.national;
   return (
     <div className="flex flex-col gap-4">
@@ -634,13 +638,20 @@ function CupsTab({ view }: { view: PlayerCareerView }) {
           Лучшие клубы высшего дивизиона после сезона играют Лигу чемпионов: 8 клубов, плей-офф, призы за каждый раунд и трофей.
         </p>
       </section>
-      {view.cups.map((cup) => <CupCard key={cup.id} cup={cup} />)}
+      {view.cups.map((cup) => (
+        <div key={cup.id} className="flex flex-col gap-3">
+          <KeyMoments view={view} onView={onView} onError={onError} cup={cup} />
+          <CupCard cup={cup} />
+        </div>
+      ))}
     </div>
   );
 }
 
 function CupCard({ cup }: { cup: PlayerCareerCup }) {
-  const verdict = cup.status === "active" ? `идёт · ${cup.rounds[cup.rounds_played]?.label ?? ""}` : cup.won ? "🏆 победа!" : "вылет";
+  const verdict = cup.status === "active"
+    ? `${cup.pending ? "⚡ твои моменты" : "идёт"} · ${cup.rounds[cup.rounds_played]?.label ?? ""}`
+    : cup.won ? "🏆 победа!" : "вылет";
   return (
     <section className="flex flex-col gap-3 rounded-2xl bg-bg-surface p-4" data-testid={`cup-${cup.kind}`}>
       <div className="flex items-center justify-between">
@@ -655,9 +666,9 @@ function CupCard({ cup }: { cup: PlayerCareerCup }) {
           <p className="mb-1.5 text-xs font-bold text-ink-chalk">{round.label}</p>
           {round.matches.map((m) => (
             <div key={`${m.home}-${m.away}`} className="flex items-center justify-between gap-2 py-0.5 text-xs">
-              <span className={`min-w-0 flex-1 truncate ${m.home_mine ? "font-bold text-accent-lime" : "text-ink-chalk"} ${m.hs != null && !m.home_won ? "opacity-50" : ""}`}>{m.home}</span>
+              <span className={`min-w-0 flex-1 truncate ${m.home_mine ? "font-bold text-accent-lime" : "text-ink-chalk"} ${m.home_won === false ? "opacity-50" : ""}`}>{m.home}</span>
               <span className="shrink-0 font-mono text-ink-mist">{m.hs != null ? `${m.hs}:${m.away_score}${m.pens ? " п" : ""}` : "—"}</span>
-              <span className={`min-w-0 flex-1 truncate text-right ${m.away_mine ? "font-bold text-accent-lime" : "text-ink-chalk"} ${m.hs != null && m.home_won ? "opacity-50" : ""}`}>{m.away}</span>
+              <span className={`min-w-0 flex-1 truncate text-right ${m.away_mine ? "font-bold text-accent-lime" : "text-ink-chalk"} ${m.home_won === true ? "opacity-50" : ""}`}>{m.away}</span>
             </div>
           ))}
           {round.me?.played && (
