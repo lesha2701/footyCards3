@@ -15,6 +15,7 @@ import { drawShareCard, featsLine, shareCard } from "./shareCard";
 import type { PigTask } from "@/api/games";
 import { ARENAS, saveArena, savedArena, type Arena } from "./stadium";
 import VictoryChoir from "@/components/common/VictoryChoir";
+import { useMatchGuardStore } from "@/store/matchGuardStore";
 
 /** The sides, by who plays: piglets and boars, or footballers. */
 const SIDES: Record<Breed, { home: string; away: string; homeIcon: string; awayIcon: string }> = {
@@ -314,6 +315,12 @@ const KEYBOARD = typeof window !== "undefined" && !!window.matchMedia?.("(pointe
 export default function PigballGame({ onExit, demo = false, auto = false, flat = false, onGame, onKickOff, onFullTime, reward, rewards, kicks, arena: forced, breed: forcedBreed, locked, onBuyArena, arenaBusy, lockedBreeds, onBuyBreed, breedBusy, duel, progress }: Props) {
   const [box, setBox] = useState<Box>(() => measure(flat));
   const [stage, setStage] = useState<"intro" | "loading" | "play" | "end">(demo || auto ? "loading" : "intro");
+  // A match on: Telegram's «Назад» (or the edge swipe beside the stick) asks before leaving it.
+  useEffect(() => {
+    if (stage !== "play" || demo) return;
+    useMatchGuardStore.getState().activate("Матч ещё идёт — если выйдешь, он не засчитается.");
+    return () => useMatchGuardStore.getState().deactivate();
+  }, [stage, demo]);
   const [share, setShare] = useState(0);
   const [failed, setFailed] = useState(false);
   const [game, setGame] = useState<MatchGame | null>(null);
@@ -592,7 +599,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
           </div>
         )}
         {hud?.replay && stage === "play" && (
-          <button type="button" onClick={() => gameRef.current?.skipReplay()} style={{ position: "absolute", inset: 0, border: 0, background: "transparent", padding: 0 }} aria-label="Пропустить повтор">
+          <button type="button" onPointerDown={() => gameRef.current?.skipReplay()} style={{ position: "absolute", inset: 0, border: 0, background: "transparent", padding: 0, zIndex: 5 }} aria-label="Пропустить повтор">
             <span style={{ position: "absolute", top: 40, left: 12, padding: "4px 10px", borderRadius: 8, background: "rgba(214,40,58,.85)", color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: 1 }}>⏪ ПОВТОР</span>
             <span style={{ position: "absolute", bottom: 34, left: "50%", transform: "translateX(-50%)", fontSize: 11, color: "#fff", opacity: 0.7 }}>нажми, чтобы пропустить</span>
           </button>

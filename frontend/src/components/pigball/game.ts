@@ -588,6 +588,13 @@ export class MatchGame {
     if (f && f.t < FRIDGE_FALL + FRIDGE_SLOW) return 0.3;
     // The chain: slow from the throw till he's pulled in (and the shout is heard).
     if (c && c.t < CHAIN_FLY + CHAIN_PULL + 10) return 0.35;
+    // «Ножницы»: from the flick up till the ball's a few metres off his boot.
+    const b = this.s.ball;
+    if (this.s.players.some((p) => p.breed === BREED_PENALDO && p.scissor > 0)) return 0.35;
+    if (b.fire && b.kind === Kick.Bicycle && b.last >= 0) {
+      const p = this.s.players[b.last];
+      if (p.breed === BREED_PENALDO && Math.hypot(b.x - p.x, b.z - p.z) < 6) return 0.35;
+    }
     return 1;
   }
 
