@@ -1,6 +1,6 @@
 /** The commentator: a line now and then on what happened, in the voice of who did it. Words
  * only (nothing in the match depends on them), so `Math.random` picks them. */
-import { BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, How, Kick } from "@/lib/pigball/core";
+import { BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, How, Kick } from "@/lib/pigball/core";
 
 const pick = (a: readonly string[]) => a[Math.floor(Math.random() * a.length)];
 
@@ -15,6 +15,7 @@ const GOAL: Record<number, readonly string[]> = {
   [BREED_PENALDO]: ["СИУУУУ!", "Пеналду снова делает это!", "Кто-нибудь, остановите Пеналду!"],
   [BREED_BLONDE]: ["Блондинка, а соображает быстрее всех!", "Молниеносно и красиво!", "Вратарь даже моргнуть не успел!"],
   [BREED_PARA]: ["Десант высадился в штрафной!", "Честь имею! Гол!", "Никто, кроме нас!"],
+  [BREED_BEAR]: ["Вратарь ещё под холодильником, а мяч уже в сетке!", "Холодно, но голово!", "Мишка навёл порядок!"],
 };
 
 const BICYCLE = ["Через себя! Это в учебники!", "Ножницы! Публика встаёт!", "Акробат! Цирк уехал, а он остался!"];
@@ -37,5 +38,7 @@ export function onGoal(breed: number, kind: Kick, sup: boolean, how: number): st
 export const onHeel = () => pick(HEEL);
 export const onRainbow = () => pick(RAINBOW);
 export const onBarge = () => pick(BARGE);
+const FRIDGE = ["С неба упал холодильник! Вратарь под ним!", "Доставка бытовой техники прямо на вратаря!", "Ворота пустые — холодильник сделал своё дело!"];
+export const onFridge = () => pick(FRIDGE);
 export const onPost = () => pick(POST);
 export const onSave = () => pick(SAVE);

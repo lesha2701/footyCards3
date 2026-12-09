@@ -37,6 +37,9 @@ import footballerPenaldoUrl from "@/assets/3d/footballer-penaldo.glb?url";
 // The Meshy blonde and the paratrooper, the same way.
 import footballerBlondeUrl from "@/assets/3d/footballer-blonde.glb?url";
 import footballerParaUrl from "@/assets/3d/footballer-para.glb?url";
+// The Meshy polar bear (head on the head bone, arms pulled in) and his super's fridge (2.5k triangles, 1.7 m).
+import footballerBearUrl from "@/assets/3d/footballer-bear.glb?url";
+import fridgeUrl from "@/assets/3d/pigball-fridge.glb?url";
 // The Meshy golden hen (3k triangles): the chicken that runs about the pitch.
 import henUrl from "@/assets/3d/pigball-hen.glb?url";
 import type { Breed } from "./squad";
@@ -68,6 +71,8 @@ export type MatchAssets = {
   breeds: Partial<Record<Breed, Players | null>>;
   /** The chicken (null: not loaded — the one of primitives runs). */
   hen: THREE.Object3D | null;
+  /** «Холодильник» (the bear's super), or null if it didn't load. */
+  fridge: THREE.Object3D | null;
   baked: Baked;
   moves: Moves;
   paces: Paces;
@@ -91,8 +96,8 @@ let cache: Promise<MatchAssets> | null = null;
 async function load(onProgress: (share: number) => void): Promise<MatchAssets> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   let done = 0;
-  const tick = <T,>(p: Promise<T>) => p.then((v) => { done += 1; onProgress((done / 9) * 0.8); return v; });
-  const [gltf, base, oneOnOne, own, walk, loco, mischief, hqGltf, henGltf] = await Promise.all([
+  const tick = <T,>(p: Promise<T>) => p.then((v) => { done += 1; onProgress((done / 10) * 0.8); return v; });
+  const [gltf, base, oneOnOne, own, walk, loco, mischief, hqGltf, henGltf, fridgeGltf] = await Promise.all([
     tick(loader.loadAsync(FOOTBALLER_URL)),
     tick(loader.loadAsync(MOVES_URL)),
     tick(loader.loadAsync(ONE_ON_ONE_MOVES_URL)),
@@ -103,6 +108,7 @@ async function load(onProgress: (share: number) => void): Promise<MatchAssets> {
     tick(loader.loadAsync(pigballMovesUrl).catch((): GLTF | null => null)),
     tick(import.meta.env.DEV && /[?&]old=1/.test(location.search) ? Promise.resolve(null) : loader.loadAsync(footballerHqUrl).catch((): GLTF | null => null)),
     tick(loader.loadAsync(henUrl).catch((): GLTF | null => null)),
+    tick(loader.loadAsync(fridgeUrl).catch((): GLTF | null => null)),
   ]);
   await breathe();
   const asset = prepareFootballer(gltf, base);
@@ -152,7 +158,7 @@ async function load(onProgress: (share: number) => void): Promise<MatchAssets> {
   onProgress(1);
   rig = { gltf, merged };
   return {
-    near, far, people, breeds: {}, hen: henGltf?.scene ?? null, baked, moves, map, hairMap,
+    near, far, people, breeds: {}, hen: henGltf?.scene ?? null, fridge: fridgeGltf?.scene ?? null, baked, moves, map, hairMap,
     paces: {
       run: asset.timing.runSpeed, sprint: asset.timing.sprintSpeed, back: asset.timing.backSpeed, walk: WALK_PACE,
     },
@@ -162,7 +168,7 @@ async function load(onProgress: (share: number) => void): Promise<MatchAssets> {
 /** Each Meshy player's file (pigs: the piglet; `?old=1` on the dev stand: the cartoon pig). */
 const BREED_URLS: Partial<Record<Breed, string>> = {
   wolves: footballerWolfUrl, sharks: footballerSharkUrl, bees: footballerBeeUrl, girls: footballerBeachUrl,
-  penaldo: footballerPenaldoUrl, blondes: footballerBlondeUrl, paras: footballerParaUrl,
+  penaldo: footballerPenaldoUrl, blondes: footballerBlondeUrl, paras: footballerParaUrl, bears: footballerBearUrl,
   ...(import.meta.env.DEV && /[?&]old=1/.test(location.search) ? {} : { pigs: footballerPigletUrl }),
 };
 

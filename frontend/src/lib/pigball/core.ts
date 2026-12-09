@@ -32,6 +32,8 @@ export const BREED_GIRL = 5;
 export const BREED_PENALDO = 6;
 export const BREED_BLONDE = 7;
 export const BREED_PARA = 8;
+/** A polar bear: his super is no strike — «Холодильник» drops on their keeper (`dropFridge`). */
+export const BREED_BEAR = 9;
 export const NET_DEPTH = 1.4;
 /** The keeper's area. */
 export const BOX_D = 6.5;
@@ -218,12 +220,15 @@ export type MatchEvent =
   | { t: "board"; x: number; z: number; speed: number }
   | { t: "net"; end: 1 | -1; y: number; z: number; speed: number }
   /** `kind` / `sup` / `how`: the last kick into the net (an overhead kick, a super strike, a diving header...). */
-  | { t: "goal"; team: 0 | 1; p: number; golden: boolean; kind: Kick; sup: boolean; how: number }
+  /** `sb`: the breed the super goes to when it isn't the scorer's (into the goal the fridge emptied). */
+  | { t: "goal"; team: 0 | 1; p: number; golden: boolean; kind: Kick; sup: boolean; how: number; sb?: number }
   /** A tackle shrugged off: the man on the ball (`p`) shoulders the tackler (`on`) away. */
   | { t: "barge"; p: number; on: number }
   | { t: "whistle"; n: number }
   | { t: "kickoff" }
   | { t: "super"; p: number; breed: number }
+  /** «Холодильник»: dropped by `p` (it falls now), lands on their keeper `on` (`land`: this tick it hits him). */
+  | { t: "fridge"; p: number; on: number; land?: boolean }
   | { t: "feint"; p: number; beat: number; rainbow?: boolean }
   /** Run over the chicken: his side's super charges. */
   | { t: "chicken"; p: number; x: number; z: number }
@@ -303,6 +308,8 @@ export type MatchState = {
   /** The beach: ticks to the next wave (−1: no waves here), and how far into the one running (−1: none). */
   wave: number;
   waveT: number;
+  /** «Холодильник» on a keeper: `on` the keeper, `team` the side that dropped it, `t` ticks since (null: none). */
+  fridge: { on: number; team: number; t: number } | null;
   rng: number;
   /** This tick's events. */
   ev: MatchEvent[];

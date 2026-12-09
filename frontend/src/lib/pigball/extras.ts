@@ -11,7 +11,7 @@
  *   comes off his foot all the same.
  * The server pays a flat fee per match, so none of it may be worth coins.
  */
-import { Act, GRAVITY, HALF_L, HALF_W, HZ, TICK, clamp, dist, len, rnd, type MatchState, type Player } from "./core";
+import { Act, GRAVITY, HALF_L, HALF_W, HZ, TICK, clamp, dirOf, dist, len, rnd, type MatchState, type Player } from "./core";
 
 /** Each side's punches and tomatoes a match. */
 export const FISTS = 2;
@@ -295,4 +295,35 @@ export function aiMischief(s: MatchState, p: Player): boolean {
   if (d > 5 && d < 11 && s.ammo[p.team] > 0 && rnd(s) < 0.0015 + sharp * 0.0015) return throwTomato(s, p);
   if (d > 4 && d < 13 && s.snowballs[p.team] > 0 && rnd(s) < 0.002 + sharp * 0.002) return throwTomato(s, p, true);
   return false;
+}
+
+// --- «Холодильник» (the polar bear's super) -----------------------------------------------------------------
+
+/** From the sky to the keeper's head (ticks), then he's under it this long: an empty goal. */
+export const FRIDGE_FALL = 20;
+export const FRIDGE_DOWN = 2 * HZ;
+
+/** The bear's super, in their half: a fridge falls on their keeper (no strike — finish it yourself or square it). */
+export function dropFridge(s: MatchState, p: Player): boolean {
+  const k = s.players.find((q) => q.gk && q.team !== p.team);
+  if (!k || s.fridge || p.x * dirOf(p.team) <= 0) return false;
+  s.power[p.team] = 0;
+  s.fridge = { on: k.i, team: p.team, t: 0 };
+  s.ev.push({ t: "super", p: p.i, breed: p.breed }, { t: "fridge", p: p.i, on: k.i });
+  return true;
+}
+
+/** It lands: the keeper goes down under it (the ball out of his hands); off again when he's up. */
+export function stepFridge(s: MatchState) {
+  const f = s.fridge;
+  if (!f) return;
+  f.t += 1;
+  const k = s.players[f.on];
+  if (f.t === FRIDGE_FALL) {
+    if (s.ball.held === k.i) { s.ball.held = -1; s.ball.vx = 0; s.ball.vz = 0; s.ball.vy = 1; }
+    k.vx = 0; k.vz = 0;
+    down(s, k, Act.Knocked, FRIDGE_DOWN);
+    s.ev.push({ t: "fridge", p: -1, on: k.i, land: true });
+  }
+  if (f.t >= FRIDGE_FALL + FRIDGE_DOWN) s.fridge = null;
 }

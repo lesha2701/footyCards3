@@ -6,11 +6,12 @@ import * as THREE from "three";
 
 import { ballGeometry } from "@/components/freeKick3d/textures";
 import { haptic } from "@/lib/telegram";
-import { Act, BALL_R, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, HALF_W, How, Kick, Phase, SIDE, TICK, HZ, clamp, clockText, type MatchEvent, type MatchState, type Setup } from "@/lib/pigball/core";
+import { Act, BALL_R, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, HALF_W, How, Kick, Phase, SIDE, TICK, HZ, clamp, clockText, type MatchEvent, type MatchState, type Setup } from "@/lib/pigball/core";
 import { aimedMate, attacking, createMatch, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
 
 import { Anim } from "./anim";
 import { jointAt, type Baked } from "./baked";
+import { FRIDGE_DOWN, FRIDGE_FALL } from "@/lib/pigball/extras";
 import * as say from "./commentary";
 import { waveReach } from "@/lib/pigball/traps";
 import type { MatchAssets } from "./assets";
@@ -35,7 +36,7 @@ const FURS = ["#ffffff", "#f3e9df", "#e8eef3", "#efe4d6", "#f7f7f2"];
 /** Beach girls: their painted tan, a little lighter or warmer from one to the next. */
 const TANS = ["#ffffff", "#fff4ec", "#fbefe6", "#ffffff", "#f6e6da"];
 
-const BREED_CODE: Record<Breed, number> = { pigs: BREED_PIG, people: BREED_MAN, wolves: BREED_WOLF, sharks: BREED_SHARK, bees: BREED_BEE, girls: BREED_GIRL, penaldo: BREED_PENALDO, blondes: BREED_BLONDE, paras: BREED_PARA };
+const BREED_CODE: Record<Breed, number> = { pigs: BREED_PIG, people: BREED_MAN, wolves: BREED_WOLF, sharks: BREED_SHARK, bees: BREED_BEE, girls: BREED_GIRL, penaldo: BREED_PENALDO, blondes: BREED_BLONDE, paras: BREED_PARA, bears: BREED_BEAR };
 
 /** `plain`: the model's shirt has no place for a number (the Meshy footballer). */
 function looks(breed: Breed, seed: number, plain = false): Look[] {
@@ -48,6 +49,12 @@ function looks(breed: Breed, seed: number, plain = false): Look[] {
       // The Meshy piglet: painted soft pink; the boars a full reddish brown, apart from their pink kit.
       const tone = team ? "#a07a5a" : "#ffffff";
       out.push({ kit, skin: tone, hair: tone, strong: team === 1, number });
+      continue;
+    }
+    if (breed === "bears") {
+      // White fur as painted (the boars' side a touch creamier).
+      const fur = team ? "#fff3e0" : "#ffffff";
+      out.push({ kit, skin: fur, hair: fur, number });
       continue;
     }
     if (breed === "wolves" || breed === "sharks" || breed === "bees") {
@@ -201,6 +208,8 @@ export class MatchGame {
   private headBone = -1;
   private readonly hatAt = new THREE.Vector3();
   private foam: THREE.Mesh | null = null;
+  /** «Холодильник»: falls on their keeper and lies on him (shown while `s.fridge`). */
+  private fridge: THREE.Object3D | null = null;
   private readonly marker: THREE.Mesh;
   private readonly arrow: THREE.Mesh;
   private readonly aim: THREE.Mesh;
@@ -260,6 +269,15 @@ export class MatchGame {
     this.scene.add(this.spray);
     this.scene.add(this.stadium.group);
     if (assets.hen) this.mischief.useHen(assets.hen);
+    if (assets.fridge) {
+      // Centred on its middle, so it lies right on top of him whichever way it's turned.
+      const model = assets.fridge.clone();
+      const box = new THREE.Box3().setFromObject(model), mid = box.getCenter(new THREE.Vector3());
+      model.position.sub(mid);
+      this.fridge = new THREE.Group().add(model);
+      this.fridge.visible = false;
+      this.scene.add(this.fridge);
+    }
     this.scene.add(this.mischief.group);
     const light = this.stadium.light;
     this.renderer.toneMappingExposure = light.exposure;
@@ -392,6 +410,22 @@ export class MatchGame {
   }
 
   /** «Новогодние колпаки» (bought): a Santa hat on each of our men, riding on his head joint. */
+  /** Down from the sky on to their keeper, then flat on top of him till he crawls out. */
+  private placeFridge() {
+    const f = this.s.fridge, m = this.fridge;
+    if (!m) return;
+    m.visible = !!f;
+    if (!f) return;
+    const k = this.s.players[f.on];
+    const fall = Math.min(1, f.t / FRIDGE_FALL);
+    // Falls upright and turning; lands and lies flat on him (its middle on his).
+    m.position.set(k.x, fall < 1 ? 0.85 + 12 * (1 - fall * fall) : 0.42, k.z);
+    m.rotation.set(fall < 1 ? 0 : -Math.PI / 2, 0, fall < 1 ? 0 : Math.atan2(k.hz, k.hx));
+    // Off in the last few ticks: it shrinks away as he gets up.
+    const left = FRIDGE_FALL + FRIDGE_DOWN - f.t;
+    m.scale.setScalar(left < 12 ? Math.max(0.01, left / 12) : 1);
+  }
+
   wearHats() {
     if (this.hats.length) return;
     this.headBone = this.baked.bones.findIndex((n) => /Head$/i.test(n));
@@ -600,10 +634,17 @@ export class MatchGame {
         this.comment(say.onBarge());
         break;
       case "trap": if (e.high) this.anim.chest(e.p); break;
+      case "fridge":
+        if (e.land) {
+          play("hard", 1.4); haptic("heavy");
+          this.hooks.onMessage(s.players[e.on].team === this.me ? "Наш вратарь под холодильником!" : "Ворота пустые — бей!", true);
+          this.comment(say.onFridge());
+        }
+        break;
       case "touch": break;
       case "super":
         play(e.breed === BREED_WOLF ? "zigzag" : "hard", 1); haptic("medium");
-        this.hooks.onMessage(e.breed === BREED_PIG ? "ТАРАН!" : e.breed === BREED_MAN ? "СУХОЙ ЛИСТ!" : e.breed === BREED_SHARK ? "ТОРПЕДА!" : e.breed === BREED_BEE ? "ЖАЛО!" : e.breed === BREED_GIRL ? "БАНАН!" : e.breed === BREED_PENALDO ? "НОЖНИЦЫ!" : e.breed === BREED_BLONDE ? "МОЛНИЯ!" : e.breed === BREED_PARA ? "ДЕСАНТ!" : "ЗИГЗАГ!", true);
+        this.hooks.onMessage(e.breed === BREED_PIG ? "ТАРАН!" : e.breed === BREED_MAN ? "СУХОЙ ЛИСТ!" : e.breed === BREED_SHARK ? "ТОРПЕДА!" : e.breed === BREED_BEE ? "ЖАЛО!" : e.breed === BREED_GIRL ? "БАНАН!" : e.breed === BREED_PENALDO ? "НОЖНИЦЫ!" : e.breed === BREED_BLONDE ? "МОЛНИЯ!" : e.breed === BREED_PARA ? "ДЕСАНТ!" : e.breed === BREED_BEAR ? "ХОЛОДИЛЬНИК!" : "ЗИГЗАГ!", true);
         break;
       case "feint":
         if (e.rainbow) {
@@ -638,7 +679,7 @@ export class MatchGame {
         if (scorer) this.comment(say.onGoal(scorer.breed, e.kind, e.sup, e.how), true);
         if (ours && scorer) {
           const f = this.feats;
-          if (e.sup) f.supers[scorer.breed] = (f.supers[scorer.breed] ?? 0) + 1;
+          if (e.sup) f.supers[e.sb ?? scorer.breed] = (f.supers[e.sb ?? scorer.breed] ?? 0) + 1;
           if (e.kind === Kick.Bicycle) f.bicycle += 1;
           if (e.how === How.Fish) f.fish += 1;
         }
@@ -702,6 +743,7 @@ export class MatchGame {
       this.foam!.visible = this.water.visible;
       this.foam!.position.set(0, 0.03, -HALF_W + r);
     }
+    this.placeFridge();
     for (const q of this.squads) q.commit();
     const b = s.ball;
     const bx = this.pb.x + (b.x - this.pb.x) * alpha, by = this.pb.y + (b.y - this.pb.y) * alpha, bz = this.pb.z + (b.z - this.pb.z) * alpha;

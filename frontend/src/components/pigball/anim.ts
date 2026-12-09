@@ -4,7 +4,7 @@
  * slide); a kick's clip is started so its contact frame plays on the tick the
  * engine strikes the ball; nothing here moves him: the engine does. */
 import type { Moves, Strike } from "@/components/oneOnOne/moves";
-import { Act, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_PENALDO, BREED_SHARK, BREED_WOLF, HZ, Kick, type MatchState, type Player } from "@/lib/pigball/core";
+import { Act, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_PENALDO, BREED_SHARK, BREED_WOLF, HZ, Kick, type MatchState, type Player } from "@/lib/pigball/core";
 import { PUNCH_HIT, ROUND_HIT } from "@/lib/pigball/extras";
 
 import { BAKE_FPS, type Baked, type Pose } from "./baked";
@@ -35,7 +35,7 @@ const CHEERS = ["celebrate", "cheer_arms", "cheer_leap", "cheer_knees"];
 /** The scorer's own celebration, by who he is: Пеналду's leap («сиу»), the paratrooper's salute... */
 const SIGNATURE: Record<number, string> = {
   [BREED_PENALDO]: "cheer_leap", [BREED_PARA]: "gk_directing", [BREED_WOLF]: "cheer_knees",
-  [BREED_BLONDE]: "cheer_arms", [BREED_GIRL]: "cheer_arms", [BREED_SHARK]: "cheer_knees", [BREED_BEE]: "cheer_leap",
+  [BREED_BLONDE]: "cheer_arms", [BREED_GIRL]: "cheer_arms", [BREED_SHARK]: "cheer_knees", [BREED_BEE]: "cheer_leap", [BREED_BEAR]: "cheer_arms",
 };
 /** Down on the grass after an overhead kick or a diving header: that clip plays on. */
 const LYING = new Set(["scissor", "gk_dive_left", "gk_dive_right"]);

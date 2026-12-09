@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { Act, BALL_R, Kick, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, type MatchState } from "./core";
+import { Act, BALL_R, Kick, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, type MatchEvent, type MatchState } from "./core";
 import { createMatch, stepMatch, type Input, type Press } from "./sim";
+import { FRIDGE_FALL } from "./extras";
 
 const play = (seed: number, level = 1, each?: (s: MatchState) => void) => {
   const s = createMatch({ home: "A", away: "B", seed, level }, false);
@@ -152,6 +153,33 @@ describe("pigball match", () => {
     me.act = Act.None;
     stepMatch(s, press({ k: "punch" }));
     expect(me.act).not.toBe(Act.Punch);
+  });
+
+  it("«Холодильник»: the bear's super in their half drops a fridge on their keeper — down two seconds, the goal his", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1, breeds: Array.from({ length: 8 }, () => BREED_BEAR) }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    const me = s.players[s.user];
+    const gk = s.players.find((q) => q.gk && q.team === 1)!;
+    // In our own half: nothing.
+    Object.assign(me, { x: -5, z: 0, act: Act.None });
+    Object.assign(s.ball, { x: me.x + 0.3, z: me.z, y: BALL_R, owner: me.i, held: -1, vx: 0, vz: 0 });
+    s.power[0] = 1;
+    stepMatch(s, press({ k: "super" }));
+    expect(s.fridge).toBeNull();
+    // In theirs: it falls, lands on him, he's down for two seconds.
+    Object.assign(me, { x: 8, z: 0 });
+    Object.assign(s.ball, { x: me.x + 0.3, z: me.z, owner: me.i });
+    s.power[0] = 1;
+    stepMatch(s, press({ k: "super" }));
+    expect(s.fridge?.on).toBe(gk.i);
+    expect(s.power[0]).toBe(0);
+    for (let i = 0; i < FRIDGE_FALL + 2; i++) stepMatch(s, press(null));
+    expect(gk.act).toBe(Act.Knocked);
+    // Into the empty goal: the bear's super, whoever scores.
+    Object.assign(s.ball, { x: HALF_L - 0.5, z: 0, y: BALL_R, owner: -1, held: -1, vx: 8, vz: 0, vy: 0 });
+    let goal: MatchEvent | undefined;
+    for (let i = 0; i < 30 && !goal; i++) { stepMatch(s, press(null)); goal = s.ev.find((e) => e.t === "goal"); }
+    expect(goal).toMatchObject({ t: "goal", team: 0, sup: true });
   });
 
   it("kicks a man down with a bought roundhouse, only as many as bought", () => {

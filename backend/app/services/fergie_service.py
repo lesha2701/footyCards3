@@ -26,7 +26,7 @@ Paid grounds (looks only): the snowy one is bought once for
 
 Paid players (looks and a super strike of their own, the same rules for everyone): the wolf
 cubs `fergie_wolf_stars` ⭐, «Лючия» `fergie_girl_stars` ⭐, «Пеналду» `fergie_penaldo_stars` ⭐, the blondes
-`fergie_blonde_stars` ⭐ and the paratroopers `fergie_para_stars` ⭐,
+`fergie_blonde_stars` ⭐, the paratroopers `fergie_para_stars` ⭐ and the polar bears `fergie_bear_stars` ⭐,
 each bought once (shop_product "pigball_breed:<code>") into `users.fergie_breeds`; the client
 puts only the owned ones into the player's own lineup (the rivals may be anyone). «Вся банда»
 (shop_product "pigball_breed:gang") is every one not owned yet at `fergie_gang_pct` % of their
@@ -405,7 +405,7 @@ async def deliver_arena_stars(db: AsyncSession, user: User, arena: str) -> dict:
 
 # --- a paid player for Stars (shop_product "pigball_breed:<code>") ---
 
-BREED_NAMES = {"wolves": "Волчата", "girls": "Лючия", "penaldo": "Пеналду", "blondes": "Блондинки", "paras": "Десантники"}
+BREED_NAMES = {"wolves": "Волчата", "girls": "Лючия", "penaldo": "Пеналду", "blondes": "Блондинки", "paras": "Десантники", "bears": "Мишки"}
 
 
 def _breed_prices(config) -> dict[str, int]:
@@ -413,6 +413,7 @@ def _breed_prices(config) -> dict[str, int]:
     prices = {
         "wolves": config.fergie_wolf_stars, "girls": config.fergie_girl_stars, "penaldo": config.fergie_penaldo_stars,
         "blondes": config.fergie_blonde_stars, "paras": config.fergie_para_stars,
+        "bears": config.fergie_bear_stars,
     }
     return {code: stars for code, stars in prices.items() if stars > 0}
 
