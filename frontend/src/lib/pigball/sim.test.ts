@@ -449,7 +449,8 @@ describe("a match with a friend", () => {
     return s;
   };
 
-  it("has a human on each side and no bought kicks", () => {
+  it("has a human on each side, each with his own bought kicks", () => {
+    expect(createMatch({ home: "A", away: "B", seed: 1, level: 2, versus: true, boots: [2, 1] }, true).boots).toEqual([2, 1]);
     const s = createMatch({ home: "A", away: "B", seed: 1, level: 2, versus: true, kicks: 3 }, true);
     expect(s.players[s.user].team).toBe(0);
     expect(s.players[s.user1].team).toBe(1);

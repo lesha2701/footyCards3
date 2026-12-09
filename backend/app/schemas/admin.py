@@ -666,6 +666,7 @@ class GameConfigOut(BaseModel):
     fergie_blonde_stars: int = 49
     fergie_para_stars: int = 99
     fergie_gang_pct: int = 70
+    fergie_gang_stars: int = 249
     fergie_xmas_stars: int = 49
     fergie_cup_coins: int = 300
     fergie_task_coins: int = 50
@@ -1662,6 +1663,7 @@ class GameConfigUpdate(BaseModel):
     fergie_blonde_stars: Optional[int] = Field(default=None, ge=0)
     fergie_para_stars: Optional[int] = Field(default=None, ge=0)
     fergie_gang_pct: Optional[int] = Field(default=None, ge=1, le=100)
+    fergie_gang_stars: Optional[int] = Field(default=None, ge=0, le=100000)
     fergie_xmas_stars: Optional[int] = Field(default=None, ge=0)
     fergie_cup_coins: Optional[int] = Field(default=None, ge=0)
     fergie_task_coins: Optional[int] = Field(default=None, ge=0)

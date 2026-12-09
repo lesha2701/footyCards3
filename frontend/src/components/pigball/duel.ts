@@ -13,13 +13,13 @@ export const DELAY = 6;
 export const GONE_AFTER = 12;
 
 /** What the host decides and both play. */
-export type DuelSetup = { seed: number; arena: Arena; lineups: [Breed[], Breed[]]; names: [string, string] };
+export type DuelSetup = { seed: number; arena: Arena; lineups: [Breed[], Breed[]]; names: [string, string]; boots?: [number, number] };
 export type DuelState = "connecting" | "waiting" | "ready" | "playing" | "gone" | "failed";
 
 type Wire =
   | { t: "room"; side: 0 | 1; host_name?: string | null; guest_name?: string | null }
   | { t: "peer"; on: boolean }
-  | { t: "hi"; lineup: Breed[]; name: string }
+  | { t: "hi"; lineup: Breed[]; name: string; boots?: number }
   | { t: "go"; setup: DuelSetup }
   | { t: "ack" }
   | { t: "i"; k: number; m: [number, number]; s: number; c: number; p: Press | null }
@@ -57,7 +57,7 @@ export class DuelLink {
   private heardAt = performance.now();
   private timer = 0;
 
-  constructor(private readonly ticket: string, side: 0 | 1, private readonly mine: { lineup: Breed[]; name: string; arena: Arena },
+  constructor(private readonly ticket: string, side: 0 | 1, private readonly mine: { lineup: Breed[]; name: string; arena: Arena; boots?: number },
     private readonly onChange: (link: DuelLink) => void) {
     this.side = side;
   }
@@ -117,7 +117,7 @@ export class DuelLink {
     this.send({ t: "h", k, h });
   }
 
-  private hello() { this.send({ t: "hi", lineup: this.mine.lineup, name: this.mine.name }); }
+  private hello() { this.send({ t: "hi", lineup: this.mine.lineup, name: this.mine.name, boots: this.mine.boots ?? 0 }); }
 
   private send(m: Wire) {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
@@ -150,6 +150,8 @@ export class DuelLink {
           this.setup = {
             seed: (Date.now() >>> 3) & 0xffffff, arena: this.mine.arena,
             lineups: [this.mine.lineup, m.lineup], names: [this.mine.name, m.name || "Друг"],
+            // Each brings his own bought kicks.
+            boots: [this.mine.boots ?? 0, Math.max(0, Math.floor(m.boots ?? 0))],
           };
           this.send({ t: "go", setup: this.setup });
           this.set("ready");

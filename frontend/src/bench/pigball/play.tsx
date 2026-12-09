@@ -5,6 +5,13 @@ import PigballGame from "@/components/pigball/PigballGame";
 import { ARENAS, type Arena } from "@/components/pigball/stadium";
 
 const q = new URLSearchParams(location.search);
+// `?mute`: not a sound out of the stand (the Web Audio graph never reaches the speakers, no <audio> plays).
+if (q.has("mute")) {
+  localStorage.setItem("pigball.music", "off");
+  const connect = AudioNode.prototype.connect as (this: AudioNode, ...a: unknown[]) => unknown;
+  AudioNode.prototype.connect = function (this: AudioNode, ...a: unknown[]) { return a[0] instanceof AudioDestinationNode ? a[0] : connect.apply(this, a); } as typeof AudioNode.prototype.connect;
+  HTMLMediaElement.prototype.play = () => Promise.resolve();
+}
 const demo = q.has("demo");
 // The match with the controls on screen, the computer playing our side (a touch takes over).
 const auto = q.has("auto");
@@ -41,4 +48,6 @@ const progress = q.has("progress") ? {
   gang: { stars: 319, onBuy: () => alert("Вся банда") },
   hats: { owned: q.has("hats"), stars: 49, onBuy: () => alert("Колпаки") },
 } : undefined;
-createRoot(document.getElementById("root")!).render(<PigballGame arena={arena} breed={breed} demo={demo} auto={auto} flat={flat} lockedBreeds={shop ? { wolves: 9, girls: 99, penaldo: 199, blondes: 49, paras: 99 } : undefined} onBuyBreed={(b) => alert(`Покупка: ${b}`)} onExit={() => location.reload()} duel={duel} progress={progress} onGame={(g) => { (window as unknown as { __g: unknown }).__g = g; }} />);
+createRoot(document.getElementById("root")!).render(<PigballGame arena={arena} breed={breed} demo={demo} auto={auto} flat={flat} lockedBreeds={shop ? { wolves: 9, girls: 99, penaldo: 199, blondes: 49, paras: 99 } : undefined} onBuyBreed={(b) => alert(`Покупка: ${b}`)} onExit={() => location.reload()} duel={duel} progress={progress}
+      kicks={progress ? { have: 2, perMatch: 3, buy: "+1 за 25 ⭐", onBuy: () => alert("Удар с ноги"), busy: false } : undefined}
+      rewards={progress ? { text: "Награда за победу: 30 монет", buy: "×2 на день за 50 ⭐", onBuy: () => undefined, busy: false } : undefined} onGame={(g) => { (window as unknown as { __g: unknown }).__g = g; }} />);

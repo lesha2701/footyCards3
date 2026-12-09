@@ -218,7 +218,7 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
     ev: [],
   };
   newCritters(s, setup.versus ? 0 : setup.kicks ?? 0, !!setup.snow);
-  if (setup.versus) s.boots = [0, 0];
+  if (setup.versus) s.boots = [0, 1].map((t) => Math.max(0, Math.floor(setup.boots?.[t] ?? 0))) as [number, number];
   newTraps(s, !!setup.snow, !!setup.beach);
   kickoff(s, 0);
   return s;

@@ -430,7 +430,7 @@ async def breed_order(db: AsyncSession, user: User, breed: str) -> tuple[str, in
             raise ConflictError("«Вся банда» сейчас не продаётся")
         return (
             "pigball_breed:gang", stars, "Хрюкбол: «Вся банда»",
-            f"«Хрюкбол»: все платные игроки, которых у тебя ещё нет, навсегда — со скидкой {100 - config.fergie_gang_pct}%.",
+            "«Хрюкбол»: все платные игроки, которых у тебя ещё нет, навсегда — дешевле, чем по одному.",
         )
     stars = _breed_prices(config).get(breed)
     if stars is None:
@@ -450,7 +450,7 @@ async def validate_breed_stars(db: AsyncSession, breed: str, stars_amount: int, 
     the invoice's price only (its price is the buyer's own; a player bought meanwhile is no loss)."""
     config = await get_config(db)
     if breed == "gang":
-        if config.fergie_gang_pct <= 0 or not _breed_prices(config):
+        if (config.fergie_gang_pct <= 0 and config.fergie_gang_stars <= 0) or not _breed_prices(config):
             return False, "«Вся банда» сейчас не продаётся"
         return True, ""
     stars = _breed_prices(config).get(breed)
@@ -478,9 +478,16 @@ async def deliver_breed_stars(db: AsyncSession, user: User, breed: str) -> dict:
 # --- «Вся банда» (shop_product "pigball_breed:gang") ---
 
 def _gang_price(config, owned: list[str]) -> int:
-    """Every paid player on sale and not owned, at fergie_gang_pct % (0: fewer than two left)."""
-    left = [stars for code, stars in _breed_prices(config).items() if code not in owned]
-    if len(left) < 2 or config.fergie_gang_pct <= 0:
+    """Every paid player on sale and not owned (0: fewer than two left): `fergie_gang_stars` for the
+    whole gang, a share of it by price for a gang with some already owned (0 there: at fergie_gang_pct %)."""
+    prices = _breed_prices(config)
+    left = [stars for code, stars in prices.items() if code not in owned]
+    if len(left) < 2:
+        return 0
+    whole = sum(prices.values())
+    if config.fergie_gang_stars > 0 and whole > 0:
+        return max(1, min(sum(left), -(-config.fergie_gang_stars * sum(left) // whole)))
+    if config.fergie_gang_pct <= 0:
         return 0
     return max(1, (sum(left) * config.fergie_gang_pct + 99) // 100)
 

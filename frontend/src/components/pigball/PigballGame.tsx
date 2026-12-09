@@ -113,7 +113,7 @@ export type Rewards = { text: string; buy: string | null; onBuy: () => void; bus
 function RewardsLine({ rewards, dark }: { rewards?: Rewards; dark?: boolean }) {
   if (!rewards) return null;
   return (
-    <div style={{ marginTop: 10, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexWrap: "wrap", fontSize: 12, fontWeight: 700 }}>
+    <div style={{ marginTop: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, flexWrap: "wrap", fontSize: 11.5, fontWeight: 700 }}>
       <span style={{ opacity: 0.85 }}>{rewards.text}</span>
       {rewards.buy && (
         <button type="button" disabled={rewards.busy} onClick={rewards.onBuy} style={{ padding: "6px 10px", borderRadius: 9, border: 0, fontSize: 12, fontWeight: 800, background: dark ? "rgba(255,255,255,.2)" : "#ff5c8a", color: "#fff", opacity: rewards.busy ? 0.6 : 1 }}>
@@ -247,18 +247,15 @@ function Final({ end, pigs, reward, rewards, streak, onAgain, onExit, onShare }:
 /** «Удар с ноги» bought for Stars: how many the player has, the buy button. */
 export type Kicks = { have: number; perMatch: number; buy: string | null; onBuy: () => void; busy: boolean };
 
-function KicksLine({ kicks }: { kicks?: Kicks }) {
+/** «Удар с ноги» in the «Купить» row: how many there are, and one more for Stars. */
+function KicksChip({ kicks }: { kicks?: Kicks }) {
   if (!kicks || (!kicks.buy && kicks.have === 0)) return null;
-  return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 6, fontSize: 12, fontWeight: 700 }}>
-      <span style={{ opacity: 0.85 }}>🦵 Удар с ноги: {kicks.have > 0 ? `у тебя ${kicks.have} (в матч берётся до ${kicks.perMatch})` : "сбивает соперника с ног"}</span>
-      {kicks.buy && (
-        <button type="button" disabled={kicks.busy} onClick={kicks.onBuy} style={{ padding: "6px 10px", borderRadius: 9, border: 0, fontSize: 12, fontWeight: 800, background: "#7a3cff", color: "#fff", opacity: kicks.busy ? 0.6 : 1 }}>
-          {kicks.busy ? "Покупка…" : kicks.buy}
-        </button>
-      )}
-    </div>
-  );
+  const have = kicks.have > 0 ? ` · у тебя ${kicks.have}` : "";
+  return kicks.buy ? (
+    <button type="button" disabled={kicks.busy} onClick={kicks.onBuy} title={`В матч берётся до ${kicks.perMatch}`} style={{ padding: "3px 8px", borderRadius: 9, border: 0, fontSize: 11, fontWeight: 900, background: "#ff7a00", color: "#fff", opacity: kicks.busy ? 0.6 : 1 }}>
+      {kicks.busy ? "Покупка…" : `🦵 Удар с ноги ${kicks.buy}${have}`}
+    </button>
+  ) : <span style={{ fontSize: 11, fontWeight: 800 }}>🦵 ×{kicks.have}</span>;
 }
 
 /** `onKickOff` may resolve to the bought kicks the server gave this match; `onFullTime` gets how many were used
@@ -402,7 +399,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
   const labels = duelNames ? { home: duelNames[0], homeIcon: "👤", away: duelNames[1], awayIcon: "👤" } : SETUP;
   const openLink = (ticket: string, side: 0 | 1) => {
     linkRef.current?.close();
-    const l = new DuelLink(ticket, side, { lineup: mine, name: duel?.name ?? "Друг", arena: played }, (x) => {
+    const l = new DuelLink(ticket, side, { lineup: mine, name: duel?.name ?? "Друг", arena: played, boots: Math.max(0, Math.min(kicks?.have ?? 0, kicks?.perMatch ?? 0)) }, (x) => {
       setDuelState(x.state);
       // Both here and agreed: the match.
       if (x.state === "ready" && x.setup) { leave.current = enterImmersive(); setStage("loading"); }
@@ -450,7 +447,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
       let granted = 0;
       setDuelNames(ds ? ds.names : null);
       const setup = ds
-        ? { home: ds.names[0], away: ds.names[1], seed: ds.seed, level: 1 as const, anger: 0 }
+        ? { home: ds.names[0], away: ds.names[1], seed: ds.seed, level: 1 as const, anger: 0, boots: ds.boots }
         : inLeague
           ? { home: SETUP.home, away: SETUP.away, seed, level: leagueLevel(lgStage), anger: leagueAnger(lgStage) }
           : { home: SETUP.home, away: SETUP.away, seed, level, anger: demo ? 0 : Math.min(streakRef.current, MAX_ANGER) };
@@ -467,7 +464,9 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
           }
           setEnd(e); setStage("end");
           const report: MatchReport = { won: e.g0 > e.g1, supers: Object.fromEntries(Object.entries(e.feats.supers).map(([k, v]) => [k, v])), feats: { bicycle: e.feats.bicycle, fish: e.feats.fish, rainbow: e.feats.rainbow, heel: e.feats.heel, barge: e.feats.barge } };
-          onFullTime?.(link ? 0 : Math.max(0, granted - g.s.boots[0]), link || g.auto ? undefined : report);
+          // With a friend: ours are what we brought into the match (both phones know it) less what's left.
+          const used = link ? Math.max(0, (ds?.boots?.[link.side] ?? 0) - g.s.boots[link.side]) : Math.max(0, granted - g.s.boots[0]);
+          onFullTime?.(used, link || g.auto ? undefined : report);
           if (link) { link.close(); linkRef.current = null; setDuelState(null); }
         },
       }, demo, ds ? ds.arena : played, lineup, link);
@@ -479,8 +478,8 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
       setGame(g);
       setStage("play");
       link?.started();
-      // The bought kicks come with the server's answer, a moment into the match (not with a friend:
-      // both phones must play the same match).
+      // The bought kicks come with the server's answer, a moment into the match (with a friend they
+      // came in the setup: both phones must play the same match).
       const trial = !link && progress?.trial && mine.includes(progress.trial) ? progress.trial : null;
       void onKickOff?.({ league: inLeague && !link, trial })?.then((n) => { if (!gone && n > 0 && !link) { granted = n; g.s.boots[0] = n; } });
     }).catch(() => { if (!gone) setFailed(true); });
@@ -617,8 +616,8 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
         {stage === "intro" && (
           // Landscape: two columns (the match and the start on the left, who plays and where on
           // the right), the controls folded away; scrolls if a screen is shorter still.
-          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 10, background: place.bg, color: "#1b2a3a", overflowY: "auto" }}>
-            <div style={{ width: "100%", maxWidth: 760, maxHeight: "100%", overflowY: "auto", display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.15fr)", gap: 14, alignItems: "center", textAlign: "center", padding: "12px 14px", borderRadius: 18, background: "rgba(255,255,255,.78)", boxShadow: "0 6px 24px rgba(0,0,0,.18)" }}>
+          <div style={{ position: "absolute", inset: 0, display: "flex", padding: 8, background: place.bg, color: "#1b2a3a", overflowY: "auto" }}>
+            <div style={{ margin: "auto", width: "100%", maxWidth: 760, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.15fr)", gap: 12, alignItems: "start", textAlign: "center", padding: "10px 12px", borderRadius: 18, background: "rgba(255,255,255,.78)", boxShadow: "0 6px 24px rgba(0,0,0,.18)" }}>
               <div>
                 {progress && (
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4, marginBottom: 6 }}>
@@ -629,14 +628,12 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
                 )}
                 <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.7 }}>{SETUP.homeIcon} {SETUP.home} — {SETUP.away} {SETUP.awayIcon} · 4 на 4 · 1 минута</div>
                 <div style={{ fontSize: 22, fontWeight: 900, margin: "1px 0" }}>Хрюкбол</div>
-                <div style={{ fontSize: 12, lineHeight: 1.35 }}>
-                  Футбол 4 на 4 с бортиками: аутов нет, ничья — золотой гол.
-                </div>
                 <button type="button" onClick={() => setHelp((v) => !v)} style={{ marginTop: 4, padding: "3px 10px", borderRadius: 8, border: 0, background: "rgba(0,0,0,.07)", color: "#1b2a3a", fontSize: 11.5, fontWeight: 700 }}>
                   {help ? "Скрыть управление" : "Как играть? ▾"}
                 </button>
                 {help && (
                   <div style={{ fontSize: 11, lineHeight: 1.35, marginTop: 4, opacity: 0.85, textAlign: "left" }}>
+                    {"Суперудары: 🐷 «Таран» · ⚽ «Сухой лист» · 🐺 «Зигзаг» · 🦈 «Торпеда» · 🐝 «Жало» · 🌴 «Банан» · 🐐 «Ножницы» · 👱‍♀️ «Молния» · 🪂 «Десант». "}
                     {KEYBOARD
                       ? "Стрелки — бег (Shift — рывок). С мячом: D — удар (подержи — сильнее), S — пас, A — навес, Q — финт, W — супер, когда накопится. Пас летит к тебе — жми D заранее: удар с лёта. Без мяча: D — отбор (издали — подкат), S — сменить игрока, A — прессинг (держи — игрок сам бежит к мячу и отбирает), E — в морду 👊, R — помидор 🍅 (их мало), T — снежок ❄️ (на снегу), F — удар с ноги 🦵 (покупается). Сбей курицу — подзарядишь супер, а краба обходи. Отпустил стрелки — игрок сам бежит к мячу. Мяч у вратаря: D — выбить, S — бросить."
                       : "Слева — джойстик (до упора — рывок). С мячом: «Удар» (подержи — сильнее), «Пас», «Навес», «Финт», «Супер» — когда накопится. Пас летит к тебе — жми «Удар» заранее: с лёта или головой. Без мяча: «Отбор» (издали — подкат), «Сменить», «Прессинг» (держи — игрок сам бежит к мячу и отбирает), 👊 — в морду, 🍅 — помидор (их мало), ❄️ — снежок (на снегу), 🦵 — удар с ноги (покупается). Сбей курицу — подзарядишь супер, а краба обходи. Мяч у вратаря — нажми на игрока, и вратарь бросит ему."}
@@ -661,7 +658,6 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
                 </div>
                 {duelError && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: "#c2410c" }}>{duelError}</div>}
                 <RewardsLine rewards={rewards} />
-                <KicksLine kicks={kicks} />
                 {reward && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: "#c2410c" }}>{reward}</div>}
               </div>
               <div>
@@ -685,9 +681,10 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
                     🎁 Сегодня бесплатно: {ICON[progress.trial]} {NAME[progress.trial]} — один матч. Поставь в состав и играй!
                   </div>
                 )}
-                {((lockedBreeds && Object.keys(lockedBreeds).length > 0) || progress?.gang || progress?.hats) && (
+                {((lockedBreeds && Object.keys(lockedBreeds).length > 0) || progress?.gang || progress?.hats || kicks) && (
                   <div style={{ display: "flex", gap: 4, marginTop: 5, alignItems: "center", flexWrap: "wrap" }}>
                     <span style={{ fontSize: 11, fontWeight: 800 }}>Купить:</span>
+                    <KicksChip kicks={kicks} />
                     {progress?.gang && (
                       <button type="button" disabled={breedBusy} onClick={progress.gang.onBuy} style={{ padding: "3px 8px", borderRadius: 9, border: 0, fontSize: 11, fontWeight: 900, background: "linear-gradient(90deg, #ff5c8a, #7a3cff)", color: "#fff", opacity: breedBusy ? 0.6 : 1 }}>
                         🎉 Вся банда {progress.gang.stars} ⭐
@@ -710,9 +707,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
                     )}
                   </div>
                 )}
-                <div style={{ fontSize: 10.5, marginTop: 3, opacity: 0.75 }}>
-                  Нажми на игрока — сменить, 🎲 — соперник случайный. Суперудар: 🐷 «Таран» · ⚽ «Сухой лист» · 🐺 «Зигзаг» · 🦈 «Торпеда» · 🐝 «Жало» · 🌴 «Банан» · 🐐 «Ножницы» · 👱‍♀️ «Молния» · 🪂 «Десант»
-                </div>
+                <div style={{ fontSize: 10.5, marginTop: 3, opacity: 0.75 }}>Нажми на игрока — сменить, 🎲 — соперник случайный</div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 6 }}>
                   {ARENAS.map((a) => (
                     <button key={a.id} type="button" disabled={locked?.[a.id] !== undefined && arenaBusy} onClick={() => pickArena(a.id)} style={{ position: "relative", padding: "4px 4px", borderRadius: 10, border: played === a.id ? "2px solid #ff5c8a" : "2px solid transparent", fontSize: 12, fontWeight: 700, background: played === a.id ? "#fff" : "rgba(0,0,0,.08)", color: "#1b2a3a", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>

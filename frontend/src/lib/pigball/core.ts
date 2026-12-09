@@ -253,8 +253,10 @@ export type Setup = {
   anger?: number;
   /** Our «Удар с ноги» for this match (bought for Stars, taken by the server at the kick-off). */
   kicks?: number;
-  /** A match with a friend (`createMatch` with `versus`): team 1 is a human too, no bought kicks, both sides alike. */
+  /** A match with a friend (`createMatch` with `versus`): team 1 is a human too, both sides alike. */
   versus?: boolean;
+  /** With a friend: each side's own bought «Удар с ноги» (both phones get the same pair). */
+  boots?: [number, number];
   /** Who each man is (`BREED_*`, by index; missing: a pig). */
   breeds?: number[];
   /** Played in the snow: snowballs besides the tomatoes, and ice on the pitch. */

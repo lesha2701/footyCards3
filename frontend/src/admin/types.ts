@@ -643,6 +643,7 @@ export interface GameConfig {
   fergie_blonde_stars: number;
   fergie_para_stars: number;
   fergie_gang_pct: number;
+  fergie_gang_stars: number;
   fergie_xmas_stars: number;
   fergie_cup_coins: number;
   fergie_task_coins: number;

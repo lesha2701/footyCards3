@@ -472,6 +472,7 @@ async def test_the_whole_gang_is_every_player_not_owned_at_a_discount(db_session
     user = await _user(db_session)
     config = await get_config(db_session)
     config.fergie_gang_pct = 70
+    config.fergie_gang_stars = 0
     await db_session.commit()
     assert (await fergie_service.status(db_session, user)).gang_stars == (455 * 70 + 99) // 100
     await fergie_service.deliver_breed_stars(db_session, user, "penaldo")
@@ -512,3 +513,15 @@ async def test_new_year_hats_are_sold_only_while_the_winter_event_runs(db_sessio
     with pytest.raises(ConflictError):
         await fergie_service.skin_order(db_session, user, "xmas")
     assert shop_product_service.LABELS["pigball_skin"] == "Хрюкбол: наряд"
+
+
+@pytest.mark.asyncio
+async def test_the_whole_gang_at_a_fixed_price_and_a_share_of_it(db_session):
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_gang_stars = 249
+    await db_session.commit()
+    assert (await fergie_service.status(db_session, user)).gang_stars == 249
+    await fergie_service.deliver_breed_stars(db_session, user, "girls")
+    left = (await fergie_service.status(db_session, user)).gang_stars
+    assert 0 < left < 249

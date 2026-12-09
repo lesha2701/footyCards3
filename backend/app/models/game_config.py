@@ -436,6 +436,8 @@ class GameConfig(TimestampMixin, Base):
     fergie_para_stars: Mapped[int] = mapped_column(Integer, default=99, nullable=False)
     # «Вся банда»: every paid player not yet owned, at this % of their prices together.
     fergie_gang_pct: Mapped[int] = mapped_column(Integer, default=70, nullable=False)
+    # «Вся банда» for the whole set, ⭐ (a share of it if some are owned); 0: by fergie_gang_pct.
+    fergie_gang_stars: Mapped[int] = mapped_column(Integer, default=249, nullable=False)
     # New Year hats on one's own side, ⭐ (sold only while «Зимняя сказка» runs; 0 = not sold).
     fergie_xmas_stars: Mapped[int] = mapped_column(Integer, default=49, nullable=False)
     # The league's cup (seven wins): coins, once a week; a task's tier k pays k × fergie_task_coins.
