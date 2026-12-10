@@ -73,6 +73,8 @@ export interface Player {
   /** «Большое сердце»: the real story behind the card (album, card back). */
   story_title?: string | null;
   story_text?: string | null;
+  /** Announced, not released yet: a locked «Скоро» slot in the album. */
+  coming_soon?: boolean;
   /** «Академия»: set = a path card with this talent. */
   path_talent_code?: string | null;
   /** «Один футболист» key; null = by the display name. */

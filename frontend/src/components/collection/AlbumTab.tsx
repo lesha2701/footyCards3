@@ -431,7 +431,7 @@ function AlbumDetail({
                       <AlbumSlot
                         slot={slot}
                         number={n}
-                        onOpen={() => !ownerId && setSourcesFor(slot.player.id)}
+                        onOpen={() => !ownerId && !soon(slot) && setSourcesFor(slot.player.id)}
                         wanted={want.wanted.has(slot.player.id)}
                         onToggleWant={() => want.toggle(slot.player.id)}
                         canWant={!ownerId}
@@ -513,6 +513,11 @@ function useWantToggle() {
   return { wanted, toggle: (playerId: number) => mutation.mutate(playerId), error };
 }
 
+/** Announced, not released yet (Player.coming_soon and still inactive). */
+function soon(slot: AlbumPlayer): boolean {
+  return !!slot.player.coming_soon && !slot.player.is_active;
+}
+
 function AlbumSlot({
   slot,
   number,
@@ -530,8 +535,9 @@ function AlbumSlot({
 }) {
   const canUpgrade = useSkillUpgradeCheck();
   if (!slot.owned || !slot.card) {
-    // Diamonds never trade (except «Академия»), so they can't be in «Ищу».
-    const wantable = canWant && (slot.player.rarity !== "diamond" || !!slot.player.path_talent_code);
+    // Diamonds never trade (except «Академия»), so they can't be in «Ищу»;
+    // a «Скоро» card isn't out yet.
+    const wantable = canWant && !soon(slot) && (slot.player.rarity !== "diamond" || !!slot.player.path_talent_code);
     return (
       <div
         onClick={onOpen}
@@ -558,6 +564,9 @@ function AlbumSlot({
         </svg>
         <p className="line-clamp-2 text-micro font-semibold leading-tight text-ink-mist">{slot.player.display_name}</p>
         <p className="text-micro uppercase tracking-wide text-ink-mist-dim">{POSITION_LABELS[slot.player.position]}</p>
+        {soon(slot) && (
+          <span className="absolute inset-x-1.5 bottom-1.5 rounded-lg bg-amber-300/15 py-1 text-micro font-bold text-amber-200">🔒 Скоро</span>
+        )}
       </div>
     );
   }

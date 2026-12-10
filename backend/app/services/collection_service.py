@@ -429,18 +429,25 @@ async def sell_duplicates(
     return {**result, "by_rarity": by_rarity, "preview": False, **extra}
 
 
+def _in_album():
+    """Players an album page lists and counts: the released ones plus the
+    announced «Скоро» ones (Player.coming_soon) — so a collection whose cards
+    come out one by one can't be completed before the last is out."""
+    return Player.is_active.is_(True) | Player.coming_soon.is_(True)
+
+
 async def _collection_progress(db: AsyncSession, user_id: int, collection_id: Optional[int]) -> tuple[int, int]:
     """`collection_id=None` means the synthetic "Other players" bucket
     (active players with no `collection_id` assigned)."""
     condition = Player.collection_id.is_(None) if collection_id is None else Player.collection_id == collection_id
     total = (
-        await db.execute(select(func.count(Player.id)).where(condition, Player.is_active.is_(True)))
+        await db.execute(select(func.count(Player.id)).where(condition, _in_album()))
     ).scalar_one()
     owned = (
         await db.execute(
             select(func.count(func.distinct(UserCard.player_id)))
             .join(Player, Player.id == UserCard.player_id)
-            .where(UserCard.owner_id == user_id, condition, Player.is_active.is_(True))
+            .where(UserCard.owner_id == user_id, condition, _in_album())
         )
     ).scalar_one()
     if collection_id is not None:
@@ -682,7 +689,7 @@ async def get_album_overview(db: AsyncSession, user_id: int, search: Optional[st
             has_match = (
                 await db.execute(
                     select(func.count(Player.id)).where(
-                        Player.collection_id == collection.id, Player.is_active.is_(True),
+                        Player.collection_id == collection.id, _in_album(),
                         func.lower(Player.display_name).like(pattern),
                     )
                 )
@@ -752,7 +759,7 @@ async def get_album_collection_detail(
         name, description, image_path = collection.name, collection.description, collection.image_path
         reward_coins = collection.reward_coins
         reward_pack_name = await _pack_name(db, collection.reward_pack_id)
-        player_query = select(Player).where(Player.collection_id == collection_id, Player.is_active.is_(True))
+        player_query = select(Player).where(Player.collection_id == collection_id, _in_album())
 
     owned, total = await _collection_progress(db, user_id, None if collection_id == OTHER_COLLECTION_ID else collection_id)
 

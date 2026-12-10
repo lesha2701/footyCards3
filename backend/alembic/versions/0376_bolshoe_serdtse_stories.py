@@ -3,6 +3,11 @@
 read it). The collection reward becomes 3000 coins and nothing else (0375
 gave 6000 plus the scout pack).
 
+players.coming_soon: an announced card not released yet. It counts in its
+collection's album total (collection_service._in_album) and shows as a
+locked «Скоро» slot — the nine switched-off «Большое сердце» cards get it,
+so owning Дефо alone no longer completes the collection.
+
 Revision ID: 0376
 Revises: 0375
 """
@@ -83,6 +88,7 @@ STORIES = {
 def upgrade() -> None:
     op.add_column("players", sa.Column("story_title", sa.String(64), nullable=True))
     op.add_column("players", sa.Column("story_text", sa.Text(), nullable=True))
+    op.add_column("players", sa.Column("coming_soon", sa.Boolean(), nullable=False, server_default=sa.text("false")))
     conn = op.get_bind()
     collection_id = conn.execute(sa.text("SELECT id FROM card_collections WHERE name = :n"), {"n": COLLECTION}).scalar()
     if collection_id is None:
@@ -93,6 +99,9 @@ def upgrade() -> None:
             "WHERE display_name = :n AND collection_id = :c"
         ), {"t": title, "s": text, "n": name, "c": collection_id})
     conn.execute(sa.text(
+        "UPDATE players SET coming_soon = true WHERE collection_id = :c AND is_active = false"
+    ), {"c": collection_id})
+    conn.execute(sa.text(
         "UPDATE card_collections SET reward_coins = 3000, reward_pack_id = NULL, updated_at = now() WHERE id = :c"
     ), {"c": collection_id})
 
@@ -102,5 +111,6 @@ def downgrade() -> None:
         "UPDATE card_collections SET reward_coins = 6000, "
         "reward_pack_id = (SELECT id FROM packs WHERE slug = 'scout'), updated_at = now() WHERE name = :n"
     ), {"n": COLLECTION})
+    op.drop_column("players", "coming_soon")
     op.drop_column("players", "story_text")
     op.drop_column("players", "story_title")

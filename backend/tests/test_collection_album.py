@@ -290,3 +290,29 @@ async def test_album_marks_who_completed_the_collection_first(client, db_session
     assert theirs["name"] == mine["name"] == first.full_display_name()
     overview = (await client.get("/api/v1/collection/album", headers=first_headers)).json()
     assert next(c for c in overview["collections"] if c["id"] == collection.id)["first_collector"]["is_you"] is True
+
+
+async def test_coming_soon_cards_keep_the_collection_open(client, db_session, bot_token):
+    """«Скоро» (Player.coming_soon): an announced, not yet released card still
+    counts in the album, so owning every released one doesn't complete the
+    collection nor grant its reward."""
+    collection = CardCollection(name="Big Heart Set", is_active=True, reward_coins=3000)
+    db_session.add(collection)
+    await db_session.flush()
+    await create_player(db_session, rarity=Rarity.common, collection_id=collection.id)
+    soon = await create_player(db_session, rarity=Rarity.common, collection_id=collection.id)
+    soon.is_active, soon.is_pack_droppable, soon.coming_soon = False, False, True
+    pack = await create_pack(db_session, "soon-pack", price=0, card_count=1, probabilities={Rarity.common: 1.0})
+    await db_session.commit()
+
+    user, headers = await _register(client, db_session, 880090, bot_token)
+    resp = await client.post(f"/api/v1/packs/{pack.id}/open", headers=headers, json={})
+    assert resp.status_code == 200
+    assert resp.json()["collection_rewards"] == []
+
+    album = (await client.get("/api/v1/collection/album", headers=headers)).json()
+    entry = next(c for c in album["collections"] if c["id"] == collection.id)
+    assert (entry["owned_count"], entry["total_count"], entry["is_complete"]) == (1, 2, False)
+    detail = (await client.get(f"/api/v1/collection/album/{collection.id}", headers=headers)).json()
+    slot = next(p for p in detail["players"] if p["player"]["id"] == soon.id)
+    assert slot["owned"] is False and slot["player"]["coming_soon"] is True

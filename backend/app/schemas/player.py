@@ -8,7 +8,7 @@ _PLAYER_COLUMN_FIELDS = (
     "id", "first_name", "last_name", "display_name", "rating", "rarity",
     "country", "club", "position", "image_path", "quick_sell_price", "is_active",
     "is_pack_droppable", "collection_id", "edition_size", "path_talent_code", "person_key", "duel_style", "character_trait",
-    "story_title", "story_text",
+    "story_title", "story_text", "coming_soon",
 )
 # Flank duels of the career (services/duel_service.py STYLES).
 DuelStyle = Literal["speed", "technique", "power", "reading"]
@@ -45,6 +45,8 @@ class PlayerOut(BaseModel):
     # «Большое сердце»: the real story behind the card (album, card back).
     story_title: Optional[str] = None
     story_text: Optional[str] = None
+    # Announced, not released yet: a locked «Скоро» slot in the album.
+    coming_soon: Optional[bool] = False
     # «Академия»: set = a path card with this talent (services/path_talent_catalog.py).
     path_talent_code: Optional[str] = None
     # «Один футболист» (services/player_identity.py); null = by display name.

@@ -56,6 +56,10 @@ class Player(TimestampMixin, Base):
     # the card and the text the album shows on the card's back. NULL = none.
     story_title: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     story_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # «Скоро»: announced but not released yet (is_active = false). It still
+    # counts in its collection's album total and shows as a locked slot, so
+    # the collection can't be completed before every card is out.
+    coming_soon: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     # «Академия» (services/path_service.py): set = this diamond design is a
     # path card with this talent (chosen by the admin); NULL = a regular card.
     path_talent_code: Mapped[Optional[str]] = mapped_column(
