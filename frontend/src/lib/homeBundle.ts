@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
  * is simply not seeded — its component fetches it itself, as before. */
 export const HOME_PARTS: Record<string, QueryKey> = {
   "/profile/me": ["profile", "me"],
+  "/notes": ["notes"],
   "/feature-flags": ["feature-flags"],
   "/announcement": ["announcement"],
   "/maintenance": ["maintenance-status"],

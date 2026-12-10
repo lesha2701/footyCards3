@@ -12,6 +12,7 @@ import HomeHero from "@/components/home/HomeHero";
 import CenturionPath from "@/components/loyalty/CenturionPath";
 import ModesGrid from "@/components/home/ModesGrid";
 import ShowcaseCard from "@/components/home/ShowcaseCard";
+import NotesCard from "@/components/home/NotesCard";
 import TodayCard from "@/components/home/TodayCard";
 import NewbieCard from "@/components/newbie/NewbieCard";
 import { StarterOfferBanner, StarterOfferModal } from "@/components/shop/StarterOffer";
@@ -52,6 +53,8 @@ export default function HomePage() {
       )}
 
       <TodayCard wheel={flags?.wheel_enabled !== false ? wheelStatus : null} />
+
+      <NotesCard />
 
       <ModesGrid />
 

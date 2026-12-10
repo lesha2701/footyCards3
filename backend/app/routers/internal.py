@@ -209,6 +209,15 @@ async def club_derby_sweep(db: AsyncSession = Depends(get_db)):
     return await club_derby_service.sweep(db)
 
 
+@router.post("/notes/sweep")
+async def notes_sweep(db: AsyncSession = Depends(get_db)):
+    """Called by the bot every minute: due «Мои заметки» reminders become
+    notifications (once each — note_service.sweep)."""
+    from app.services import note_service
+
+    return await note_service.sweep(db)
+
+
 @router.post("/club-base/sweep")
 async def club_base_sweep(db: AsyncSession = Depends(get_db)):
     """Called by the bot every minute: completes «Клубная база»

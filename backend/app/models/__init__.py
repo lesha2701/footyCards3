@@ -5,6 +5,7 @@ from app.models.badge import Badge, UserBadge
 from app.models.blackjack import BlackjackMatch
 from app.models.lucky_board import LuckyBoardSpin
 from app.models.card import CardStarLedger, UserCard
+from app.models.user_note import UserNote
 from app.models.card_path import AcademyLedger, UserAcademy, CardPath, PathAttemptPurchase, PathPrestigeLedger, PathStage, PathStageTask, PathTalent, PathXpEvent
 from app.models.card_skill import CardSkill, CardSkillLedger, UserSkillToken
 from app.models.career import CareerClub, CareerParticipant, CareerProfile, CareerSeason, Friendship
@@ -399,4 +400,5 @@ __all__ = [
     "AuctionLot",
     "AuctionBid",
     "AgentLicense",
+    "UserNote",
 ]

@@ -19,6 +19,6 @@ describe("homeBundle", () => {
   });
 
   it("knows every part the server sends", () => {
-    expect(Object.keys(HOME_PARTS)).toHaveLength(38);
+    expect(Object.keys(HOME_PARTS)).toHaveLength(39);
   });
 });

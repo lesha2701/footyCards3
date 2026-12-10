@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import { useLocation } from "react-router-dom";
+
+import AddToNotesButton from "@/components/notes/AddToNotesButton";
 
 import { artOf } from "@/lib/gameArt";
 
@@ -11,11 +14,17 @@ export default function GameHero({ game, title, subtitle, children, compact = tr
   game: string; title: ReactNode; subtitle?: ReactNode; children?: ReactNode; compact?: boolean;
 }) {
   const art = artOf(game);
+  const { pathname } = useLocation();
+  // «📌» — a reminder to come back to this game, on the home screen's notes.
+  const pin = typeof title === "string" && pathname.startsWith("/play/")
+    ? <AddToNotesButton compact note={{ text: `Сыграть «${title}»`, route: pathname }} />
+    : null;
   if (compact) {
     return (
       <header className="flex items-center gap-2">
         {art && <img src={art} alt="" className="h-8 w-8 shrink-0 rounded-xl object-cover ring-1 ring-white/15" />}
         <h1 className="min-w-0 flex-1 truncate font-display text-base font-bold text-ink-chalk">{title}</h1>
+        {pin}
         {children}
       </header>
     );
@@ -24,6 +33,7 @@ export default function GameHero({ game, title, subtitle, children, compact = tr
     return (
       <div className="flex items-center gap-2">
         <h1 className="min-w-0 flex-1 font-display text-xl font-bold text-ink-chalk">{title}</h1>
+        {pin}
         {children}
       </div>
     );
@@ -42,6 +52,7 @@ export default function GameHero({ game, title, subtitle, children, compact = tr
           <h1 className="font-display text-xl font-bold leading-tight text-ink-chalk">{title}</h1>
           {subtitle && <p className="mt-0.5 text-caption text-ink-mist">{subtitle}</p>}
         </div>
+        {pin}
         {children}
       </div>
     </header>

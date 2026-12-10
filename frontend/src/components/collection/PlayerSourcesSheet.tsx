@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { fetchPlayerSources } from "@/api/trades";
 import PlayerCard from "@/components/cards/PlayerCard";
 import { UserBadge } from "@/components/common/UserBadge";
+import AddToNotesButton from "@/components/notes/AddToNotesButton";
 import { IconCoin } from "@/components/icons";
 
 /** «Где взять»: a footballer missing from the album — the themed packs on
@@ -78,9 +79,12 @@ export default function PlayerSourcesSheet({ playerId, onClose }: { playerId: nu
             )}
           </>
         )}
-        <button onClick={onClose} className="rounded-2xl bg-white/5 py-2.5 text-sm font-semibold text-ink-mist active:scale-95">
-          Закрыть
-        </button>
+        <div className="flex gap-2">
+          <AddToNotesButton note={{ player_id: playerId }} className="flex-1 rounded-2xl" />
+          <button onClick={onClose} className="flex-1 rounded-2xl bg-white/5 py-2.5 text-sm font-semibold text-ink-mist active:scale-95">
+            Закрыть
+          </button>
+        </div>
       </div>
     </div>
   );

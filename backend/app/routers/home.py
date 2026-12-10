@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 API_PREFIX = "/api/v1"
 # The app's first screen: layout (top bar, banners), home, popups.
 PARTS = (
-    "/profile/me", "/feature-flags", "/announcement", "/maintenance", "/updates/status",
+    "/profile/me", "/notes", "/feature-flags", "/announcement", "/maintenance", "/updates/status",
     "/my-player", "/wheel/status", "/newbie", "/starter-offer", "/presence",
     "/academy", "/matches/stats", "/career", "/club-base", "/clubs/me", "/player-tournaments/current",
     "/town", "/artifacts", "/cosmetics", "/packs/daily-offer", "/packs",

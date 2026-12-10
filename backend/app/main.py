@@ -18,6 +18,7 @@ from app.core.slow_log import SlowRequestMiddleware, StallSampler, watch_event_l
 from app.services.game_config_service import ConfigCacheMiddleware
 from app.routers import (
     home,
+    notes,
     presence,
     section_time,
     admin_badges,
@@ -196,6 +197,7 @@ API_PREFIX = "/api/v1"
 app.include_router(auth.router, prefix=API_PREFIX)
 app.include_router(presence.router, prefix=API_PREFIX)
 app.include_router(home.router, prefix=API_PREFIX)
+app.include_router(notes.router, prefix=API_PREFIX)
 app.include_router(section_time.router, prefix=API_PREFIX)
 app.include_router(tasks.router, prefix=API_PREFIX)
 app.include_router(players.router, prefix=API_PREFIX)
