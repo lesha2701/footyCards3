@@ -10,6 +10,7 @@ import { IconCoin, IconLock, IconLockOpen, IconPlay, IconStar, IconTag, IconUpgr
 import CardSkillPanel from "@/components/collection/CardSkillPanel";
 import CardStarPanel from "@/components/collection/CardStarPanel";
 import CardPassport, { CardBack } from "@/components/collection/CardPassport";
+import CardStoryModal from "@/components/collection/CardStoryModal";
 import { motion } from "framer-motion";
 import CardEquipmentPanel from "@/components/equipment/CardEquipmentPanel";
 import ShareButton from "@/components/common/ShareButton";
@@ -89,6 +90,7 @@ export default function CardDetailModal({
   const [feeding, setFeeding] = useState(false);
   // Tap the picture: the card turns over to its back (number in the ring).
   const [flipped, setFlipped] = useState(false);
+  const [storyOpen, setStoryOpen] = useState(false);
   const frozen = card.is_locked_by_admin || card.is_locked_in_trade;
   const squad = squadLabel({ ...card, is_in_lineup: inArena });
   // Selling needs a free copy: not frozen, not in a squad, not under the lock.
@@ -168,6 +170,11 @@ export default function CardDetailModal({
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-6"
       onClick={onClose}
     >
+      {storyOpen && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <CardStoryModal player={player} onClose={() => setStoryOpen(false)} />
+        </div>
+      )}
       <div
         className={`flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl sm:max-w-sm sm:rounded-3xl ${frame}`}
         onClick={(e) => e.stopPropagation()}
@@ -279,6 +286,19 @@ export default function CardDetailModal({
                         считается на своём месте, а его химия — минимум 1 очко. Работает во всех режимах с химией.
                       </p>
                     </div>
+                  )}
+                  {player.story_text && (
+                    <button
+                      type="button"
+                      onClick={() => { haptic("light"); setStoryOpen(true); }}
+                      className="flex w-full items-center gap-2 rounded-xl border border-rose-300/30 bg-rose-500/10 px-3 py-2 text-left active:scale-[0.99]"
+                    >
+                      <span className="text-lg" aria-hidden>📖</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-bold text-rose-200">«{player.story_title}»</span>
+                        <span className="block text-caption text-ink-mist">Реальная история — переверни карту и прочитай</span>
+                      </span>
+                    </button>
                   )}
                   {(frozen || squad) && (
                     <p className="flex items-center gap-1.5 text-xs text-ink-mist">

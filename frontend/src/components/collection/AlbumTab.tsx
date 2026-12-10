@@ -8,6 +8,7 @@ import ConfirmDialog from "@/components/common/ConfirmDialog";
 import EmptyState from "@/components/common/EmptyState";
 import { CardGridSkeleton } from "@/components/common/Skeleton";
 import CardDetailModal from "@/components/collection/CardDetailModal";
+import CardStoryModal, { StoryBadge } from "@/components/collection/CardStoryModal";
 import CardFilterBar from "@/components/collection/CardFilterBar";
 import PlayerSourcesSheet from "@/components/collection/PlayerSourcesSheet";
 import { AlbumCover, AlbumPage, CompleteStamp, SlotNumber, Sticker } from "@/components/collection/AlbumBook";
@@ -228,6 +229,7 @@ function AlbumDetail({
   const visible = (data?.players ?? []).filter((slot) => matchesPlayer(filter, slot.player));
   const want = useWantToggle();
   const [sourcesFor, setSourcesFor] = useState<number | null>(null);
+  const [storyOf, setStoryOf] = useState<AlbumPlayer["player"] | null>(null);
 
   // Page flipping: arrows and a sideways swipe go to the neighbour page.
   const at = pages.indexOf(collectionId);
@@ -418,6 +420,9 @@ function AlbumDetail({
                 return (
                   <div key={slot.player.id} className="relative">
                     <SlotNumber n={n} />
+                    {slot.player.story_text && (
+                      <StoryBadge onOpen={() => setStoryOf(slot.player)} className="absolute -right-1 -top-1.5 z-20" />
+                    )}
                     {slot.owned && slot.card ? (
                       <Sticker seed={slot.player.id} fresh={fresh.has(slot.player.id)} delay={0.1 + Math.min(i, 8) * 0.06}>
                         <AlbumSlot slot={slot} number={n} onOpen={() => !ownerId && slot.card && setDetailCard(slot.card)} wanted={false} onToggleWant={() => {}} />
@@ -449,6 +454,7 @@ function AlbumDetail({
         </section>
       )}
 
+      {storyOf && <CardStoryModal player={storyOf} onClose={() => setStoryOf(null)} />}
       {sourcesFor !== null && <PlayerSourcesSheet playerId={sourcesFor} onClose={() => setSourcesFor(null)} />}
       {detailCard && (
         <CardDetailModal

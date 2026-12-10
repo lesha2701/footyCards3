@@ -1,6 +1,6 @@
 from typing import Optional
 
-from sqlalchemy import Boolean, Enum, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -52,6 +52,10 @@ class Player(TimestampMixin, Base):
     # links are never «none» and his match chemistry bonus never goes below
     # zero, in every mode that uses neighbour-link chemistry.
     chemistry_shield: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    # «Большое сердце»: the real story behind the card — a short title for
+    # the card and the text the album shows on the card's back. NULL = none.
+    story_title: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    story_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     # «Академия» (services/path_service.py): set = this diamond design is a
     # path card with this talent (chosen by the admin); NULL = a regular card.
     path_talent_code: Mapped[Optional[str]] = mapped_column(

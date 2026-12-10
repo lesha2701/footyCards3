@@ -70,6 +70,9 @@ export interface Player {
   edition_size?: number | null;
   /** «Без отрицательной химии»: no red links and no chemistry minus. */
   chemistry_shield?: boolean;
+  /** «Большое сердце»: the real story behind the card (album, card back). */
+  story_title?: string | null;
+  story_text?: string | null;
   /** «Академия»: set = a path card with this talent. */
   path_talent_code?: string | null;
   /** «Один футболист» key; null = by the display name. */
