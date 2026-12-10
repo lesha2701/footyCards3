@@ -288,6 +288,9 @@ export interface MyPlayerView {
     hit_xp_bonus?: number;
     xp_pct_bonus?: number;
     intensity?: MyPlayerIntensity;
+    /** 3D (default) or 2D, and the XP % a 2D run pays. */
+    view?: MyPlayerTrainingView;
+    xp_2d_pct?: number;
   };
   cosmetics: {
     owned: string[];
@@ -383,10 +386,18 @@ export async function setMyPlayerSkill(code: string): Promise<MyPlayerView> {
  * the day gets the other drill). */
 export type MyPlayerTrainingStart = { max_hits: number; min_seconds: number; drill: MyPlayerDrill; name: string; hint: string };
 
+export type MyPlayerTrainingView = "3d" | "2d";
+
 export async function startMyPlayerTraining(
   intensity: MyPlayerIntensity = "normal",
+  view?: MyPlayerTrainingView,
 ): Promise<MyPlayerTrainingStart> {
-  const { data } = await api.post<MyPlayerTrainingStart>("/my-player/training/start", { intensity });
+  const { data } = await api.post<MyPlayerTrainingStart>("/my-player/training/start", { intensity, view });
+  return data;
+}
+
+export async function setMyPlayerTrainingView(view: MyPlayerTrainingView): Promise<MyPlayerView> {
+  const { data } = await api.put<MyPlayerView>("/my-player/training/view", { view });
   return data;
 }
 
@@ -417,8 +428,8 @@ export async function staffMassage(): Promise<MyPlayerView> {
   return data;
 }
 
-export async function finishMyPlayerTraining(hits: number): Promise<MyPlayerView> {
-  const { data } = await api.post<MyPlayerView>("/my-player/training/finish", { hits });
+export async function finishMyPlayerTraining(hits: number, view?: MyPlayerTrainingView): Promise<MyPlayerView> {
+  const { data } = await api.post<MyPlayerView>("/my-player/training/finish", { hits, view });
   return data;
 }
 

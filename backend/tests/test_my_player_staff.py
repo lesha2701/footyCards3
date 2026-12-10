@@ -178,3 +178,39 @@ async def test_peak_form_after_a_streak(client, db_session, bot_token):
     assert after["rating"] == before["rating"] + after["peak"]
     view = (await client.get(f"{API}/my-player", headers=headers)).json()
     assert view["staff"]["peak"]["active"] and view["staff"]["peak"]["left"] == 0
+
+
+async def test_training_in_2d_pays_less_and_is_counted(client, db_session, bot_token):
+    uid, headers = await _login(client, db_session, bot_token, 880009)
+    view = (await _create(client, headers)).json()
+    assert view["training"]["view"] == "3d"  # 3D unless switched in the settings
+    config = await get_config(db_session)
+    base = config.my_player_training_xp_base + 3 * config.my_player_training_xp_per_hit
+    pct = my_player_staff.DEFAULTS["training_2d_xp_pct"]
+    mp = (await db_session.execute(select(MyPlayer).where(MyPlayer.user_id == uid))).scalar_one()
+    mp.extra_training_credits = 5
+    await db_session.commit()
+
+    view = await _run(db_session, uid, "normal", rng=random.Random(1))
+    assert view["training_xp"] == base and view["training_report"]["view"] == "3d"
+
+    bad = await client.put(f"{API}/my-player/training/view", headers=headers, json={"view": "4d"})
+    assert bad.status_code == 409
+    resp = await client.put(f"{API}/my-player/training/view", headers=headers, json={"view": "2d"})
+    assert resp.status_code == 200 and resp.json()["training"]["view"] == "2d"
+    view = await _run(db_session, uid, "normal", rng=random.Random(1))
+    assert view["training_xp"] == base * pct // 100 and view["training_report"]["view"] == "2d"
+
+    # A 3D run that fell back to 2D on the way pays like 2D too.
+    await client.put(f"{API}/my-player/training/view", headers=headers, json={"view": "3d"})
+    user = await db_session.get(User, uid)
+    start = datetime.now(timezone.utc)
+    await my_player_service.training_start(db_session, user, now=start)
+    user = await db_session.get(User, uid)
+    view = await my_player_service.training_finish(
+        db_session, user, 3, now=start + timedelta(seconds=10), rng=random.Random(1), view="2d",
+    )
+    assert view["training_xp"] == base * pct // 100
+    mp = (await db_session.execute(select(MyPlayer).where(MyPlayer.user_id == uid))).scalar_one()
+    await db_session.refresh(mp)
+    assert (mp.trainings_3d, mp.trainings_2d) == (1, 2)

@@ -303,7 +303,7 @@ describe("premium hairstyles", () => {
     fireEvent.click(screen.getByRole("button", { name: /Интенсивная/ }));
     expect(screen.getByTestId("training-load")).toHaveTextContent("риск микротравмы 12%");
     fireEvent.click(screen.getByRole("button", { name: "Начать" }));
-    await waitFor(() => expect(startMyPlayerTraining).toHaveBeenCalledWith("intense"));
+    await waitFor(() => expect(startMyPlayerTraining).toHaveBeenCalledWith("intense", "2d"));
     // Last in the file: fake timers leave framer-motion's frame loop behind.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     for (let i = 0; i < 3; i++) {

@@ -51,6 +51,12 @@ class MyPlayer(Base):
     # Consecutive days with the free training done (ends on training_day);
     # every config.my_player_streak_days in a row pays skill tokens.
     training_streak: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # The training drawn in 3D (default) or 2D — the player's choice in the
+    # profile settings; a 2D run pays my_player_staff "training_2d_xp_pct" %.
+    # Runs finished each way (analytics).
+    training_view: Mapped[str] = mapped_column(String(8), nullable=False, default="3d", server_default="3d")
+    trainings_3d: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    trainings_2d: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     # Highest level the player has already seen the level-up screen for
     # (0 = not tracked yet: set silently to the current level on first view).
     level_seen: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

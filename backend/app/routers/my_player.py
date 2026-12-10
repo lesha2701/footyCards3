@@ -29,6 +29,7 @@ from app.schemas.my_player import (
     MyPlayerTrainingFinishIn,
     MyPlayerTrainingStartIn,
     MyPlayerTrainingStartOut,
+    MyPlayerTrainingViewIn,
     MyPlayerUpdateIn,
     MyPlayerViewOut,
 )
@@ -79,13 +80,24 @@ async def set_my_player_skill(payload: MyPlayerSkillIn, db: AsyncSession = Depen
     return await my_player_service.set_skill(db, user, payload.code)
 
 
+@router.put("/training/view", response_model=MyPlayerViewOut)
+async def set_training_view(
+    payload: MyPlayerTrainingViewIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+):
+    """Settings: trainings in 3D (default) or 2D (less XP)."""
+    await check_rate_limit(f"my_player_settings:{user.id}", max_calls=20, window_seconds=60)
+    return await my_player_service.set_training_view(db, user, payload.view)
+
+
 @router.post("/training/start", response_model=MyPlayerTrainingStartOut)
 async def start_training(
     payload: Optional[MyPlayerTrainingStartIn] = None,
     db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ):
     await check_rate_limit(f"my_player_training:{user.id}", max_calls=10, window_seconds=60)
-    return await my_player_service.training_start(db, user, intensity=(payload.intensity if payload else "normal"))
+    return await my_player_service.training_start(
+        db, user, intensity=(payload.intensity if payload else "normal"), view=(payload.view if payload else None),
+    )
 
 
 # --- «Личный штаб» ---------------------------------------------------------------------------
@@ -126,7 +138,7 @@ async def finish_training(
     payload: MyPlayerTrainingFinishIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ):
     await check_rate_limit(f"my_player_training:{user.id}", max_calls=10, window_seconds=60)
-    return await my_player_service.training_finish(db, user, payload.hits)
+    return await my_player_service.training_finish(db, user, payload.hits, view=payload.view)
 
 
 @router.post("/cosmetics/buy", response_model=MyPlayerViewOut)

@@ -15,6 +15,9 @@ interface Props {
   name: string;
   hint: string;
   maxHits: number;
+  /** The profile setting: "2d" opens the light view (less XP). */
+  view?: "3d" | "2d";
+  xp2dPct?: number;
   xpBase: number;
   xpPerHit: number;
   /** The load chosen before the run (sent to the server at the start). */
@@ -117,10 +120,12 @@ const INTENSITY_LABEL: Record<MyPlayerIntensity, string> = { recovery: "восс
  * flies to (pass / save). The run is opened on the server first (with the
  * chosen load), the hit count is sent at the end; the server pays. */
 export default function TrainingGame({
-  drill: shownDrill, name: shownName, hint: shownHint, maxHits, xpBase, xpPerHit, intensity = "normal", zonePct = 0, ball = null, onDone, onClose,
+  drill: shownDrill, name: shownName, hint: shownHint, view: chosenView = "3d", xp2dPct = 70, maxHits, xpBase, xpPerHit, intensity = "normal", zonePct = 0, ball = null, onDone, onClose,
 }: Props) {
   // 3D when the device can draw it; the 2D drill otherwise (and on a crash).
-  const [in3d, setIn3d] = useState(() => canRun3D());
+  // 3D unless 2D was chosen in the settings (or the device can't draw it).
+  const [in3d, setIn3d] = useState(() => chosenView !== "2d" && canRun3D());
+  const in3dAtStart = useRef(in3d);
   // The server's word on this run's drill (the page's view may be a run behind).
   const [run, setRun] = useState<{ drill: MyPlayerDrill; name: string; hint: string } | null>(null);
   const drill = run?.drill ?? shownDrill;
@@ -136,7 +141,7 @@ export default function TrainingGame({
   const widen = 1 + zonePct / 100;
 
   useEffect(() => {
-    startMyPlayerTraining(intensity)
+    startMyPlayerTraining(intensity, in3dAtStart.current ? "3d" : "2d")
       .then((started) => {
         if (started.drill) setRun({ drill: started.drill, name: started.name, hint: started.hint });
         startedAt.current = Date.now();
@@ -152,7 +157,8 @@ export default function TrainingGame({
     const wait = 4500 - (Date.now() - startedAt.current);
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     try {
-      const next = await finishMyPlayerTraining(all.filter(Boolean).length);
+      // Fell back to 2D on the way: it counts (and pays) as 2D.
+      const next = await finishMyPlayerTraining(all.filter(Boolean).length, in3d ? undefined : "2d");
       hapticNotify("success");
       setView(next);
       setPhase("done");
@@ -220,6 +226,7 @@ export default function TrainingGame({
         </div>
         <p className="mt-1 text-xs text-ink-mist">
           {hint}. {shots} попытки, каждая сложнее. Опыт: {xpBase} + {xpPerHit} за каждое попадание.
+          <span className="text-amber-300/90"> В 2D опыта −{100 - xp2dPct}%.</span>
           {zonePct > 0 && <span className="text-accent-lime"> 🎯 Тренер по технике: зона шире на {zonePct}%.</span>}
         </p>
 

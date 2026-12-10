@@ -79,8 +79,12 @@ export default function TrainingSection({ view, onSaved, onStart }: Props) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-micro font-semibold uppercase tracking-wider text-accent-lime">Тренировка дня</span>
-          <span className="block truncate font-display text-lg font-bold leading-tight text-ink-chalk">{t.drill.name}</span>
-          <span className="block text-caption text-ink-mist">{status}</span>
+          {/* Long names («Обыграй защитников») wrap rather than cut off. */}
+          <span className="block font-display text-base font-bold leading-tight text-ink-chalk [overflow-wrap:anywhere]">{t.drill.name}</span>
+          <span className="block text-caption text-ink-mist">
+            {status}
+            {t.view === "2d" && <span className="text-amber-300/90"> · 2D</span>}
+          </span>
         </span>
         {t.can_train && (
           <button
