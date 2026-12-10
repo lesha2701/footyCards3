@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { createNote, deleteNote, fetchNotes, updateNote, type Note, type NoteRemind } from "@/api/notes";
-import { IconCheck, IconClose, IconPlus } from "@/components/icons";
+import { IconCheck, IconChevronUp, IconClose, IconPlus } from "@/components/icons";
 import { formatGameError } from "@/lib/errors";
 
 const REMINDS: { value: NoteRemind; label: string }[] = [
@@ -14,6 +14,24 @@ const REMINDS: { value: NoteRemind; label: string }[] = [
 ];
 const SHOWN = 4;
 const MAX_TEXT = 120;
+// «Скрыть»: the card folds into one slim row on this device.
+const HIDDEN_KEY = "fc.notes.hidden";
+
+function readHidden(): boolean {
+  try {
+    return localStorage.getItem(HIDDEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeHidden(on: boolean): void {
+  try {
+    localStorage.setItem(HIDDEN_KEY, on ? "1" : "0");
+  } catch {
+    // Storage unavailable: the choice lasts until the page reloads.
+  }
+}
 
 /** «Мои заметки» on the home screen: the player's own reminders — written by
  * hand or added from the game («📌 В заметки» on a footballer or a game page),
@@ -27,6 +45,8 @@ export default function NotesCard() {
   const [remind, setRemind] = useState<NoteRemind>("none");
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  const [hidden, setHiddenState] = useState(readHidden);
+  const setHidden = (on: boolean) => { writeHidden(on); setHiddenState(on); };
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["notes"] });
   const add = useMutation({
@@ -42,8 +62,23 @@ export default function NotesCard() {
   const remove = useMutation({ mutationFn: (id: number) => deleteNote(id), onSuccess: refresh });
 
   if (!data) return null;
+  if (hidden) {
+    return (
+      <button
+        onClick={() => setHidden(false)}
+        className="flex w-full items-center gap-2 rounded-2xl bg-bg-surface px-3 py-2 text-left active:scale-[0.99]"
+        data-testid="notes-hidden"
+      >
+        <span aria-hidden>📝</span>
+        <span className="flex-1 text-sm font-semibold text-ink-chalk">
+          Заметки{data.open_count ? <span className="font-normal text-ink-mist"> · не сделано {data.open_count}</span> : null}
+        </span>
+        <span className="text-xs font-semibold text-accent-soft">Показать</span>
+      </button>
+    );
+  }
   const notes = all ? data.notes : data.notes.slice(0, SHOWN);
-  const hidden = data.notes.length - notes.length;
+  const more = data.notes.length - notes.length;
 
   const save = () => {
     if (!text.trim()) { setError("Напиши, что не забыть"); return; }
@@ -62,11 +97,22 @@ export default function NotesCard() {
         </div>
         {!writing && (
           <button
+            onClick={() => setHidden(true)}
+            aria-label="Скрыть заметки"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/5 text-ink-mist active:scale-95"
+            data-testid="notes-hide"
+          >
+            <IconChevronUp size={16} />
+          </button>
+        )}
+        {!writing && (
+          <button
             onClick={() => { setWriting(true); setError(null); }}
-            className="flex shrink-0 items-center gap-1 rounded-full bg-accent/15 px-3 py-1.5 text-xs font-bold text-accent-soft active:scale-95"
+            aria-label="Новая заметка"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/20 text-accent-soft active:scale-95"
             data-testid="notes-add"
           >
-            <IconPlus size={14} /> Заметка
+            <IconPlus size={16} />
           </button>
         )}
       </div>
@@ -134,7 +180,7 @@ export default function NotesCard() {
           ))}
         </ul>
       )}
-      {(hidden > 0 || all) && data.notes.length > SHOWN && (
+      {(more > 0 || all) && data.notes.length > SHOWN && (
         <button onClick={() => setAll(!all)} className="mt-1 w-full py-1.5 text-xs font-semibold text-ink-mist active:scale-95">
           {all ? "Свернуть" : `Показать все (${data.notes.length})`}
         </button>
