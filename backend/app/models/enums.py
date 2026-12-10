@@ -114,6 +114,7 @@ class TransactionType(str, enum.Enum):
     career_reward = "career_reward"
     my_player_cosmetic = "my_player_cosmetic"
     my_player_extra_training = "my_player_extra_training"
+    my_player_staff = "my_player_staff"
     lifestyle_purchase = "lifestyle_purchase"
     player_career_reward = "player_career_reward"
     stratego_reward = "stratego_reward"

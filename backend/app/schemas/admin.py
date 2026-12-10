@@ -462,14 +462,15 @@ class GameConfigOut(BaseModel):
     my_player_training_xp_base: int = 20
     my_player_training_xp_per_hit: int = 15
     my_player_cosmetic_prices: dict[str, int] = {}
-    my_player_extra_trainings_max: int = 3
-    my_player_extra_training_coins: int = 300
-    my_player_extra_training_stars: int = 15
+    my_player_extra_trainings_max: int = 2
+    my_player_extra_training_coins: int = 400
+    my_player_extra_training_stars: int = 20
     my_player_streak_days: int = 7
     my_player_streak_tokens: int = 1
     my_player_freshness_per_match: int = 15
     my_player_freshness_regen_per_hour: int = 1
     my_player_freshness_training: int = 20
+    my_player_staff: dict = {}
     my_player_fatigue_max_penalty: int = 5
     my_player_duels_per_day: int = 5
     my_player_duel_reward_win: int = 30
@@ -1499,6 +1500,7 @@ class GameConfigUpdate(BaseModel):
     my_player_freshness_per_match: Optional[int] = Field(default=None, ge=0, le=100)
     my_player_freshness_regen_per_hour: Optional[int] = Field(default=None, ge=0, le=100)
     my_player_freshness_training: Optional[int] = Field(default=None, ge=0, le=100)
+    my_player_staff: Optional[dict[str, int]] = None
     my_player_fatigue_max_penalty: Optional[int] = Field(default=None, ge=0, le=30)
     my_player_duels_per_day: Optional[int] = Field(default=None, ge=0, le=100)
     my_player_duel_reward_win: Optional[int] = Field(default=None, ge=0)

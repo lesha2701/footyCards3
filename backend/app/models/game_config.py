@@ -678,9 +678,9 @@ class GameConfig(TimestampMixin, Base):
     my_player_training_xp_per_hit: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
     # Extra trainings on top of the free daily one: max bought per day and
     # the price of one (coins / Telegram Stars; 0 = not sold for that currency).
-    my_player_extra_trainings_max: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
-    my_player_extra_training_coins: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
-    my_player_extra_training_stars: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    my_player_extra_trainings_max: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
+    my_player_extra_training_coins: Mapped[int] = mapped_column(Integer, default=400, nullable=False)
+    my_player_extra_training_stars: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
     # Training streak: every `days` free trainings in a row pay `tokens`
     # skill tokens (of the player's skill, or one that fits the position).
     my_player_streak_days: Mapped[int] = mapped_column(Integer, default=7, nullable=False)
@@ -693,6 +693,8 @@ class GameConfig(TimestampMixin, Base):
     my_player_freshness_per_match: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
     my_player_freshness_regen_per_hour: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     my_player_freshness_training: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
+    # «Личный штаб» and training intensity of «Мой игрок»: over my_player_staff.DEFAULTS.
+    my_player_staff: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     my_player_fatigue_max_penalty: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
     # Friend duels: per day, coins for a win/draw (challenger only), XP per duel.
     my_player_duels_per_day: Mapped[int] = mapped_column(Integer, default=5, nullable=False)

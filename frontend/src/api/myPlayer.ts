@@ -58,7 +58,75 @@ export type MyPlayerCosmeticKind =
   | "walkout"
   | "showcase"
   | "feint";
-export type MyPlayerDrill = "shot" | "pass" | "tackle" | "save";
+export type MyPlayerDrill = "shot" | "dribble" | "pass" | "tackle" | "save" | "freekick" | "goalkick"
+  | "dribble_beat" | "dribble_keeper" | "dribble_cross" | "dribble_through";
+export type MyPlayerIntensity = "recovery" | "normal" | "intense";
+export type MyPlayerStaffPost = "fitness" | "massage" | "nutrition" | "technique";
+export type MyPlayerRarity = "common" | "rare" | "epic" | "legendary";
+
+/** Effects of one member (only his post's keys). */
+export type MyPlayerStaffEffects = Partial<Record<
+  "fitness_regen" | "fitness_drain_cut" | "fitness_risk_cut" | "massage_fresh" | "massage_injury_cut"
+  | "nutrition_xp_pct" | "technique_hit_xp" | "technique_zone_pct", number>>;
+
+export interface MyPlayerStaffMember {
+  resident_id: number;
+  /** No longer held (sold) — gives nothing. */
+  gone: boolean;
+  working: boolean;
+  name?: string;
+  title?: string | null;
+  icon?: string;
+  image_path?: string | null;
+  rarity?: MyPlayerRarity;
+  /** His profession fits the post (else offpro_pct of the effect). */
+  fits?: boolean;
+  /** This week's wage is paid. */
+  paid?: boolean;
+  wage?: number;
+  effects?: MyPlayerStaffEffects;
+}
+
+export interface MyPlayerStaffCandidate {
+  resident_id: number;
+  name: string;
+  title: string | null;
+  icon: string;
+  image_path: string | null;
+  rarity: MyPlayerRarity;
+  fits: boolean;
+  wage: number;
+  effects: MyPlayerStaffEffects;
+  /** Already on this post of the staff. */
+  busy_post: MyPlayerStaffPost | null;
+}
+
+export interface MyPlayerStaff {
+  enabled: boolean;
+  week: string;
+  posts: { code: MyPlayerStaffPost; name: string; emoji: string; about: string; member: MyPlayerStaffMember | null }[];
+  unpaid_wages: number;
+  offpro_pct: number;
+  massage_ready: boolean;
+  intensities: { code: MyPlayerIntensity; name: string; hint: string }[];
+  intensity: {
+    recovery_xp_pct: number; intense_xp_pct: number; recovery_fresh_pct: number;
+    intense_fresh: number; intense_risk_pct: number; micro_injury_fresh: number;
+  };
+  /** «Пик формы»: `days` daily trainings in a row → +`rating` in matches while it holds. */
+  peak: { days: number; rating: number; active: boolean; left: number };
+}
+
+export interface MyPlayerTrainingReport {
+  intensity: MyPlayerIntensity;
+  hits: number;
+  xp: number;
+  fresh_before: number;
+  fresh_after: number;
+  micro_injury: boolean;
+  streak: number;
+  peak: MyPlayerStaff["peak"] | null;
+}
 
 export interface MyPlayerTrophy {
   id: number;
@@ -215,6 +283,11 @@ export interface MyPlayerView {
     streak_tokens: number;
     streak_left: number;
     freshness_bonus: number;
+    /** «Личный штаб»: wider target %, + XP a hit, + XP %. */
+    zone_pct?: number;
+    hit_xp_bonus?: number;
+    xp_pct_bonus?: number;
+    intensity?: MyPlayerIntensity;
   };
   cosmetics: {
     owned: string[];
@@ -253,6 +326,11 @@ export interface MyPlayerView {
   /** Only on the training-finish response. */
   training_xp?: number | null;
   streak_reward?: { tokens: number; skill_code: string; skill_name: string; skill_icon: string; streak: number } | null;
+  staff?: MyPlayerStaff | null;
+  /** Only on the training-finish response. */
+  training_report?: MyPlayerTrainingReport | null;
+  /** Only on the massage response. */
+  massage_fresh?: number | null;
 }
 
 export interface MyPlayerDraft {
@@ -301,8 +379,37 @@ export async function setMyPlayerSkill(code: string): Promise<MyPlayerView> {
   return data;
 }
 
-export async function startMyPlayerTraining(): Promise<{ max_hits: number; min_seconds: number; drill: MyPlayerDrill }> {
-  const { data } = await api.post<{ max_hits: number; min_seconds: number; drill: MyPlayerDrill }>("/my-player/training/start");
+export async function startMyPlayerTraining(
+  intensity: MyPlayerIntensity = "normal",
+): Promise<{ max_hits: number; min_seconds: number; drill: MyPlayerDrill }> {
+  const { data } = await api.post<{ max_hits: number; min_seconds: number; drill: MyPlayerDrill }>("/my-player/training/start", { intensity });
+  return data;
+}
+
+// --- «Личный штаб» ---------------------------------------------------------------
+
+export async function fetchStaffCandidates(post: MyPlayerStaffPost): Promise<MyPlayerStaffCandidate[]> {
+  const { data } = await api.get<{ candidates: MyPlayerStaffCandidate[] }>(`/my-player/staff/${post}/candidates`);
+  return data.candidates;
+}
+
+export async function hireStaff(post: MyPlayerStaffPost, residentId: number): Promise<MyPlayerView> {
+  const { data } = await api.post<MyPlayerView>(`/my-player/staff/${post}/hire`, { resident_id: residentId });
+  return data;
+}
+
+export async function fireStaff(post: MyPlayerStaffPost): Promise<MyPlayerView> {
+  const { data } = await api.post<MyPlayerView>(`/my-player/staff/${post}/fire`);
+  return data;
+}
+
+export async function payStaffWeek(): Promise<MyPlayerView> {
+  const { data } = await api.post<MyPlayerView>("/my-player/staff/pay");
+  return data;
+}
+
+export async function staffMassage(): Promise<MyPlayerView> {
+  const { data } = await api.post<MyPlayerView>("/my-player/staff/massage");
   return data;
 }
 

@@ -462,6 +462,8 @@ export interface GameConfig {
   my_player_freshness_per_match: number;
   my_player_freshness_regen_per_hour: number;
   my_player_freshness_training: number;
+  /** «Личный штаб» and training loads over my_player_staff.DEFAULTS. */
+  my_player_staff?: Record<string, number>;
   my_player_fatigue_max_penalty: number;
   my_player_duels_per_day: number;
   my_player_duel_reward_win: number;

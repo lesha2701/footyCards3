@@ -23,16 +23,18 @@ from app.schemas.my_player import (
     MyPlayerSponsorClaimIn,
     MyPlayerSponsorSignIn,
     MyPlayerStarsInvoiceIn,
+    MyPlayerStaffHireIn,
     MyPlayerStarsInvoiceOut,
     MyPlayerTrainIn,
     MyPlayerTrainingFinishIn,
+    MyPlayerTrainingStartIn,
     MyPlayerTrainingStartOut,
     MyPlayerUpdateIn,
     MyPlayerViewOut,
 )
 from app.schemas.stars import StarsInvoiceStatusOut
 from app.core.exceptions import ConflictError
-from app.services import my_player_extras, my_player_portrait, my_player_service, stars_payment_service
+from app.services import my_player_extras, my_player_portrait, my_player_service, my_player_staff, stars_payment_service
 from app.services.game_config_service import get_config
 
 router = APIRouter(prefix="/my-player", tags=["my-player"])
@@ -78,9 +80,45 @@ async def set_my_player_skill(payload: MyPlayerSkillIn, db: AsyncSession = Depen
 
 
 @router.post("/training/start", response_model=MyPlayerTrainingStartOut)
-async def start_training(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def start_training(
+    payload: Optional[MyPlayerTrainingStartIn] = None,
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+):
     await check_rate_limit(f"my_player_training:{user.id}", max_calls=10, window_seconds=60)
-    return await my_player_service.training_start(db, user)
+    return await my_player_service.training_start(db, user, intensity=(payload.intensity if payload else "normal"))
+
+
+# --- «Личный штаб» ---------------------------------------------------------------------------
+
+@router.get("/staff/{post}/candidates")
+async def staff_candidates(post: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return {"candidates": await my_player_staff.candidates(db, user, post)}
+
+
+@router.post("/staff/{post}/hire", response_model=MyPlayerViewOut)
+async def staff_hire(
+    post: str, payload: MyPlayerStaffHireIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+):
+    await check_rate_limit(f"my_player_staff:{user.id}", max_calls=20, window_seconds=60)
+    return await my_player_staff.hire(db, user, post, payload.resident_id)
+
+
+@router.post("/staff/{post}/fire", response_model=MyPlayerViewOut)
+async def staff_fire(post: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"my_player_staff:{user.id}", max_calls=20, window_seconds=60)
+    return await my_player_staff.fire(db, user, post)
+
+
+@router.post("/staff/pay", response_model=MyPlayerViewOut)
+async def staff_pay(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"my_player_staff:{user.id}", max_calls=20, window_seconds=60)
+    return await my_player_staff.pay_week(db, user)
+
+
+@router.post("/staff/massage", response_model=MyPlayerViewOut)
+async def staff_massage(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"my_player_staff:{user.id}", max_calls=20, window_seconds=60)
+    return await my_player_staff.massage(db, user)
 
 
 @router.post("/training/finish", response_model=MyPlayerViewOut)

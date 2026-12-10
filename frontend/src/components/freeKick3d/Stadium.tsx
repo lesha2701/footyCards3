@@ -86,7 +86,7 @@ function PlainPitch({ quality }: { quality: Quality }) {
 
 /** Tiled grass photo, plus a transparent layer on top with the mowing
  * stripes and the markings (crisp at any distance, independent of the tile). */
-function Pitch({ quality, time }: { quality: Quality; time: MatchTime }) {
+export function Pitch({ quality, time }: { quality: Quality; time: MatchTime }) {
   const grass = useTexture(ASSETS.grass, (t) => {
     const tex = t as THREE.Texture;
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -120,7 +120,7 @@ const LINE_W = 0.12;
 const LINE_Y = 0.008;
 const PENALTY_ARC_ANGLE = Math.asin((16.5 - 11) / 9.15);
 
-function PitchLines({ quality }: { quality: Quality }) {
+export function PitchLines({ quality }: { quality: Quality }) {
   const profile = useMemo(lineProfileTexture, []);
   const geometry = useMemo(() => {
     const box = (hw: number, depth: number): [number, number][] => [

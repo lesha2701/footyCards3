@@ -22,7 +22,7 @@
 - A card skill (any catalog skill that fits the position and acts in the
   tournament engine), bought and leveled exactly like a card skill (tokens +
   coins at GameConfig.card_skill_* prices).
-- A daily training mini-game whose drill changes with the weekday and the
+- A daily training mini-game whose drill turns with the calendar and the
   line (XP on top of the daily cap); every my_player_streak_days days in a
   row pay skill tokens. Extra trainings (up to config max a day) for coins
   or Telegram Stars.
@@ -180,19 +180,33 @@ TRAINING_MIN_SECONDS = 4
 TRAINING_TTL = timedelta(minutes=5)
 
 # Training drills: (name, how to play). The drill of the day follows the
-# weekday (Mon..Sun) and the player's line; the frontend draws each one
-# (components/myPlayer/TrainingGame.tsx). Same scoring for every drill.
+# weekday (Mon..Sun) and the player's line; the frontend draws each one in
+# 3D (components/training3d, lib/training3d/drills.ts) or, without WebGL, in
+# 2D (components/myPlayer/TrainingGame.tsx). Same scoring for every drill.
 DRILLS = {
-    "shot": ("Точный удар", "Останови мяч в зелёной зоне — удар в девятку"),
-    "pass": ("Пас в касание", "Отдай пас, когда мяч у открывшегося партнёра"),
-    "tackle": ("Отбор мяча", "Подкат точно в момент, когда соперник рядом"),
-    "save": ("Реакция вратаря", "Прыгни, когда мяч в створе"),
+    "shot": ("Удар по мишеням", "Свайп от мяча — попади в светящуюся мишень в пустых воротах"),
+    "dribble": ("Слалом и удар", "Проведи мяч через фишки и пробей в мишень"),
+    "dribble_beat": ("Обыграй защитников", "Проведи мяч мимо защитников на салазках и пробей"),
+    "dribble_keeper": ("Выход 1 на 1", "Пройди фишки, выйди на вратаря и переиграй его"),
+    "dribble_cross": ("Фланг и навес", "Пройди по флангу и навесь на партнёра в штрафной"),
+    "dribble_through": ("Пас в разрез", "Пройди по центру и отдай пас между манекенами в зону"),
+    "pass": ("Пас в мини-ворота", "Отдай пас точно в подсвеченные мини-ворота"),
+    "tackle": ("Отбор мяча", "Подкат в сторону мяча, когда соперник в круге"),
+    "save": ("Реакция вратаря", "Прыгни в угол, куда летит мяч"),
+    "freekick": ("Штрафной", "Прицел пальцем, выбери удар и бей в зелёной зоне силы"),
+    "goalkick": ("Выбивание от ворот", "Прицел пальцем — и длинный навес точно в зону к партнёру"),
 }
-DRILL_WEEK = {
-    "GK": ("save", "pass", "save", "tackle", "save", "pass", "save"),
-    "DEF": ("tackle", "pass", "tackle", "shot", "tackle", "pass", "tackle"),
-    "MID": ("pass", "shot", "tackle", "pass", "shot", "pass", "tackle"),
-    "FWD": ("shot", "pass", "shot", "tackle", "shot", "pass", "shot"),
+# The drills of each line, in turn: the free run of a day takes the next one
+# by the calendar, the day's extra (paid) runs the one after it — never the
+# same drill twice in a day.
+DRILL_POOL = {
+    "GK": ("save", "pass", "freekick", "goalkick"),
+    "DEF": ("tackle", "dribble_through", "pass", "dribble_beat", "freekick", "dribble_cross", "dribble", "dribble_keeper"),
+    "MID": (
+        "shot", "dribble_through", "tackle", "dribble", "pass", "dribble_cross", "freekick", "dribble_beat",
+        "dribble_keeper",
+    ),
+    "FWD": ("shot", "dribble", "freekick", "dribble_cross", "pass", "dribble_keeper", "dribble_through", "dribble_beat"),
 }
 
 # Friend duel: attacks per side; chance an attack scores = base + (attack -
@@ -398,11 +412,14 @@ def fatigue_penalty(freshness: int, config) -> int:
 
 
 async def regen_bonus(db: AsyncSession, user_id: int) -> int:
+    """Freshness regeneration per hour on top of the base: «Имущество»,
+    «Артефакты» / «Муза» and the «Личный штаб» fitness coach."""
+    from app.services import my_player_staff
     from app.services.lifestyle_service import effects_of
 
     return (await effects_of(db, user_id)).get("freshness_regen", 0) + (
         await boost_effects(db, user_id)
-    ).get("freshness_regen", 0)
+    ).get("freshness_regen", 0) + (await my_player_staff.effects(db, user_id))["fitness_regen"]
 
 
 # --- validation ------------------------------------------------------------------
@@ -535,11 +552,19 @@ async def match_stats(db: AsyncSession, mp: MyPlayer, config, now: Optional[date
     artifacts = await boost_effects(db, mp.user_id, config)
     atk_bonus, def_bonus = artifacts.get("attack", 0), artifacts.get("defense", 0)
     rating_bonus = round((atk_bonus + def_bonus) / 2) + artifacts.get("match_rating", 0)
+    # «Пик формы»: a streak of daily trainings adds to every line while it holds.
+    from app.services import my_player_staff
+
+    peak = my_player_staff.staff_config(config)["peak_rating"] if my_player_staff.peak_active(
+        current_streak(mp, local_today(now)), config) else 0
+    rating_bonus += peak
+    atk_bonus += peak
+    def_bonus += peak
     return {
         "rating": max(1, min(99, out["rating"] - penalty + rating_bonus)),
         "attack": max(1, min(99, out["attack_rating"] - penalty + atk_bonus)),
         "defense": max(1, min(99, out["defense_rating"] - penalty + def_bonus)),
-        "penalty": penalty, "tier": out["tier"],
+        "penalty": penalty, "tier": out["tier"], "peak": peak,
     }
 
 
@@ -632,6 +657,13 @@ async def get_view(db: AsyncSession, user: User) -> dict:
     from app.services import town_villa_service
 
     training = _training_view(mp, config, await town_villa_service.training_perk(db, config, user.id) if mp else 0)
+    from app.services import my_player_staff
+
+    staff_fx = await my_player_staff.effects(db, user.id, config, mp) if mp else dict(my_player_staff.ZERO)
+    training["zone_pct"] = staff_fx["technique_zone_pct"]
+    training["hit_xp_bonus"] = staff_fx["technique_hit_xp"]
+    training["xp_pct_bonus"] = staff_fx["nutrition_xp_pct"]
+    training["intensity"] = my_player_staff.routine_of(mp).get("intensity") or "normal"
     level_seen = mp.level_seen if mp else level
     view = {
         "enabled": config.my_player_enabled,
@@ -665,7 +697,8 @@ async def get_view(db: AsyncSession, user: User) -> dict:
         ),
         "sponsor": await my_player_extras.sponsor_badge(db, user.id, config) if mp else None,
         "cabinet": await my_player_extras.cabinet(db, mp, config) if mp else None,
-        "freshness": _freshness_view(mp, config, effects.get("freshness_regen", 0)) if mp else None,
+        "freshness": _freshness_view(mp, config, await regen_bonus(db, user.id)) if mp else None,
+        "staff": await my_player_staff.view(db, mp, config, training["streak"]) if mp else None,
         "role_change": {
             "coins_price": config.my_player_role_change_coins, "stars_price": config.my_player_role_change_stars,
         },
@@ -740,8 +773,11 @@ def _extra_bought_today(mp: MyPlayer, today: date) -> int:
     return mp.extra_trainings_bought if mp.extra_training_day == today else 0
 
 
-def drill_for(position: Position, day: date) -> str:
-    return DRILL_WEEK[category_of(position)][day.weekday()]
+def drill_for(position: Position, day: date, extra: bool = False) -> str:
+    """The day's drill: the free run's, or (extra=True) the other one the
+    paid runs of that day play."""
+    pool = DRILL_POOL[category_of(position)]
+    return pool[(day.toordinal() + (1 if extra else 0)) % len(pool)]
 
 
 def current_streak(mp: MyPlayer, today: date) -> int:
@@ -762,7 +798,8 @@ def _training_view(mp: Optional[MyPlayer], config, villa_runs: int = 0) -> dict:
     credits = mp.extra_training_credits if mp else 0
     villa_left = _villa_run_left(mp, villa_runs, today)
     bought = _extra_bought_today(mp, today) if mp else 0
-    drill = drill_for(mp.position, today) if mp else "shot"
+    # The next run's drill: the free one, or the extra one once it's done.
+    drill = drill_for(mp.position, today, extra=free_done) if mp else "shot"
     streak = current_streak(mp, today) if mp else 0
     every = max(1, config.my_player_streak_days)
     return {
@@ -1047,7 +1084,14 @@ async def _villa_runs(db: AsyncSession, config, user_id: int) -> int:
     return await town_villa_service.training_perk(db, config, user_id)
 
 
-async def training_start(db: AsyncSession, user: User, now: Optional[datetime] = None) -> dict:
+async def training_start(
+    db: AsyncSession, user: User, now: Optional[datetime] = None, intensity: str = "normal",
+) -> dict:
+    """Opens a run; `intensity` (my_player_staff.INTENSITIES) is kept for the finish."""
+    from app.services import my_player_staff
+
+    if intensity not in my_player_staff.INTENSITIES:
+        raise ConflictError("Неизвестная нагрузка")
     config = await get_config(db)
     _require_enabled(config)
     now = now or datetime.now(timezone.utc)
@@ -1057,8 +1101,9 @@ async def training_start(db: AsyncSession, user: User, now: Optional[datetime] =
     ):
         raise ConflictError("Тренировка на сегодня уже пройдена — купи дополнительную или приходи завтра")
     mp.training_started_at = now
+    mp.routine = {**my_player_staff.routine_of(mp), "intensity": intensity}
     await db.commit()
-    drill = drill_for(mp.position, local_today(now))
+    drill = drill_for(mp.position, local_today(now), extra=mp.training_day == local_today(now))
     return {"max_hits": TRAINING_MAX_HITS, "min_seconds": TRAINING_MIN_SECONDS, "drill": drill}
 
 
@@ -1073,7 +1118,9 @@ async def _streak_skill(db: AsyncSession, mp: MyPlayer, day: date) -> Optional[s
     return random.Random(f"{mp.user_id}:{day.isoformat()}").choice(options)["code"]
 
 
-async def training_finish(db: AsyncSession, user: User, hits: int, now: Optional[datetime] = None) -> dict:
+async def training_finish(
+    db: AsyncSession, user: User, hits: int, now: Optional[datetime] = None, rng: Optional[random.Random] = None,
+) -> dict:
     """Credits the training XP (base + per hit): the free run once per local
     day, then one bought extra-training credit per run. The run must have
     been started on the server, take a plausible time and not be stale.
@@ -1102,12 +1149,34 @@ async def training_finish(db: AsyncSession, user: User, hits: int, now: Optional
 
     # «Клубная база»: the training centre adds to trainings only.
     base_pct = (await club_base_service.user_effects(db, user.id, config)).get("my_player_xp_pct", 0)
+    from app.services import my_player_staff
+
+    # «Личный штаб» and the chosen load (intensity).
+    cfg = my_player_staff.staff_config(config)
+    staff = await my_player_staff.effects(db, user.id, config, mp, now)
+    intensity = my_player_staff.routine_of(mp).get("intensity")
+    intensity = intensity if intensity in my_player_staff.INTENSITIES else "normal"
+    raw = config.my_player_training_xp_base + (config.my_player_training_xp_per_hit + staff["technique_hit_xp"]) * hits
+    raw = raw * {"recovery": cfg["recovery_xp_pct"], "intense": cfg["intense_xp_pct"]}.get(intensity, 100) // 100
     xp = add_xp(
-        locked, config.my_player_training_xp_base + config.my_player_training_xp_per_hit * hits, config,
-        capped=False, bonus_pct=await xp_bonus_pct(db, user.id) + base_pct,
+        locked, raw, config,
+        capped=False, bonus_pct=await xp_bonus_pct(db, user.id) + base_pct + staff["nutrition_xp_pct"],
     )
     bonus = await regen_bonus(db, user.id)
-    set_freshness(mp, freshness_now(mp, config, now, bonus) + config.my_player_freshness_training, now)
+    fresh_before = freshness_now(mp, config, now, bonus)
+    micro = False
+    if intensity == "recovery":
+        fresh_delta = config.my_player_freshness_training * cfg["recovery_fresh_pct"] // 100
+    elif intensity == "intense":
+        fresh_delta = -cfg["intense_fresh"]
+        risk = cfg["intense_risk_pct"] * max(0, 100 - staff["fitness_risk_cut"]) / 100
+        if (rng or random).random() * 100 < risk:
+            micro = True
+            fresh_delta -= cfg["micro_injury_fresh"]
+    else:
+        fresh_delta = config.my_player_freshness_training
+    set_freshness(mp, fresh_before + fresh_delta, now)
+    fresh_after = mp.freshness
     from app.services import my_player_extras
 
     await my_player_extras.progress(db, user.id, "training", 1, now)
@@ -1135,6 +1204,11 @@ async def training_finish(db: AsyncSession, user: User, hits: int, now: Optional
     view = await get_view(db, locked)
     view["training_xp"] = xp
     view["streak_reward"] = streak_reward
+    view["training_report"] = {
+        "intensity": intensity, "hits": hits, "xp": xp, "fresh_before": fresh_before,
+        "fresh_after": fresh_after, "micro_injury": micro,
+        "streak": current_streak(mp, today), "peak": view["staff"]["peak"] if view.get("staff") else None,
+    }
     return view
 
 

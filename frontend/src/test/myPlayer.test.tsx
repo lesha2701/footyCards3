@@ -14,6 +14,10 @@ const setMyPlayerSkill = vi.fn();
 const ackMyPlayerLevelUp = vi.fn();
 const fetchMyPlayerDuels = vi.fn();
 const playMyPlayerDuel = vi.fn();
+const fetchStaffCandidates = vi.fn();
+const hireStaff = vi.fn();
+const startMyPlayerTraining = vi.fn();
+const finishMyPlayerTraining = vi.fn();
 vi.mock("@/api/myPlayer", async (orig) => ({
   ...(await orig<typeof import("@/api/myPlayer")>()),
   fetchMyPlayer: () => fetchMyPlayer(),
@@ -24,7 +28,27 @@ vi.mock("@/api/myPlayer", async (orig) => ({
   ackMyPlayerLevelUp: () => ackMyPlayerLevelUp(),
   fetchMyPlayerDuels: () => fetchMyPlayerDuels(),
   playMyPlayerDuel: (...args: unknown[]) => playMyPlayerDuel(...args),
+  fetchStaffCandidates: (...args: unknown[]) => fetchStaffCandidates(...args),
+  hireStaff: (...args: unknown[]) => hireStaff(...args),
+  startMyPlayerTraining: (...args: unknown[]) => startMyPlayerTraining(...args),
+  finishMyPlayerTraining: (...args: unknown[]) => finishMyPlayerTraining(...args),
 }));
+
+const staff: NonNullable<MyPlayerView["staff"]> = {
+  enabled: true, week: "2026-W50", unpaid_wages: 0, offpro_pct: 50, massage_ready: false,
+  posts: [
+    { code: "fitness", name: "Фитнес-тренер", emoji: "🏋️", about: "Свежесть быстрее", member: null },
+    { code: "massage", name: "Массажист", emoji: "💆", about: "Массаж раз в день", member: null },
+    { code: "nutrition", name: "Диетолог", emoji: "🥗", about: "Больше опыта", member: null },
+    { code: "technique", name: "Тренер по технике", emoji: "🎯", about: "Шире зона", member: null },
+  ],
+  intensities: [
+    { code: "recovery", name: "Восстановление", hint: "" }, { code: "normal", name: "Обычная", hint: "" },
+    { code: "intense", name: "Интенсивная", hint: "" },
+  ],
+  intensity: { recovery_xp_pct: 50, intense_xp_pct: 160, recovery_fresh_pct: 250, intense_fresh: 15, intense_risk_pct: 12, micro_injury_fresh: 20 },
+  peak: { days: 5, rating: 1, active: false, left: 2 },
+};
 
 const player: MyPlayer = {
   name: "Тест Игрок", number: 9, position: "ST", category: "FWD",
@@ -130,11 +154,17 @@ describe("MyPlayerPage", () => {
       ...baseView, player, level: 10, skill: { ...skill, code: "sniper", name: "Снайпер", level: 1, level_label: "I" },
     });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Назначить" }));
+    // Only «Назначить навык» until it is pressed; then the list.
+    expect(screen.queryByRole("button", { name: "Назначить" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Назначить навык" }));
+    fireEvent.click(screen.getByRole("button", { name: "Назначить" }));
     await waitFor(() => expect(setMyPlayerSkill).toHaveBeenCalled());
     expect(setMyPlayerSkill.mock.calls[0][0]).toBe("sniper");
+    // Assigned: just the chosen skill.
+    expect(await screen.findByTestId("skill-current")).toHaveTextContent("Снайпер");
+    expect(screen.queryByRole("button", { name: "Заменить" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Раздевалка" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Стиль/ }));
     fireEvent.click(await screen.findByRole("button", { name: /300/ }));
     await waitFor(() => expect(buyMyPlayerCosmetic).toHaveBeenCalled());
     expect(buyMyPlayerCosmetic.mock.calls[0][0]).toBe("headband");
@@ -145,7 +175,7 @@ describe("MyPlayerPage", () => {
       ...baseView, player, training: { ...baseView.training, done_today: true, can_train: false, extra_left_today: 2 },
     });
     renderPage();
-    expect(await screen.findByText(/сегодня можно купить 2 из 3/)).toBeInTheDocument();
+    expect(await screen.findByTestId("extra-training")).toHaveTextContent("2/3");
     expect(screen.getByRole("button", { name: /300/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: "⭐ 15" })).toBeEnabled();
   });
@@ -154,13 +184,41 @@ describe("MyPlayerPage", () => {
     fetchMyPlayer.mockResolvedValue({ ...baseView, player });
     renderPage();
     expect(await screen.findByText("Отбор мяча")).toBeInTheDocument();
-    expect(screen.getByTestId("training-streak")).toHaveTextContent("Серия: 3 дня");
+    expect(screen.getByTestId("training-streak")).toHaveTextContent(/🔥 3\s*дня подряд/);
     expect(screen.getByTestId("training-streak")).toHaveTextContent("ещё 4 → +1 жетон навыка");
     expect(screen.getByTestId("freshness")).toHaveTextContent("−2 к рейтингу");
     // Details of the XP sources hide behind «?».
     expect(screen.queryByTestId("level-info")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Как получать опыт" }));
     expect(screen.getByTestId("level-info")).toBeInTheDocument();
+  });
+
+  it("hires a resident into the staff and shows today's list", async () => {
+    fetchMyPlayer.mockResolvedValue({ ...baseView, player, staff, points_available: 2, attention: { ...baseView.attention, points: true } });
+    fetchStaffCandidates.mockResolvedValue([{
+      resident_id: 5, name: "Ольга", title: "массажист", icon: "💆‍♀️", image_path: null, rarity: "epic", fits: true, wage: 600,
+      effects: { massage_fresh: 20, massage_injury_cut: 30 }, busy_post: null,
+    }]);
+    const member = {
+      resident_id: 5, gone: false, working: true, name: "Ольга", title: "массажист", icon: "💆‍♀️", image_path: null,
+      rarity: "epic" as const, fits: true, paid: true, wage: 600, effects: { massage_fresh: 20, massage_injury_cut: 30 },
+    };
+    hireStaff.mockResolvedValue({
+      ...baseView, player, balance: 4400, staff: {
+        ...staff, massage_ready: true, posts: staff.posts.map((p) => (p.code === "massage" ? { ...p, member } : p)),
+      },
+    });
+    renderPage();
+    expect(await screen.findByTestId("today-panel")).toHaveTextContent("Очков не распределено: 2");
+    expect(screen.getByTestId("match-rating")).toHaveTextContent("50"); // 52 − 2 fatigue
+    expect(screen.getByTestId("today-hire")).toBeInTheDocument();
+    expect(screen.getByTestId("attr-hint-atk")).toHaveTextContent("чаще забиваешь");
+    fireEvent.click(screen.getByTestId("staff-post-massage"));
+    fireEvent.click(await screen.findByRole("button", { name: /600/ }));
+    await waitFor(() => expect(hireStaff).toHaveBeenCalledWith("massage", 5));
+    expect(await screen.findByTestId("staff-massage")).toBeInTheDocument();
+    expect(screen.getByTestId("staff-circle")).toHaveTextContent("работают 1/4");
+    expect(screen.getByTestId("today-massage")).toBeInTheDocument();
   });
 
   it("celebrates a new level once and acknowledges it", async () => {
@@ -178,7 +236,7 @@ describe("MyPlayerPage", () => {
   it("tries an item on the hero card in the wardrobe and sells effects for Stars", async () => {
     fetchMyPlayer.mockResolvedValue({ ...baseView, player });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Раздевалка" }));
+    fireEvent.click(await screen.findByRole("tab", { name: /Стиль/ }));
     expect(screen.getByRole("button", { name: "⭐ 75" })).toBeInTheDocument();
     const hero = screen.getAllByTestId("my-player-card")[0];
     expect(hero.querySelector("[data-testid='card-effect-fx_fire']")).toBeNull();
@@ -208,7 +266,7 @@ describe("MyPlayerPage", () => {
       },
     });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Дуэли" }));
+    fireEvent.click(await screen.findByRole("tab", { name: /Карьера/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Вызвать" }));
     await waitFor(() => expect(playMyPlayerDuel).toHaveBeenCalledWith(7));
     await vi.advanceTimersByTimeAsync(1500);
@@ -229,5 +287,36 @@ describe("premium hairstyles", () => {
       rerender(<PlayerAvatar appearance={{ ...base, hair }} accessory="aviators" />);
       expect(container.innerHTML).toContain(hair === 15 ? "#241811" : hair === 14 ? "url(#ney" : "url(#pog");
     }
+  });
+  it("trains on the chosen load and shows the coach's report", async () => {
+    fetchMyPlayer.mockResolvedValue({ ...baseView, player, staff });
+    startMyPlayerTraining.mockResolvedValue({ max_hits: 3, min_seconds: 4, drill: "tackle" });
+    finishMyPlayerTraining.mockResolvedValue({
+      ...baseView, player, staff, training_xp: 104,
+      training_report: {
+        intensity: "intense", hits: 0, xp: 104, fresh_before: 64, fresh_after: 29, micro_injury: true, streak: 4,
+        peak: { days: 5, rating: 1, active: false, left: 1 },
+      },
+    });
+    renderPage();
+    expect(await screen.findByTestId("peak-form")).toHaveTextContent("пик через 2 дн.");
+    fireEvent.click(screen.getByRole("button", { name: /Интенсивная/ }));
+    expect(screen.getByTestId("training-load")).toHaveTextContent("риск микротравмы 12%");
+    fireEvent.click(screen.getByRole("button", { name: "Начать" }));
+    await waitFor(() => expect(startMyPlayerTraining).toHaveBeenCalledWith("intense"));
+    // Last in the file: fake timers leave framer-motion's frame loop behind.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    for (let i = 0; i < 3; i++) {
+      fireEvent.click(await screen.findByRole("button", { name: "Подкат!" }));
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    await vi.advanceTimersByTimeAsync(5000);
+    const report = await screen.findByTestId("coach-report");
+    expect(report).toHaveTextContent("Микротравма");
+    expect(report).toHaveTextContent("64 → 29");
+    expect(screen.getByTestId("report-peak")).toHaveTextContent("До пика формы: ещё 1 день");
+    fireEvent.click(screen.getByRole("button", { name: "Готово" }));
+    await vi.runOnlyPendingTimersAsync();
+    vi.useRealTimers();
   });
 });

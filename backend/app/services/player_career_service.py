@@ -659,8 +659,15 @@ async def _finalize_my_round(
             when = ensure_aware(mp.freshness_at)
         fresh = my_player_service.freshness_now(mp, config, when, await my_player_service.regen_bonus(db, season.user_id))
         drain = config.my_player_freshness_per_match // (2 if me.get("sub") else 1)
+        # «Личный штаб»: the fitness coach saves freshness, the masseur cuts injuries.
+        from app.services import my_player_staff
+
+        staff = await my_player_staff.effects(db, season.user_id, config, mp, when)
+        drain = drain * max(0, 100 - staff["fitness_drain_cut"]) // 100
         my_player_service.set_freshness(mp, fresh - drain, when)
-        out = life.injury_roll(fresh, config, rng)
+        out = life.injury_roll(fresh, config, rng, staff["massage_injury_cut"])
+        if out and staff["massage_injury_cut"] > 0:
+            out = max(1, out - 1)
         if out:
             mp.injury_rounds = out
             me["injury"] = out

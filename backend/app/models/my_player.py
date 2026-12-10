@@ -68,6 +68,9 @@ class MyPlayer(Base):
     club_key: Mapped[Optional[str]] = mapped_column(String(96), nullable=True)
     reputation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     career_stats: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # «Личный штаб» and the training routine (my_player_staff): {"staff": {post:
+    # {"r": resident_id, "week": "YYYY-Www"}}, "massage_day", "intensity"}.
+    routine: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     # Contract with club_key: salary agreed at signing (0 = market rate) and
     # seasons left; 0 seasons = expired, only lower-league clubs or the
     # transfer-window offers remain.

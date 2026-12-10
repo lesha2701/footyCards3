@@ -14,6 +14,7 @@ import {
   type MyPlayerAppearance,
   type MyPlayerAttr,
   type MyPlayerDraft,
+  type MyPlayerIntensity,
   type MyPlayerView,
 } from "@/api/myPlayer";
 import EmptyState from "@/components/common/EmptyState";
@@ -34,6 +35,8 @@ import MyPlayerSponsor from "@/components/myPlayer/MyPlayerSponsor";
 import MyPlayerSkillSection from "@/components/myPlayer/MyPlayerSkillSection";
 import MyPlayerStyleShop, { type StylePreview } from "@/components/myPlayer/MyPlayerStyleShop";
 import PlayerAvatar from "@/components/myPlayer/PlayerAvatar";
+import StaffCircle from "@/components/myPlayer/StaffCircle";
+import TodayPanel from "@/components/myPlayer/TodayPanel";
 import TrainingGame from "@/components/myPlayer/TrainingGame";
 import TrainingSection from "@/components/myPlayer/TrainingSection";
 import TrophyShowcase from "@/components/myPlayer/TrophyShowcase";
@@ -65,11 +68,25 @@ const LINES: { category: MyPlayer["category"]; label: string; positions: string[
 // Genitive: «до Серебра +6».
 const NEXT_TIER = ["Серебра", "Золота", "Легенды"];
 
-type Tab = "progress" | "sponsor" | "style" | "property" | "duels" | "rating";
-const TABS: [Tab, string][] = [
-  ["progress", "Прокачка"], ["sponsor", "Спонсор"], ["style", "Раздевалка"], ["property", "Имущество"], ["duels", "Дуэли"],
-  ["rating", "Рейтинг"],
+type Tab = "today" | "career" | "style" | "rating";
+const TABS: [Tab, string, string][] = [
+  ["today", "Сегодня", "⚡"], ["career", "Карьера", "🏆"], ["style", "Стиль", "👕"], ["rating", "Рейтинг", "📊"],
 ];
+
+// What one point of an attribute does in the matches.
+const ATTR_HINT: Record<MyPlayerAttr, string> = {
+  atk: "чаще забиваешь и отдаёшь голевые в моментах и дуэлях",
+  def: "чаще отбираешь и спасаешь в обороне, вратарю — сейвы",
+};
+
+type StyleTab = "wardrobe" | "property" | "artifacts" | "portrait";
+const STYLE_TABS: [StyleTab, string][] = [
+  ["wardrobe", "👕 Гардероб"], ["property", "🏠 Имущество"], ["artifacts", "✨ Муза и артефакты"], ["portrait", "🎨 Портрет"],
+];
+
+function Heading({ children }: { children: React.ReactNode }) {
+  return <h2 className="mt-2 px-1 text-micro font-semibold uppercase tracking-wider text-ink-mist">{children}</h2>;
+}
 
 const DEFAULT_LOOK: MyPlayerAppearance = { skin: 1, hair: 1, hair_color: 1, beard: 0, eye_color: 0, kit: 0, kit_pattern: 0 };
 
@@ -99,11 +116,13 @@ export default function MyPlayerPage() {
 function Overview({
   view, player, onEdit, onSaved,
 }: { view: MyPlayerView; player: MyPlayer; onEdit: () => void; onSaved: (v: MyPlayerView) => void }) {
-  const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [evolved, setEvolved] = useState<MyPlayer | null>(null);
-  const [tab, setTab] = useState<Tab>("progress");
-  const [training, setTraining] = useState(false);
+  const [tab, setTab] = useState<Tab>("today");
+  const [styleTab, setStyleTab] = useState<StyleTab>("wardrobe");
+  const [training, setTraining] = useState<MyPlayerIntensity | null>(null);
+  const staffRef = useRef<HTMLDivElement>(null);
+  const trainRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<StylePreview>({});
   const [levelInfo, setLevelInfo] = useState(false);
   const [levelUpClosed, setLevelUpClosed] = useState(false);
@@ -113,7 +132,7 @@ function Overview({
     setLevelUpClosed(true);
     ackLevel.mutate();
     if (spend) {
-      setTab("progress");
+      setTab("today");
       setTimeout(() => statsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
     }
   };
@@ -146,12 +165,13 @@ function Overview({
   const tierPct = view.next_tier_at != null
     ? Math.max(4, Math.min(100, Math.round(((player.rating - tierFrom) / (view.next_tier_at - tierFrom)) * 100)))
     : 100;
-  const fresh = view.freshness;
   const tabDot: Partial<Record<Tab, boolean>> = {
-    progress: view.attention.points || view.attention.training,
-    sponsor: !!view.attention.sponsor,
-    property: view.attention.income,
+    today: view.attention.points || view.attention.training || !!view.staff?.massage_ready,
+    career: !!view.attention.sponsor,
+    style: view.attention.income,
   };
+  const scrollTo = (ref: React.RefObject<HTMLElement>) =>
+    setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
 
   return (
     <div className="flex flex-col gap-4">
@@ -186,35 +206,90 @@ function Overview({
         <ShareButton kind="my_player" id={0} label="Поделиться карточкой" />
       </div>
 
-      <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1">
-        {TABS.map(([id, label]) => (
+      <div className="grid grid-cols-4 gap-1" role="tablist">
+        {TABS.map(([id, label, icon]) => (
           <button
             key={id}
+            role="tab"
+            aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`relative shrink-0 rounded-full px-3.5 py-2 text-xs font-semibold ${tab === id ? "bg-floodlight text-bg-base" : "bg-bg-surface text-ink-mist"}`}
+            className={`relative flex flex-col items-center rounded-xl py-1.5 text-xs font-semibold transition-colors ${tab === id ? "bg-floodlight text-bg-base" : "bg-bg-surface text-ink-mist"}`}
           >
-            {label}
-            {tabDot[id] && tab !== id && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent-lime" />}
+            <span className="text-base leading-none">{icon}</span>
+            <span className="mt-0.5">{label}</span>
+            {tabDot[id] && tab !== id && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-accent-lime" />}
           </button>
         ))}
       </div>
 
-      {tab === "property" && <MyPlayerMuse />}
-      {tab === "property" && <MyPlayerArtifacts />}
-      {tab === "property" && <LifestyleTab />}
       {tab === "style" && (
         <>
-          <MyPlayerPortrait />
-          <MyPlayerStyleShop view={view} player={player} preview={preview} onPreview={setPreview} onSaved={onSaved} />
+          <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4" role="tablist" aria-label="Стиль">
+            {STYLE_TABS.map(([id, label]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={styleTab === id}
+                onClick={() => setStyleTab(id)}
+                className={`relative shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+                  styleTab === id ? "bg-ink-chalk text-bg-base" : "bg-bg-surface text-ink-mist"
+                }`}
+              >
+                {label}
+                {id === "property" && view.attention.income && styleTab !== id && (
+                  <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent-lime" />
+                )}
+              </button>
+            ))}
+          </div>
+          {styleTab === "wardrobe" && (
+            <MyPlayerStyleShop view={view} player={player} preview={preview} onPreview={setPreview} onSaved={onSaved} />
+          )}
+          {styleTab === "property" && <LifestyleTab />}
+          {styleTab === "artifacts" && (
+            <>
+              <MyPlayerMuse />
+              <MyPlayerArtifacts />
+            </>
+          )}
+          {styleTab === "portrait" && <MyPlayerPortrait />}
         </>
       )}
-      {tab === "sponsor" && <MyPlayerSponsor />}
-      {tab === "duels" && <MyPlayerDuels />}
-      {tab === "duels" && <MyPlayerGifts />}
+      {tab === "career" && (
+        <>
+          <PlaysWhere player={player} />
+          <TrophyShowcase
+            trophies={view.trophies}
+            cabinet={view.cabinet}
+            emptyHint="Выиграй лигу, стань лучшим бомбардиром или игроком сезона в «Карьере игрока» — кубки появятся здесь."
+          />
+          <Heading>Спонсор</Heading>
+          <MyPlayerSponsor />
+          <Heading>Дуэли и подарки</Heading>
+          <MyPlayerDuels />
+          <MyPlayerGifts />
+        </>
+      )}
       {tab === "rating" && <RatingTab />}
 
-      {tab === "progress" && (
+      {tab === "today" && (
         <>
+          <TodayPanel
+            view={view}
+            player={player}
+            onTrain={() => (view.training.can_train ? setTraining(view.training.intensity ?? "normal") : scrollTo(trainRef))}
+            onStaff={() => scrollTo(staffRef)}
+            onStats={() => scrollTo(statsRef)}
+            onCareer={() => setTab("career")}
+          />
+          {view.staff?.enabled && (
+            <div ref={staffRef}>
+              <StaffCircle view={view} player={player} staff={view.staff} onSaved={onSaved} />
+            </div>
+          )}
+          <div ref={trainRef}>
+            <TrainingSection view={view} onSaved={onSaved} onStart={(load) => setTraining(load)} />
+          </div>
           <section className="rounded-2xl bg-bg-surface p-4">
             <div className="flex items-center justify-between">
               <span className="font-display text-base font-bold text-ink-chalk">Уровень {view.level}</span>
@@ -252,30 +327,6 @@ function Overview({
             )}
           </section>
 
-          {fresh && (
-            <section className="rounded-2xl bg-bg-surface p-4" data-testid="freshness">
-              <div className="flex items-center justify-between">
-                <span className="font-display text-base font-bold text-ink-chalk">Свежесть</span>
-                <span className={`font-mono text-sm font-bold ${fresh.value >= 70 ? "text-accent-lime" : fresh.value >= 40 ? "text-amber-300" : "text-red-400"}`}>
-                  {fresh.value}%
-                </span>
-              </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-bg-raised">
-                <div
-                  className={`h-full rounded-full transition-all ${fresh.value >= 70 ? "bg-accent-lime" : fresh.value >= 40 ? "bg-amber-400" : "bg-red-500"}`}
-                  style={{ width: `${fresh.value}%` }}
-                />
-              </div>
-              <p className="mt-2 text-caption text-ink-mist">
-                {fresh.penalty > 0 ? `Устал: −${fresh.penalty} к рейтингу в матчах. ` : "Полон сил. "}
-                Матч «Карьеры игрока» −{fresh.per_match}, восстановление +{fresh.regen_per_hour} в час
-                {fresh.regen_bonus > 0 ? ` (+${fresh.regen_bonus} от имущества)` : ""}, тренировка +{fresh.training}.
-              </p>
-            </section>
-          )}
-
-          <TrainingSection view={view} onSaved={onSaved} onStart={() => setTraining(true)} />
-
           <section ref={statsRef} className="rounded-2xl bg-bg-surface p-4">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-base font-bold text-ink-chalk">Характеристики</h2>
@@ -294,7 +345,8 @@ function Overview({
                 const value = player.attributes[attr];
                 const canAdd = view.points_available > 0 && !view.at_rating_cap && value < 99 && !train.isPending;
                 return (
-                  <div key={attr} className="flex items-center gap-3">
+                  <div key={attr} className="rounded-xl bg-bg-raised/50 p-2">
+                  <div className="flex items-center gap-3">
                     <span className="w-20 shrink-0">
                       <span className="block text-sm text-ink-chalk">{view.attr_labels[attr]}</span>
                       {player.key_attr === attr && (
@@ -322,6 +374,8 @@ function Overview({
                       +5
                     </button>
                   </div>
+                  <p className="mt-1 text-micro text-ink-mist" data-testid={`attr-hint-${attr}`}>+1 → {ATTR_HINT[attr]}</p>
+                  </div>
                 );
               })}
             </div>
@@ -329,58 +383,6 @@ function Overview({
           </section>
 
           {view.skill && <MyPlayerSkillSection view={view} skill={view.skill} onSaved={onSaved} />}
-
-          <TrophyShowcase
-            trophies={view.trophies}
-            cabinet={view.cabinet}
-            emptyHint="Выиграй лигу, стань лучшим бомбардиром или игроком сезона в «Карьере игрока» — кубки появятся здесь."
-          />
-
-          <section className="rounded-2xl bg-bg-surface p-4">
-            <h2 className="font-display text-base font-bold text-ink-chalk">Где играет</h2>
-            <button
-              onClick={() => navigate("/play/career")}
-              className="mt-3 flex w-full items-center justify-between rounded-xl bg-bg-raised p-3 text-left active:scale-[0.99]"
-            >
-              <span className="flex items-center gap-2">
-                <IconFlagCheckered size={18} className="text-accent-lime" />
-                <span>
-                  <span className="block text-sm font-semibold text-ink-chalk">Карьера тренера</span>
-                  <span className="block text-caption text-ink-mist">Всегда в заявке — поставь его в старт</span>
-                </span>
-              </span>
-              <IconChevronRight size={16} className="text-ink-mist-dim" />
-            </button>
-            <button
-              onClick={() => navigate("/play/player-career")}
-              className="mt-2 flex w-full items-center justify-between rounded-xl bg-bg-raised p-3 text-left active:scale-[0.99]"
-            >
-              <span className="flex items-center gap-2">
-                <IconStar size={18} className="text-accent-lime" />
-                <span>
-                  <span className="block text-sm font-semibold text-ink-chalk">Карьера игрока</span>
-                  <span className="block text-caption text-ink-mist">Контракт с клубом, сезоны, голы и трансферы</span>
-                </span>
-              </span>
-              <IconChevronRight size={16} className="text-ink-mist-dim" />
-            </button>
-            <button
-              onClick={() => navigate("/play/stratego/squad")}
-              className="mt-2 flex w-full items-center justify-between rounded-xl bg-bg-raised p-3 text-left active:scale-[0.99]"
-            >
-              <span className="flex items-center gap-2">
-                <IconFlag size={18} className="text-accent-lime" />
-                <span>
-                  <span className="block text-sm font-semibold text-ink-chalk">Футбольное Стратего</span>
-                  <span className="block text-caption text-ink-mist">
-                    Поставь его на любую роль в «Подготовке» — редкость по рамке «{player.tier_label}»
-                  </span>
-                </span>
-              </span>
-              <IconChevronRight size={16} className="text-ink-mist-dim" />
-            </button>
-            <p className="mt-2 text-caption text-ink-mist-dim">Карточку нельзя продать или обменять — она только твоя. Её видят друзья в твоём профиле.</p>
-          </section>
         </>
       )}
 
@@ -392,8 +394,11 @@ function Overview({
           maxHits={view.training.max_hits}
           xpBase={view.training.xp_base}
           xpPerHit={view.training.xp_per_hit}
+          intensity={training}
+          zonePct={view.training.zone_pct ?? 0}
+          ball={view.cosmetics.ball ?? null}
           onDone={onSaved}
-          onClose={() => setTraining(false)}
+          onClose={() => setTraining(null)}
         />
       )}
 
@@ -740,6 +745,57 @@ function RoleChange({ view, player, onSaved }: { view: MyPlayerView; player: MyP
 }
 
 /** «Рейтинг»: the current one (rating) or the all-time «Зал славы». */
+function PlaysWhere({ player }: { player: MyPlayer }) {
+  const navigate = useNavigate();
+  return (
+    <section className="rounded-2xl bg-bg-surface p-4">
+      <h2 className="font-display text-base font-bold text-ink-chalk">Где играет</h2>
+      <button
+        onClick={() => navigate("/play/career")}
+        className="mt-3 flex w-full items-center justify-between rounded-xl bg-bg-raised p-3 text-left active:scale-[0.99]"
+      >
+        <span className="flex items-center gap-2">
+          <IconFlagCheckered size={18} className="text-accent-lime" />
+          <span>
+            <span className="block text-sm font-semibold text-ink-chalk">Карьера тренера</span>
+            <span className="block text-caption text-ink-mist">Всегда в заявке — поставь его в старт</span>
+          </span>
+        </span>
+        <IconChevronRight size={16} className="text-ink-mist-dim" />
+      </button>
+      <button
+        onClick={() => navigate("/play/player-career")}
+        className="mt-2 flex w-full items-center justify-between rounded-xl bg-bg-raised p-3 text-left active:scale-[0.99]"
+      >
+        <span className="flex items-center gap-2">
+          <IconStar size={18} className="text-accent-lime" />
+          <span>
+            <span className="block text-sm font-semibold text-ink-chalk">Карьера игрока</span>
+            <span className="block text-caption text-ink-mist">Контракт с клубом, сезоны, голы и трансферы</span>
+          </span>
+        </span>
+        <IconChevronRight size={16} className="text-ink-mist-dim" />
+      </button>
+      <button
+        onClick={() => navigate("/play/stratego/squad")}
+        className="mt-2 flex w-full items-center justify-between rounded-xl bg-bg-raised p-3 text-left active:scale-[0.99]"
+      >
+        <span className="flex items-center gap-2">
+          <IconFlag size={18} className="text-accent-lime" />
+          <span>
+            <span className="block text-sm font-semibold text-ink-chalk">Футбольное Стратего</span>
+            <span className="block text-caption text-ink-mist">
+              Поставь его на любую роль в «Подготовке» — редкость по рамке «{player.tier_label}»
+            </span>
+          </span>
+        </span>
+        <IconChevronRight size={16} className="text-ink-mist-dim" />
+      </button>
+      <p className="mt-2 text-caption text-ink-mist-dim">Карточку нельзя продать или обменять — она только твоя. Её видят друзья в твоём профиле.</p>
+    </section>
+  );
+}
+
 function RatingTab() {
   const [hall, setHall] = useState(false);
   return (

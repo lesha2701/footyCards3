@@ -60,6 +60,15 @@ class MyPlayerTrainingFinishIn(BaseModel):
     hits: int = Field(ge=0, le=3)
 
 
+class MyPlayerTrainingStartIn(BaseModel):
+    # my_player_staff.INTENSITIES
+    intensity: str = "normal"
+
+
+class MyPlayerStaffHireIn(BaseModel):
+    resident_id: int
+
+
 class MyPlayerCosmeticBuyIn(BaseModel):
     code: str
 
@@ -194,6 +203,12 @@ class MyPlayerViewOut(BaseModel):
     # the skill tokens a streak paid (if this run completed one).
     training_xp: Optional[int] = None
     streak_reward: Optional[MyPlayerStreakRewardOut] = None
+    # «Личный штаб», the training loads and «Пик формы» (my_player_staff.view).
+    staff: Optional[dict] = None
+    # Only on the training-finish response: the coach's report.
+    training_report: Optional[dict] = None
+    # Only on the massage response: freshness it gave.
+    massage_fresh: Optional[int] = None
 
 
 class MyPlayerSponsorBadgeOut(BaseModel):
@@ -292,6 +307,15 @@ class MyPlayerTrainingOut(BaseModel):
     streak_left: int = 7
     # Freshness one training restores.
     freshness_bonus: int = 0
+    # «Моя вилла»: a pitch on the plot gives one more free training a day.
+    villa_perk: bool = False
+    villa_left: bool = False
+    # «Личный штаб»: technique coach (wider target %, + XP a hit), nutritionist (+ XP %).
+    zone_pct: int = 0
+    hit_xp_bonus: int = 0
+    xp_pct_bonus: int = 0
+    # The load chosen for the last run (my_player_staff.INTENSITIES).
+    intensity: str = "normal"
 
 
 class MyPlayerTrainingStartOut(BaseModel):

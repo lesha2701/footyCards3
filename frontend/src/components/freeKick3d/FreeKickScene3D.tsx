@@ -157,7 +157,7 @@ export default function FreeKickScene3D({
  * shadows (high quality only, fitted to the ball → goal area). By day the
  * key is the sun, high and to the side (long, soft TV-broadcast shadows),
  * the sky's fill brighter and the rim gone warm. */
-export function Lights({ quality, time = "night" }: { quality: Quality; time?: MatchTime }) {
+export function Lights({ quality, time = "night", shadowSize = 1024 }: { quality: Quality; time?: MatchTime; shadowSize?: number }) {
   const key = useRef<THREE.DirectionalLight>(null);
   const day = time === "day";
   useEffect(() => {
@@ -183,7 +183,7 @@ export function Lights({ quality, time = "night" }: { quality: Quality; time?: M
         intensity={day ? 3.1 : 2.2}
         color={day ? "#fff2d8" : "#fff6e0"}
         castShadow={quality === "high"}
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize={[shadowSize, shadowSize]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.02}
       />

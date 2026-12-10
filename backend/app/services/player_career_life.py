@@ -76,12 +76,14 @@ def trust_after_match(rating: Optional[float]) -> int:
 
 # --- injuries ---------------------------------------------------------------------------
 
-def injury_roll(freshness_before: int, config, rng: random.Random) -> int:
-    """League rounds he'll miss (0 = fine)."""
+def injury_roll(freshness_before: int, config, rng: random.Random, cut_pct: int = 0) -> int:
+    """League rounds he'll miss (0 = fine); `cut_pct` — the «Личный штаб»
+    masseur's cut of the chance."""
     threshold = config.player_career_injury_freshness
     if freshness_before >= threshold or threshold <= 0:
         return 0
     pct = config.player_career_injury_max_pct * (threshold - freshness_before) / threshold
+    pct = pct * max(0, 100 - cut_pct) / 100
     return rng.randint(1, 3) if rng.random() * 100 < pct else 0
 
 

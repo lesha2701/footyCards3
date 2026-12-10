@@ -32,7 +32,9 @@ export const TIER_TEXT: Record<MyPlayerTier, string> = {
 export const ATTR_ORDER: MyPlayerAttr[] = ["atk", "def"];
 export const ATTR_SHORT: Record<MyPlayerAttr, string> = { atk: "АТК", def: "ЗЩТ" };
 
-export const DRILL_ICONS: Record<MyPlayerDrill, string> = { shot: "⚽", pass: "🎯", tackle: "🛡️", save: "🧤" };
+export const DRILL_ICONS: Record<MyPlayerDrill, string> = { shot: "🎯", dribble: "⚡", pass: "🥅", tackle: "🛡️", save: "🧤", freekick: "🧱", goalkick: "🚀",
+  dribble_beat: "🛷", dribble_keeper: "🧤", dribble_cross: "🎯", dribble_through: "🔪",
+};
 
 export const COSMETIC_GROUPS: { kind: MyPlayerCosmeticKind; title: string }[] = [
   { kind: "hair", title: "Прически звёзд" },

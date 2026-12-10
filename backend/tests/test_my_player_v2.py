@@ -81,10 +81,27 @@ async def test_level_up_screen_shows_once_per_new_level(client, db_session, bot_
 
 async def test_drill_follows_weekday_and_line(client, db_session, bot_token):
     monday = datetime(2026, 10, 12).date()
-    assert my_player_service.drill_for(Position.ST, monday) == "shot"
-    assert my_player_service.drill_for(Position.GK, monday) == "save"
-    assert my_player_service.drill_for(Position.CB, monday) == "tackle"
-    assert my_player_service.drill_for(Position.CM, monday) == "pass"
+    lines = {
+        Position.ST: {"shot", "dribble", "dribble_beat", "dribble_keeper", "dribble_cross", "dribble_through", "pass", "freekick"},
+        Position.GK: {"save", "pass", "freekick", "goalkick"},
+        Position.CB: {"tackle", "dribble", "dribble_beat", "dribble_keeper", "dribble_cross", "dribble_through", "pass", "freekick"},
+        Position.CM: {"shot", "dribble", "dribble_beat", "dribble_keeper", "dribble_cross", "dribble_through", "pass", "tackle", "freekick"},
+    }
+    for pos, pool in lines.items():
+        seen = set()
+        for d in range(12):
+            day = monday + timedelta(days=d)
+            free = my_player_service.drill_for(pos, day)
+            paid = my_player_service.drill_for(pos, day, extra=True)
+            # The paid run of a day is never the free one's drill.
+            assert free != paid
+            # The next day's free drill follows on.
+            assert free in pool and paid in pool
+            seen.add(free)
+        # Every drill of the line comes round.
+        assert seen == pool
+    # Every drill has its name and hint.
+    assert all(code in my_player_service.DRILLS for pool in lines.values() for code in pool)
     _, headers = await _login(client, db_session, bot_token, 890002)
     view = await _create(client, headers, position="GK")
     assert view["training"]["drill"]["code"] in my_player_service.DRILLS

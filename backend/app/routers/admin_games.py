@@ -14,7 +14,9 @@ from app.models.game import GameSession
 from app.models.match import Match
 from app.models.user import User
 from app.schemas.admin import GameConfigOut, GameConfigUpdate, SuspiciousMatchOut, SuspiciousMemorySessionOut
-from app.services import club_base_service, lucky_board_service, magnate_engine, town_service, town_social_service, town_villa_service
+from app.services import (
+    club_base_service, lucky_board_service, magnate_engine, my_player_staff, town_service, town_social_service, town_villa_service,
+)
 from app.services.admin_log_service import log_action
 from app.services.game_config_service import get_config
 
@@ -68,6 +70,11 @@ async def update_config(payload: GameConfigUpdate, request: Request, db: AsyncSe
             updates["town_villa"] = town_villa_service.validate_villa(updates["town_villa"])
         except ValueError as exc:
             raise ConflictError(f"Город, вилла: {exc}")
+    if updates.get("my_player_staff") is not None:
+        try:
+            updates["my_player_staff"] = my_player_staff.validate(updates["my_player_staff"])
+        except ValueError as exc:
+            raise ConflictError(f"Мой игрок, личный штаб: {exc}")
     if updates.get("town_mood") is not None:
         try:
             updates["town_mood"] = town_service.validate_mood(updates["town_mood"])
