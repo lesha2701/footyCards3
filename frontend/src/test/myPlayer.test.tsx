@@ -135,7 +135,7 @@ describe("MyPlayerPage", () => {
     });
     renderPage();
     expect(await screen.findByText("Уровень 3")).toBeInTheDocument();
-    expect(screen.getByText("главная для ST")).toBeInTheDocument();
+    expect(screen.getByText("★ главная для ST")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "+5 Атака" }));
     await waitFor(() => expect(trainMyPlayer).toHaveBeenCalledWith("atk", 5));
     expect(await screen.findByText("Нажми, чтобы продолжить")).toBeInTheDocument();

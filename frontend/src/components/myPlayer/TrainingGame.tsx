@@ -117,10 +117,15 @@ const INTENSITY_LABEL: Record<MyPlayerIntensity, string> = { recovery: "восс
  * flies to (pass / save). The run is opened on the server first (with the
  * chosen load), the hit count is sent at the end; the server pays. */
 export default function TrainingGame({
-  drill, name, hint, maxHits, xpBase, xpPerHit, intensity = "normal", zonePct = 0, ball = null, onDone, onClose,
+  drill: shownDrill, name: shownName, hint: shownHint, maxHits, xpBase, xpPerHit, intensity = "normal", zonePct = 0, ball = null, onDone, onClose,
 }: Props) {
   // 3D when the device can draw it; the 2D drill otherwise (and on a crash).
   const [in3d, setIn3d] = useState(() => canRun3D());
+  // The server's word on this run's drill (the page's view may be a run behind).
+  const [run, setRun] = useState<{ drill: MyPlayerDrill; name: string; hint: string } | null>(null);
+  const drill = run?.drill ?? shownDrill;
+  const name = run?.name || shownName;
+  const hint = run?.hint || shownHint;
   const spec = DRILLS[drill] ?? DRILLS.shot;
   const [phase, setPhase] = useState<"loading" | "aim" | "result" | "sending" | "done">("loading");
   const [results, setResults] = useState<boolean[]>([]);
@@ -132,7 +137,8 @@ export default function TrainingGame({
 
   useEffect(() => {
     startMyPlayerTraining(intensity)
-      .then(() => {
+      .then((started) => {
+        if (started.drill) setRun({ drill: started.drill, name: started.name, hint: started.hint });
         startedAt.current = Date.now();
         setPhase("aim");
       })

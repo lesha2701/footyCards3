@@ -379,10 +379,14 @@ export async function setMyPlayerSkill(code: string): Promise<MyPlayerView> {
   return data;
 }
 
+/** The run the server opened: its drill is the one to play (an extra run of
+ * the day gets the other drill). */
+export type MyPlayerTrainingStart = { max_hits: number; min_seconds: number; drill: MyPlayerDrill; name: string; hint: string };
+
 export async function startMyPlayerTraining(
   intensity: MyPlayerIntensity = "normal",
-): Promise<{ max_hits: number; min_seconds: number; drill: MyPlayerDrill }> {
-  const { data } = await api.post<{ max_hits: number; min_seconds: number; drill: MyPlayerDrill }>("/my-player/training/start", { intensity });
+): Promise<MyPlayerTrainingStart> {
+  const { data } = await api.post<MyPlayerTrainingStart>("/my-player/training/start", { intensity });
   return data;
 }
 

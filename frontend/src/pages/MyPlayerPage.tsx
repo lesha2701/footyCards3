@@ -290,35 +290,81 @@ function Overview({
           <div ref={trainRef}>
             <TrainingSection view={view} onSaved={onSaved} onStart={(load) => setTraining(load)} />
           </div>
-          <section className="rounded-2xl bg-bg-surface p-4">
-            <div className="flex items-center justify-between">
-              <span className="font-display text-base font-bold text-ink-chalk">Уровень {view.level}</span>
-              <span className="flex items-center gap-2">
-                <span className="font-mono text-xs text-ink-mist">{view.xp_into_level} / {view.xp_for_next}</span>
-                <button
-                  aria-label="Как получать опыт"
-                  onClick={() => setLevelInfo((v) => !v)}
-                  className={`flex h-6 w-6 items-center justify-center rounded-full ${levelInfo ? "bg-floodlight text-bg-base" : "bg-bg-raised text-ink-mist"}`}
-                >
-                  <IconHelp size={13} />
-                </button>
-              </span>
+          {/* Level: a ring of the level's XP, today's XP against the daily cap. */}
+          <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-floodlight/[0.14] via-bg-surface to-bg-surface p-4 ring-1 ring-white/5">
+            <div className="flex items-center gap-4">
+              <div className="relative h-[84px] w-[84px] shrink-0">
+                <svg viewBox="0 0 84 84" className="h-full w-full -rotate-90" aria-hidden>
+                  <circle cx="42" cy="42" r="36" fill="none" stroke="currentColor" strokeWidth="7" className="text-white/[0.07]" />
+                  <circle
+                    cx="42"
+                    cy="42"
+                    r="36"
+                    fill="none"
+                    stroke="url(#mp-xp)"
+                    strokeWidth="7"
+                    strokeLinecap="round"
+                    strokeDasharray={2 * Math.PI * 36}
+                    strokeDashoffset={2 * Math.PI * 36 * (1 - xpPct / 100)}
+                    className="transition-[stroke-dashoffset] duration-700"
+                  />
+                  <defs>
+                    <linearGradient id="mp-xp" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stopColor="#c6e63a" />
+                      <stop offset="100%" stopColor="#38bdf8" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+                <span className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-mist">ур.</span>
+                  <span className="font-display text-[28px] font-black text-ink-chalk">{view.level}</span>
+                </span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-display text-base font-bold text-ink-chalk">Уровень {view.level}</p>
+                    <p className="mt-0.5 font-mono text-xs text-ink-mist">
+                      <b className="text-ink-chalk">{view.xp_into_level}</b> / {view.xp_for_next} опыта
+                    </p>
+                  </div>
+                  <button
+                    aria-label="Как получать опыт"
+                    onClick={() => setLevelInfo((v) => !v)}
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${levelInfo ? "bg-floodlight text-bg-base" : "bg-white/[0.07] text-ink-mist"}`}
+                  >
+                    <IconHelp size={14} />
+                  </button>
+                </div>
+                <p className="mt-1.5 text-caption text-ink-mist">
+                  До уровня {view.level + 1}: <b className="text-accent-lime">{Math.max(0, view.xp_for_next - view.xp_into_level)}</b> опыта ·{" "}
+                  +{view.points_per_level} очка
+                </p>
+                <div className="mt-2">
+                  <div className="flex items-center justify-between text-micro text-ink-mist">
+                    <span>Опыт сегодня</span>
+                    <span className="font-mono">
+                      <b className="text-ink-chalk">{view.xp_today}</b>/{view.xp_daily_cap}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+                    <div
+                      className="h-full rounded-full bg-accent-cyan/80 transition-all"
+                      style={{ width: `${Math.min(100, Math.round((view.xp_today / Math.max(1, view.xp_daily_cap)) * 100))}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-bg-raised">
-              <div className="h-full rounded-full bg-floodlight transition-all" style={{ width: `${xpPct}%` }} />
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-caption">
-              <span className="rounded-full bg-bg-raised px-2 py-0.5 text-ink-mist">
-                Сегодня <b className="text-ink-chalk">{view.xp_today}</b>/{view.xp_daily_cap}
-              </span>
-              <span className="rounded-full bg-bg-raised px-2 py-0.5 text-ink-mist">+{view.xp_per_reward} за награду</span>
-              <span className="rounded-full bg-bg-raised px-2 py-0.5 text-ink-mist">+{view.xp_career_match} за матч</span>
+            <div className="mt-3 flex flex-wrap gap-1.5 text-micro">
+              <span className="rounded-full bg-white/[0.06] px-2 py-1 text-ink-mist">🎁 +{view.xp_per_reward} за награду</span>
+              <span className="rounded-full bg-white/[0.06] px-2 py-1 text-ink-mist">⚽ +{view.xp_career_match} за матч</span>
               {view.xp_bonus_pct > 0 && (
-                <span className="rounded-full bg-accent-lime/15 px-2 py-0.5 font-semibold text-accent-lime">+{view.xp_bonus_pct}% от имущества</span>
+                <span className="rounded-full bg-accent-lime/15 px-2 py-1 font-semibold text-accent-lime">🏠 +{view.xp_bonus_pct}% от имущества</span>
               )}
             </div>
             {levelInfo && (
-              <p className="mt-2 rounded-xl bg-bg-raised p-3 text-xs text-ink-mist" data-testid="level-info">
+              <p className="mt-3 rounded-xl bg-black/20 p-3 text-xs leading-relaxed text-ink-mist" data-testid="level-info">
                 Опыт идёт за каждую награду в мини-играх, Тактико, Стратего и заданиях (+{view.xp_per_reward}, до {view.xp_daily_cap} в день),
                 за матч в «Карьере тренера» (+{view.xp_career_match}), «Футбольном Стратего» (+{view.xp_stratego_match}) и «Карьере игрока»
                 (+{view.xp_player_career_match}), если он в составе. Тренировка дня даёт опыт сверх лимита. Каждый уровень — {view.points_per_level}{" "}
@@ -327,54 +373,74 @@ function Overview({
             )}
           </section>
 
-          <section ref={statsRef} className="rounded-2xl bg-bg-surface p-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-base font-bold text-ink-chalk">Характеристики</h2>
-              <span className={`rounded-full px-2 py-0.5 font-mono text-xs font-bold ${view.points_available ? "bg-accent-lime text-bg-base" : "bg-bg-raised text-ink-mist"}`}>
-                очков: {view.points_available}
+          {/* Attributes: one card each — value, bar, +1 / +5. */}
+          <section ref={statsRef} className="rounded-2xl bg-bg-surface p-4 ring-1 ring-white/5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-bold text-ink-chalk">Характеристики</h2>
+                <p className="mt-0.5 text-caption text-ink-mist">
+                  Рейтинг <b className="font-mono text-ink-chalk">{player.rating}</b> — среднее двух · 2 очка = +1
+                </p>
+              </div>
+              <span
+                className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
+                  view.points_available ? "bg-accent-lime text-bg-base shadow-[0_0_16px_rgba(198,230,58,0.45)]" : "bg-white/[0.07] text-ink-mist"
+                }`}
+              >
+                <span className="font-mono text-sm">{view.points_available}</span> {view.points_available ? "очков свободно" : "очков"}
               </span>
             </div>
-            <p className="mt-2 text-caption text-ink-mist">
-              Как у всех карточек: атака решает в атакующих эпизодах, защита — в обороне. Рейтинг — среднее двух, 2 очка = +1 к рейтингу.
-            </p>
             {view.at_rating_cap && (
-              <p className="mt-2 text-xs text-ink-mist">Достигнут потолок рейтинга {view.rating_cap}.</p>
+              <p className="mt-2 rounded-lg bg-white/[0.05] px-3 py-2 text-xs text-ink-mist">Достигнут потолок рейтинга {view.rating_cap}.</p>
             )}
-            <div className="mt-3 flex flex-col gap-2">
+            <div className="mt-3 grid gap-2.5">
               {ATTR_ORDER.map((attr) => {
                 const value = player.attributes[attr];
                 const canAdd = view.points_available > 0 && !view.at_rating_cap && value < 99 && !train.isPending;
+                const key = player.key_attr === attr;
+                const tone = attr === "atk" ? "from-orange-400 to-rose-500" : "from-sky-400 to-indigo-500";
                 return (
-                  <div key={attr} className="rounded-xl bg-bg-raised/50 p-2">
-                  <div className="flex items-center gap-3">
-                    <span className="w-20 shrink-0">
-                      <span className="block text-sm text-ink-chalk">{view.attr_labels[attr]}</span>
-                      {player.key_attr === attr && (
-                        <span className="block text-micro text-accent-lime">главная для {player.position}</span>
-                      )}
-                    </span>
-                    <span className="h-2 flex-1 overflow-hidden rounded-full bg-bg-raised">
-                      <span className="block h-full rounded-full bg-accent-cyan" style={{ width: `${value}%` }} />
-                    </span>
-                    <span className="w-7 text-right font-mono text-sm font-bold text-ink-chalk">{value}</span>
-                    <button
-                      aria-label={`+1 ${view.attr_labels[attr]}`}
-                      disabled={!canAdd}
-                      onClick={() => train.mutate({ attr, points: 1 })}
-                      className="h-8 w-8 rounded-lg bg-floodlight font-bold text-bg-base disabled:opacity-30 active:scale-95"
-                    >
-                      +
-                    </button>
-                    <button
-                      aria-label={`+5 ${view.attr_labels[attr]}`}
-                      disabled={!canAdd || view.points_available < 5 || value > 94}
-                      onClick={() => train.mutate({ attr, points: 5 })}
-                      className="h-8 rounded-lg bg-bg-raised px-2 font-mono text-xs font-bold text-ink-chalk disabled:opacity-30 active:scale-95"
-                    >
-                      +5
-                    </button>
-                  </div>
-                  <p className="mt-1 text-micro text-ink-mist" data-testid={`attr-hint-${attr}`}>+1 → {ATTR_HINT[attr]}</p>
+                  <div key={attr} className={`rounded-xl p-3 ${key ? "bg-white/[0.06] ring-1 ring-accent-lime/40" : "bg-white/[0.035]"}`}>
+                    <div className="flex items-center gap-3">
+                      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-lg ${tone}`}>
+                        {attr === "atk" ? "⚔️" : "🛡️"}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="text-sm font-semibold text-ink-chalk">{view.attr_labels[attr]}</span>
+                          {key && (
+                            <span className="rounded-full bg-accent-lime/15 px-1.5 py-px text-[10px] font-bold text-accent-lime">
+                              ★ главная для {player.position}
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-black/30">
+                          <span className={`block h-full rounded-full bg-gradient-to-r transition-all duration-500 ${tone}`} style={{ width: `${value}%` }} />
+                        </span>
+                      </span>
+                      <span className="w-9 text-right font-display text-2xl font-black leading-none text-ink-chalk">{value}</span>
+                    </div>
+                    <div className="mt-2.5 flex items-center gap-2">
+                      <p className="min-w-0 flex-1 text-micro leading-snug text-ink-mist" data-testid={`attr-hint-${attr}`}>
+                        +1 → {ATTR_HINT[attr]}
+                      </p>
+                      <button
+                        aria-label={`+1 ${view.attr_labels[attr]}`}
+                        disabled={!canAdd}
+                        onClick={() => train.mutate({ attr, points: 1 })}
+                        className="h-9 w-11 shrink-0 rounded-xl bg-floodlight font-display text-base font-black text-bg-base disabled:opacity-25 active:scale-95"
+                      >
+                        +1
+                      </button>
+                      <button
+                        aria-label={`+5 ${view.attr_labels[attr]}`}
+                        disabled={!canAdd || view.points_available < 5 || value > 94}
+                        onClick={() => train.mutate({ attr, points: 5 })}
+                        className="h-9 w-11 shrink-0 rounded-xl bg-white/[0.08] font-display text-base font-black text-ink-chalk ring-1 ring-white/10 disabled:opacity-25 active:scale-95"
+                      >
+                        +5
+                      </button>
+                    </div>
                   </div>
                 );
               })}

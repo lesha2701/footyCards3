@@ -321,7 +321,10 @@ class MyPlayerTrainingOut(BaseModel):
 class MyPlayerTrainingStartOut(BaseModel):
     max_hits: int
     min_seconds: int
+    # The drill of this run (the free one's, or the day's other for an extra).
     drill: str = "shot"
+    name: str = ""
+    hint: str = ""
 
 
 class MyPlayerCosmeticItemOut(BaseModel):

@@ -1104,7 +1104,10 @@ async def training_start(
     mp.routine = {**my_player_staff.routine_of(mp), "intensity": intensity}
     await db.commit()
     drill = drill_for(mp.position, local_today(now), extra=mp.training_day == local_today(now))
-    return {"max_hits": TRAINING_MAX_HITS, "min_seconds": TRAINING_MIN_SECONDS, "drill": drill}
+    return {
+        "max_hits": TRAINING_MAX_HITS, "min_seconds": TRAINING_MIN_SECONDS, "drill": drill,
+        "name": DRILLS[drill][0], "hint": DRILLS[drill][1],
+    }
 
 
 async def _streak_skill(db: AsyncSession, mp: MyPlayer, day: date) -> Optional[str]:

@@ -52,7 +52,7 @@ export default function MyPlayerSkillSection({ view, skill, onSaved }: Props) {
     <section className="rounded-2xl bg-bg-surface p-4">
       <div className="flex items-center justify-between">
         <h2 className="font-display text-base font-bold text-ink-chalk">Навык</h2>
-        {skill.code && skill.options.length > 1 && (
+        {skill.code && skill.options.length > 0 && (
           <button
             onClick={() => setPicking((v) => !v)}
             className={`rounded-full px-3 py-1 text-xs font-semibold ${picking ? "bg-floodlight text-bg-base" : "bg-bg-raised text-ink-mist"}`}
@@ -108,6 +108,11 @@ export default function MyPlayerSkillSection({ view, skill, onSaved }: Props) {
         <p className="mt-3 text-xs text-ink-mist">Для позиции {view.player?.position} подходящих навыков пока нет.</p>
       ) : picking && (
         <div className="mt-3 flex flex-col gap-2">
+          {skill.options.every((o) => o.code === skill.code) && (
+            <p className="rounded-xl bg-bg-raised p-3 text-xs text-ink-mist">
+              Для позиции {view.player?.position} другого навыка нет — только улучшать этот.
+            </p>
+          )}
           {skill.options.filter((o) => o.code !== skill.code).map((o) => {
             const active = skill.code === o.code;
             const tokens = skill.code ? skill.replace_token_cost : skill.assign_token_cost;
@@ -133,6 +138,13 @@ export default function MyPlayerSkillSection({ view, skill, onSaved }: Props) {
                       >
                         {skill.code ? "Заменить" : "Назначить"}
                       </button>
+                    </span>
+                  )}
+                  {!active && !affordable && (
+                    <span className="mt-1 block text-micro text-amber-300/90">
+                      {have < tokens
+                        ? `Нужно жетонов «${o.name}»: ${tokens}, есть ${have}. Жетоны выпадают из паков и наград турниров.`
+                        : `Не хватает монет: нужно ${coins}.`}
                     </span>
                   )}
                 </span>
