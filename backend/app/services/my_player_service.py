@@ -664,6 +664,8 @@ async def get_view(db: AsyncSession, user: User) -> dict:
     training["hit_xp_bonus"] = staff_fx["technique_hit_xp"]
     training["xp_pct_bonus"] = staff_fx["nutrition_xp_pct"]
     training["intensity"] = my_player_staff.routine_of(mp).get("intensity") or "normal"
+    training["view"] = mp.training_view if mp is not None and mp.training_view in TRAINING_VIEWS else "3d"
+    training["xp_2d_pct"] = my_player_staff.staff_config(config)["training_2d_xp_pct"]
     level_seen = mp.level_seen if mp else level
     view = {
         "enabled": config.my_player_enabled,
@@ -1084,14 +1086,31 @@ async def _villa_runs(db: AsyncSession, config, user_id: int) -> int:
     return await town_villa_service.training_perk(db, config, user_id)
 
 
+TRAINING_VIEWS = ("3d", "2d")
+
+
+async def set_training_view(db: AsyncSession, user: User, view: str) -> dict:
+    """The profile setting: trainings drawn in 3D (default) or 2D."""
+    if view not in TRAINING_VIEWS:
+        raise ConflictError("Неизвестный режим")
+    mp = await _locked_player(db, user.id)
+    mp.training_view = view
+    await db.commit()
+    return await get_view(db, user)
+
+
 async def training_start(
     db: AsyncSession, user: User, now: Optional[datetime] = None, intensity: str = "normal",
+    view: Optional[str] = None,
 ) -> dict:
-    """Opens a run; `intensity` (my_player_staff.INTENSITIES) is kept for the finish."""
+    """Opens a run; `intensity` (my_player_staff.INTENSITIES) and how it is
+    drawn (`view`, else the player's setting) are kept for the finish."""
     from app.services import my_player_staff
 
     if intensity not in my_player_staff.INTENSITIES:
         raise ConflictError("Неизвестная нагрузка")
+    if view is not None and view not in TRAINING_VIEWS:
+        raise ConflictError("Неизвестный режим")
     config = await get_config(db)
     _require_enabled(config)
     now = now or datetime.now(timezone.utc)
@@ -1101,7 +1120,8 @@ async def training_start(
     ):
         raise ConflictError("Тренировка на сегодня уже пройдена — купи дополнительную или приходи завтра")
     mp.training_started_at = now
-    mp.routine = {**my_player_staff.routine_of(mp), "intensity": intensity}
+    run_view = view or (mp.training_view if mp.training_view in TRAINING_VIEWS else "3d")
+    mp.routine = {**my_player_staff.routine_of(mp), "intensity": intensity, "view": run_view}
     await db.commit()
     drill = drill_for(mp.position, local_today(now), extra=mp.training_day == local_today(now))
     return {
@@ -1123,6 +1143,7 @@ async def _streak_skill(db: AsyncSession, mp: MyPlayer, day: date) -> Optional[s
 
 async def training_finish(
     db: AsyncSession, user: User, hits: int, now: Optional[datetime] = None, rng: Optional[random.Random] = None,
+    view: Optional[str] = None,
 ) -> dict:
     """Credits the training XP (base + per hit): the free run once per local
     day, then one bought extra-training credit per run. The run must have
@@ -1161,6 +1182,13 @@ async def training_finish(
     intensity = intensity if intensity in my_player_staff.INTENSITIES else "normal"
     raw = config.my_player_training_xp_base + (config.my_player_training_xp_per_hit + staff["technique_hit_xp"]) * hits
     raw = raw * {"recovery": cfg["recovery_xp_pct"], "intense": cfg["intense_xp_pct"]}.get(intensity, 100) // 100
+    # 2D (set at the start, or fallen back to on the way) pays less.
+    run_view = "2d" if view == "2d" or my_player_staff.routine_of(mp).get("view") == "2d" else "3d"
+    if run_view == "2d":
+        raw = raw * cfg["training_2d_xp_pct"] // 100
+        mp.trainings_2d = (mp.trainings_2d or 0) + 1
+    else:
+        mp.trainings_3d = (mp.trainings_3d or 0) + 1
     xp = add_xp(
         locked, raw, config,
         capped=False, bonus_pct=await xp_bonus_pct(db, user.id) + base_pct + staff["nutrition_xp_pct"],
@@ -1208,7 +1236,7 @@ async def training_finish(
     view["training_xp"] = xp
     view["streak_reward"] = streak_reward
     view["training_report"] = {
-        "intensity": intensity, "hits": hits, "xp": xp, "fresh_before": fresh_before,
+        "intensity": intensity, "view": run_view, "hits": hits, "xp": xp, "fresh_before": fresh_before,
         "fresh_after": fresh_after, "micro_injury": micro,
         "streak": current_streak(mp, today), "peak": view["staff"]["peak"] if view.get("staff") else None,
     }

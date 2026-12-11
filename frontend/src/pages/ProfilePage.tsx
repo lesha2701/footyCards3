@@ -22,6 +22,7 @@ import AcademyShowcase from "@/components/path/AcademyShowcase";
 import { ShowcaseRow } from "@/components/profile/Showcase";
 import LoginCalendar from "@/components/profile/LoginCalendar";
 import ThemeSetting from "@/components/profile/ThemeSetting";
+import TrainingViewSetting from "@/components/profile/TrainingViewSetting";
 import { ModeRecords, ProfileCard } from "@/components/profile/ProfileCard";
 import MonetizationEntries from "@/components/shop/MonetizationEntries";
 import { BuyCoinsModal } from "@/components/shop/CoinPackages";
@@ -342,6 +343,7 @@ export default function ProfilePage() {
             <ThemeSetting />
             <MusicSetting />
             <SoundSetting />
+            <TrainingViewSetting />
             <section>
               <button onClick={() => setShowTx((v) => !v)} className="w-full rounded-2xl bg-white/5 py-3 text-sm font-semibold text-ink-mist">
                 {showTx ? "Скрыть историю транзакций" : "История транзакций"}

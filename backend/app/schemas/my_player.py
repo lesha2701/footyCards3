@@ -58,11 +58,19 @@ class MyPlayerStarsInvoiceOut(BaseModel):
 
 class MyPlayerTrainingFinishIn(BaseModel):
     hits: int = Field(ge=0, le=3)
+    # "2d" when the run fell back to 2D on the way (a 3D crash).
+    view: Optional[str] = None
 
 
 class MyPlayerTrainingStartIn(BaseModel):
     # my_player_staff.INTENSITIES
     intensity: str = "normal"
+    # How this run is drawn: "3d" | "2d" (no WebGL forces 2D); none = the setting.
+    view: Optional[str] = None
+
+
+class MyPlayerTrainingViewIn(BaseModel):
+    view: str
 
 
 class MyPlayerStaffHireIn(BaseModel):
@@ -316,6 +324,9 @@ class MyPlayerTrainingOut(BaseModel):
     xp_pct_bonus: int = 0
     # The load chosen for the last run (my_player_staff.INTENSITIES).
     intensity: str = "normal"
+    # 3D (default) or 2D, and the XP % a 2D run pays.
+    view: str = "3d"
+    xp_2d_pct: int = 70
 
 
 class MyPlayerTrainingStartOut(BaseModel):

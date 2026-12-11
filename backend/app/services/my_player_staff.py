@@ -89,6 +89,8 @@ DEFAULTS: dict[str, int] = {
     # Training intensity: XP % of a normal run, freshness after the run.
     "recovery_xp_pct": 50, "recovery_fresh_pct": 250, "intense_xp_pct": 160, "intense_fresh": 15,
     "intense_risk_pct": 12, "micro_injury_fresh": 20,
+    # A training played in 2D (chosen in the settings or no WebGL): XP % of a 3D run.
+    "training_2d_xp_pct": 70,
     # «Пик формы»: daily trainings in a row → + rating in matches while the streak holds.
     "peak_days": 5, "peak_rating": 1,
 }

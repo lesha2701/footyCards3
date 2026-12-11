@@ -1129,7 +1129,7 @@ export default function AdminGamesPage() {
                   + "fitness_regen_<р> (1/2/3/4), fitness_drain_cut_<р> %, fitness_risk_cut_<р> %, massage_fresh_<р> (10/15/20/30), "
                   + "massage_injury_cut_<р> %, nutrition_xp_pct_<р> (5/10/15/20), technique_hit_xp_<р>, technique_zone_pct_<р>, "
                   + "recovery_xp_pct 50, recovery_fresh_pct 250, intense_xp_pct 160, intense_fresh 15, intense_risk_pct 12, "
-                  + "micro_injury_fresh 20, peak_days 5, peak_rating 1",
+                  + "micro_injury_fresh 20, peak_days 5, peak_rating 1, training_2d_xp_pct 70 (опыт за 2D-тренировку, % от 3D)",
               )}
             </div>
             <p className="mb-2 mt-4 text-xs text-slate-400">Цены косметики: монеты / звёзды ⭐ (0 — не продаётся за эту валюту)</p>

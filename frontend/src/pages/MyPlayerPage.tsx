@@ -457,6 +457,8 @@ function Overview({
           drill={view.training.drill.code}
           name={view.training.drill.name}
           hint={view.training.drill.hint}
+          view={view.training.view}
+          xp2dPct={view.training.xp_2d_pct}
           maxHits={view.training.max_hits}
           xpBase={view.training.xp_base}
           xpPerHit={view.training.xp_per_hit}
