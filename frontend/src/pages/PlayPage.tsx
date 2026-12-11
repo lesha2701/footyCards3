@@ -186,12 +186,12 @@ export default function PlayPage() {
       description: "Пляжный футбол 4 на 4: поросята против кабанов, борта вместо аутов и суперудар", limitKey: "fergie_time",
     },
     {
-      path: "/play/arcade", art: artOf("arcade"), Icon: IconBall, tint: "bg-red-600", title: "Аркада 4 на 4", group: "quick", time: "1 мин", bot: true,
-      description: "Футбол с вратарями на маленьком поле: подкаты, пас на ход и суперудар", limitKey: "arcade",
-    },
-    {
       path: "/play/zverobol", art: artOf("zverobol"), Icon: IconBall, tint: "bg-amber-500", title: "Зверобол", group: "quick", time: "1 мин", bot: true,
       description: "Мультяшные зверушки 3 на 3: борта вместо аутов, подкаты со звёздами и у каждого свой суперудар", limitKey: "zverobol",
+    },
+    {
+      path: "/play/beach", art: artOf("beach"), Icon: IconBall, tint: "bg-orange-500", title: "Пляжный футбол", group: "quick", time: "4 мин", bot: true,
+      description: "5 на 5 на песке: удары с лёта, ножницами и через себя. Раз в неделю — Пляжный ЧМ до 2000 монет", limitKey: "beach",
     },
     {
       path: "/play/zames", art: artOf("zames"), Icon: IconBall, tint: "bg-orange-600", title: "Замес", group: "quick", time: "3 мин", bot: true,

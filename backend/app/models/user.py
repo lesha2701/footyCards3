@@ -227,6 +227,13 @@ class User(TimestampMixin, Base):
     arcade_hour_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # Rewarded matches bought for Stars, not played yet.
     arcade_bonus_matches: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # «Пляжный футбол» (beach_service)
+    beach_rewarded_attempts_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    beach_attempts_reset_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    beach_hourly_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    beach_hour_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Rewarded matches bought for Stars, not played yet.
+    beach_bonus_matches: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # «Зал славы» look: place → cosmetic id, 0 = emptied (hall_decor_service).
     hall_layout: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     # Hero skin (cosmetics kind "zames_hero") — visual only.

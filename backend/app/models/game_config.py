@@ -478,6 +478,19 @@ class GameConfig(TimestampMixin, Base):
     arcade_hourly_limit: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
     # One more rewarded match for Telegram Stars (no cap on how many are bought).
     arcade_extra_stars: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # «Пляжный футбол» (beach_service): like «Хрюкбол», a flat fee for a match
+    # played to the end (the score stays on the phone), up to the daily and the
+    # hourly cap of rewarded matches; past them one is bought for Stars.
+    beach_match_coins: Mapped[int] = mapped_column(Integer, default=150, nullable=False)
+    beach_daily_limit: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    beach_hourly_limit: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
+    # One more rewarded match for Telegram Stars (no cap on how many are bought).
+    beach_extra_stars: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # «Пляжный ЧМ» (beach_cup_service): once a week, paid when the player's run ends —
+    # the champion, the finalist, any other place.
+    beach_cup_prize_first: Mapped[int] = mapped_column(Integer, default=2000, nullable=False)
+    beach_cup_prize_second: Mapped[int] = mapped_column(Integer, default=1000, nullable=False)
+    beach_cup_prize_other: Mapped[int] = mapped_column(Integer, default=500, nullable=False)
 
     pairs_daily_limit: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
     pairs_reward_perfect: Mapped[int] = mapped_column(Integer, default=40, nullable=False)

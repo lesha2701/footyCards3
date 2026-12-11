@@ -20,6 +20,7 @@ _COLUMNS = {
     "magic": "magic",
     "one_on_one": "one_on_one", "otvetka": "otvetka", "fergie_time": "fergie",
     "zames": "zames", "target_range": "range", "zverobol": "zverobol", "arcade": "arcade",
+    "beach": "beach",
 }
 
 
@@ -81,6 +82,7 @@ def get_remaining_plays(user: User, config: GameConfig) -> GameLimitsOut:
         target_range=_remaining(user.range_hourly_attempts, user.range_hour_started_at, limit),
         zverobol=_remaining(user.zverobol_hourly_attempts, user.zverobol_hour_started_at, config.zverobol_hourly_limit),
         arcade=_remaining(user.arcade_hourly_attempts, user.arcade_hour_started_at, config.arcade_hourly_limit),
+        beach=_remaining(user.beach_hourly_attempts, user.beach_hour_started_at, config.beach_hourly_limit),
         lucky_board=_remaining(
             user.lucky_board_hourly_attempts, user.lucky_board_hour_started_at, config.lucky_board_hourly_limit,
         ),

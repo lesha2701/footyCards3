@@ -53,6 +53,13 @@ from app.schemas.game import (
     ArcadeStartOut,
     ZverobolStatusOut,
     ArcadeStatusOut,
+    BeachCupFinishIn,
+    BeachCupMatchOut,
+    BeachCupOut,
+    BeachCupStartIn,
+    BeachFinishOut,
+    BeachStartOut,
+    BeachStatusOut,
     ZamesFinishIn,
     ZamesFinishOut,
     ZamesInfoOut,
@@ -103,6 +110,8 @@ from app.services import (
     fergie_service,
     zverobol_service,
     arcade_service,
+    beach_cup_service,
+    beach_service,
     zames_service,
     target_range_service,
     otvetka_service,
@@ -407,6 +416,52 @@ async def arcade_start(db: AsyncSession = Depends(get_db), user: User = Depends(
 async def arcade_finish(session_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await check_rate_limit(f"arcade_finish:{user.id}", max_calls=20, window_seconds=60)
     return await arcade_service.finish(db, user, session_id)
+
+
+@router.get("/beach/status", response_model=BeachStatusOut)
+async def beach_status(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await beach_service.status(db, user)
+
+
+@router.post("/beach/stars-invoice", response_model=StarsInvoiceCreateOut)
+async def beach_stars(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"beach_stars:{user.id}", max_calls=10, window_seconds=60)
+    return await shop_product_service.create_invoice(db, user, *await beach_service.extra_stars_order(db, user))
+
+
+@router.post("/beach/start", response_model=BeachStartOut)
+async def beach_start(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"beach_start:{user.id}", max_calls=20, window_seconds=60)
+    return await beach_service.start(db, user)
+
+
+@router.post("/beach/{session_id}/finish", response_model=BeachFinishOut)
+async def beach_finish(session_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"beach_finish:{user.id}", max_calls=20, window_seconds=60)
+    return await beach_service.finish(db, user, session_id)
+
+
+@router.get("/beach-cup", response_model=BeachCupOut)
+async def beach_cup(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await beach_cup_service.view(db, user)
+
+
+@router.post("/beach-cup/start", response_model=BeachCupOut)
+async def beach_cup_start(payload: BeachCupStartIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"beach_cup:{user.id}", max_calls=20, window_seconds=60)
+    return await beach_cup_service.start(db, user, payload.team)
+
+
+@router.post("/beach-cup/match", response_model=BeachCupMatchOut)
+async def beach_cup_match(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"beach_cup:{user.id}", max_calls=20, window_seconds=60)
+    return await beach_cup_service.open_match(db, user)
+
+
+@router.post("/beach-cup/match/finish", response_model=BeachCupOut)
+async def beach_cup_finish(payload: BeachCupFinishIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"beach_cup:{user.id}", max_calls=20, window_seconds=60)
+    return await beach_cup_service.finish_match(db, user, payload.goals_for, payload.goals_against, payload.how, payload.won)
 
 
 # --- «Ферги Тайм» ---

@@ -12,7 +12,7 @@ Keys: "calendar_catchup:<YYYY-MM-DD>", "cosmetic:<id>", "club_pass",
 "free_kick_refill:<YYYY-MM-DD>", "agent_license", "streak_save:<saved days>",
 "magic_run:<mode>:<YYYY-MM-DD>", "magic_retry:<run_id>", "magic_pack:1", "magic_heal:1",
 "lucky_board:1", "mascot_species:<id>", "mascot_food:<id>", "mascot_outfit:<id>",
-"mascot_background:<id>", "card_unbind:<user_card_id>", "pigball_match:1", "range_run:1", "zverobol_match:1", "arcade_match:1",
+"mascot_background:<id>", "card_unbind:<user_card_id>", "pigball_match:1", "range_run:1", "zverobol_match:1", "arcade_match:1", "beach_match:1",
 "pigball_arena:<code>", "pigball_kick:1", "pigball_breed:<code>" (or "pigball_breed:gang"), "pigball_skin:<code>"."""
 import secrets
 from datetime import date
@@ -61,6 +61,7 @@ LABELS = {
     "range_run": "Мимолёт: ещё заход",
     "zverobol_match": "Зверобол: ещё матч",
     "arcade_match": "Аркада 4 на 4: ещё матч",
+    "beach_match": "Пляжный футбол: ещё матч",
     "magic_retry": "Мяч и Магия: второй шанс",
     "magic_pack": "Мяч и Магия: магический пак",
     "magic_heal": "Мяч и Магия: лечение раненых",
@@ -228,6 +229,10 @@ async def validate(db: AsyncSession, invoice: StarsInvoice) -> tuple[bool, str]:
         from app.services import arcade_service
 
         return await arcade_service.validate_extra_stars(db, invoice.stars_amount)
+    if kind == "beach_match":
+        from app.services import beach_service
+
+        return await beach_service.validate_extra_stars(db, invoice.stars_amount)
     if kind == "magic_retry":
         from app.services import magic_service
 
@@ -375,6 +380,10 @@ async def deliver(
         from app.services import arcade_service
 
         return await arcade_service.deliver_extra_stars(db, user)
+    if kind == "beach_match":
+        from app.services import beach_service
+
+        return await beach_service.deliver_extra_stars(db, user)
     if kind == "magic_retry":
         from app.services import magic_service
 

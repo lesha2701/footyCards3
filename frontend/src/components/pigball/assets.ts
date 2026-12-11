@@ -61,7 +61,7 @@ const LOCOMOTION: Record<string, string> = {
 };
 
 /** `scale`: drawn this size, so that he stands as tall as the footballer. */
-type Players = { near: Merged; far: Merged; map: THREE.Texture | null; hairMap: THREE.Texture | null; hq: boolean; scale?: number };
+export type Players = { near: Merged; far: Merged; map: THREE.Texture | null; hairMap: THREE.Texture | null; hq: boolean; scale?: number };
 
 export type MatchAssets = {
   near: Merged;
@@ -196,6 +196,18 @@ async function loadBreeds(assets: MatchAssets, breeds: readonly Breed[]): Promis
   const files = await Promise.all(wanted.map((b) => loader.loadAsync(BREED_URLS[b]!).catch((): GLTF | null => null)));
   await breathe();
   wanted.forEach((b, i) => { assets.breeds[b] = meshy(files[i]); });
+}
+
+/** Another mode's own Meshy footballer (a file put on the same skeleton), once the base is loaded. */
+const extra = new Map<string, Promise<Players | null>>();
+export function loadMeshyPlayers(url: string): Promise<Players | null> {
+  let p = extra.get(url);
+  if (!p) {
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    p = loader.loadAsync(url).then((g) => meshy(g), (): Players | null => null);
+    extra.set(url, p);
+  }
+  return p;
 }
 
 /** Once a session (a failed attempt can be retried), then the players of these breeds. */

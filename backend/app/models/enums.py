@@ -347,6 +347,7 @@ class GameType(str, enum.Enum):
     target_range = "target_range"
     zverobol = "zverobol"
     arcade = "arcade"
+    beach = "beach"
 
 
 class GameSessionStatus(str, enum.Enum):

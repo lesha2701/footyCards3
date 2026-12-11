@@ -345,6 +345,78 @@ export async function finishArcade(sessionId: number): Promise<ArcadeFinish> {
   return data;
 }
 
+// --- «Пляжный футбол» ---
+
+export async function startBeach(): Promise<{ session_id: number; bonus: boolean }> {
+  const { data } = await api.post<{ session_id: number; bonus: boolean }>("/games/beach/start");
+  return data;
+}
+
+export type BeachFinish = { reward_coins: number; new_balance: number; daily_cap_reached: boolean; bonus_matches: number };
+
+/** «Пляжный футбол»: rewarded matches left today / this hour, bought ones, the price of one more. */
+export type BeachStatus = {
+  daily_limit: number; daily_left: number; hourly_limit: number; hourly_left: number;
+  retry_after_seconds: number; bonus_matches: number; extra_stars: number; match_coins: number;
+};
+
+export async function fetchBeachStatus(): Promise<BeachStatus> {
+  const { data } = await api.get<BeachStatus>("/games/beach/status");
+  return data;
+}
+
+/** One more rewarded match: a Telegram Stars invoice (pay via payShopWithStars). */
+export async function createBeachStarsInvoice(): Promise<StarsInvoiceCreate> {
+  const { data } = await api.post<StarsInvoiceCreate>("/games/beach/stars-invoice");
+  return data;
+}
+
+export async function finishBeach(sessionId: number): Promise<BeachFinish> {
+  const { data } = await api.post<BeachFinish>(`/games/beach/${sessionId}/finish`);
+  return data;
+}
+
+// --- «Пляжный ЧМ» ---
+
+export type BeachCupTeam = { code: string; name: string; group: string; rating: number };
+export type BeachCupResult = { stage: string; a: string; b: string; ga: number; gb: number; how: "reg" | "et" | "pen"; w: string; mine?: boolean };
+export type BeachCupRow = { code: string; p: number; w: number; l: number; gf: number; ga: number; pts: number };
+export type BeachCupView = {
+  id: number; team: string; status: "active" | "done"; place: number | null; reward_coins: number;
+  stage: string; champion: string | null;
+  groups: { name: string; table: BeachCupRow[] }[];
+  results: BeachCupResult[];
+  ties: Partial<Record<"QF" | "SF" | "F", [string, string][]>>;
+  next: { stage: string; stage_name: string; opp: string; rating: number; opp_rating: number } | null;
+  pending: boolean;
+};
+export type BeachCup = {
+  teams: BeachCupTeam[]; prizes: { first: number; second: number; other: number };
+  can_start: boolean; next_week_at: string; cup: BeachCupView | null; new_balance?: number | null;
+};
+export type BeachCupMatch = { stage: string; stage_name: string; team: string; opp: string; seed: number; rating: number; opp_rating: number; knockout: boolean };
+
+export async function fetchBeachCup(): Promise<BeachCup> {
+  const { data } = await api.get<BeachCup>("/games/beach-cup");
+  return data;
+}
+
+export async function startBeachCup(team: string): Promise<BeachCup> {
+  const { data } = await api.post<BeachCup>("/games/beach-cup/start", { team });
+  return data;
+}
+
+/** The next match of the cup (one opened and walked out of is lost 0:3 first). */
+export async function openBeachCupMatch(): Promise<BeachCupMatch> {
+  const { data } = await api.post<BeachCupMatch>("/games/beach-cup/match");
+  return data;
+}
+
+export async function finishBeachCupMatch(r: { goals_for: number; goals_against: number; how: "reg" | "et" | "pen"; won: boolean }): Promise<BeachCup> {
+  const { data } = await api.post<BeachCup>("/games/beach-cup/match/finish", r);
+  return data;
+}
+
 // --- «Ферги Тайм» ---
 
 export type FergieStart = { session_id: number; kicks?: number; league_stage?: number | null; trial?: string | null };

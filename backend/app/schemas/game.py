@@ -393,6 +393,7 @@ class GameLimitsOut(BaseModel):
     target_range: int = 0
     zverobol: int = 0
     arcade: int = 0
+    beach: int = 0
     lucky_board: int = 0
     lucky_board_hourly_limit: int = 0
     # When a game's hourly cap is used up: the moment it frees up again
@@ -714,6 +715,31 @@ class ArcadeFinishOut(BaseModel):
     bonus_matches: int = 0
 
 
+class BeachStatusOut(BaseModel):
+    """Rewarded matches left: today, this hour, bought; what one pays and costs."""
+    daily_limit: int
+    daily_left: int
+    hourly_limit: int
+    hourly_left: int
+    retry_after_seconds: int
+    match_coins: int
+    bonus_matches: int
+    extra_stars: int
+
+
+class BeachStartOut(BaseModel):
+    session_id: int
+    # This match is paid for out of the bought ones.
+    bonus: bool = False
+
+
+class BeachFinishOut(BaseModel):
+    reward_coins: int
+    new_balance: int
+    daily_cap_reached: bool
+    bonus_matches: int = 0
+
+
 # --- «Замес» ---
 
 class ZamesInfoOut(BaseModel):
@@ -786,3 +812,35 @@ class PairsFlipOut(BaseModel):
 class PairsClaimOut(BaseModel):
     reward_coins: int
     new_balance: int
+
+
+class BeachCupOut(BaseModel):
+    """«Пляжный ЧМ»: the teams, the prizes, whether a new cup can start this week, the cup (beach_cup_service.view)."""
+    teams: list[dict]
+    prizes: dict
+    can_start: bool
+    next_week_at: datetime
+    cup: Optional[dict] = None
+    new_balance: Optional[int] = None
+
+
+class BeachCupStartIn(BaseModel):
+    team: str = Field(min_length=3, max_length=3)
+
+
+class BeachCupMatchOut(BaseModel):
+    stage: str
+    stage_name: str
+    team: str
+    opp: str
+    seed: int
+    rating: float
+    opp_rating: float
+    knockout: bool
+
+
+class BeachCupFinishIn(BaseModel):
+    goals_for: int = Field(ge=0, le=40)
+    goals_against: int = Field(ge=0, le=40)
+    how: str
+    won: bool

@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import section_time_service
 from app.core.timeutil import app_timezone, ensure_aware, local_today
+from app.models.beach_cup import BeachCup
 from app.models.blackjack import BlackjackMatch
 from app.models.career import CareerParticipant
 from app.models.game import GameSession
@@ -63,6 +64,7 @@ GAME_TYPE_LABELS: dict[str, str] = {
     "zames": "Замес",
     "zverobol": "Зверобол",
     "arcade": "Аркада 4 на 4",
+    "beach": "Пляжный футбол",
     "target_range": "Мимолёт",
     "club_sequence": "Клубные мини-игры",
     "club_missing_item": "Клубные мини-игры",
@@ -125,6 +127,7 @@ MODE_SOURCES: tuple[_Source, ...] = (
     _Source("player_career", "Карьера игрока (сезоны)", PlayerCareerSeason, PlayerCareerSeason.created_at, (PlayerCareerSeason.user_id,)),
     _Source("manager", "Менеджер (клубы)", ManagerClub, ManagerClub.created_at, (ManagerClub.owner_id,)),
     _Source("wheel", "Колесо фортуны", WheelSpin, WheelSpin.created_at, (WheelSpin.user_id,)),
+    _Source("beach_cup", "Пляжный футбол: ЧМ", BeachCup, BeachCup.created_at, (BeachCup.user_id,)),
 )
 
 

@@ -664,6 +664,13 @@ export interface GameConfig {
   arcade_daily_limit: number;
   arcade_hourly_limit: number;
   arcade_extra_stars: number;
+  beach_match_coins: number;
+  beach_daily_limit: number;
+  beach_hourly_limit: number;
+  beach_extra_stars: number;
+  beach_cup_prize_first: number;
+  beach_cup_prize_second: number;
+  beach_cup_prize_other: number;
   zames_base_coins: number;
   zames_wave_coins: number;
   zames_max_waves: number;

@@ -703,6 +703,13 @@ class GameConfigOut(BaseModel):
     arcade_daily_limit: int = 5
     arcade_hourly_limit: int = 2
     arcade_extra_stars: int = 1
+    beach_match_coins: int = 150
+    beach_daily_limit: int = 5
+    beach_hourly_limit: int = 2
+    beach_extra_stars: int = 1
+    beach_cup_prize_first: int = 2000
+    beach_cup_prize_second: int = 1000
+    beach_cup_prize_other: int = 500
     pairs_daily_limit: int
     pairs_reward_perfect: int
     pairs_reward_min: int
@@ -1705,6 +1712,13 @@ class GameConfigUpdate(BaseModel):
     arcade_daily_limit: Optional[int] = Field(default=None, ge=0)
     arcade_hourly_limit: Optional[int] = Field(default=None, ge=0)
     arcade_extra_stars: Optional[int] = Field(default=None, ge=1)
+    beach_match_coins: Optional[int] = Field(default=None, ge=0)
+    beach_daily_limit: Optional[int] = Field(default=None, ge=0)
+    beach_hourly_limit: Optional[int] = Field(default=None, ge=0)
+    beach_extra_stars: Optional[int] = Field(default=None, ge=1)
+    beach_cup_prize_first: Optional[int] = Field(default=None, ge=0)
+    beach_cup_prize_second: Optional[int] = Field(default=None, ge=0)
+    beach_cup_prize_other: Optional[int] = Field(default=None, ge=0)
     pairs_daily_limit: Optional[int] = Field(default=None, ge=0)
     pairs_reward_perfect: Optional[int] = Field(default=None, ge=0)
     pairs_reward_min: Optional[int] = Field(default=None, ge=0)

@@ -1349,6 +1349,22 @@ export default function AdminGamesPage() {
               {field("arcade_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
             </div>
           </AdminSection>
+          <AdminSection title="Пляжный футбол" group="Игры и режимы">
+            <p className="mb-3 text-xs text-slate-500">
+              Пятеро на пятеро с вратарями на песке. Матч идёт на телефоне, счёт сервер не видит: плата одна и та же за
+              любой матч, сыгранный до конца. «Пляжный ЧМ» — раз в неделю, приз платится, когда турнир для игрока
+              закончился.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              {field("beach_match_coins", "Монет за матч")}
+              {field("beach_daily_limit", "Наградных матчей в день")}
+              {field("beach_hourly_limit", "Наградных матчей в час")}
+              {field("beach_extra_stars", "Ещё наградный матч, звёзд (без лимита покупок)")}
+              {field("beach_cup_prize_first", "ЧМ: приз чемпиону, монет")}
+              {field("beach_cup_prize_second", "ЧМ: приз финалисту, монет")}
+              {field("beach_cup_prize_other", "ЧМ: приз за любое другое место, монет")}
+            </div>
+          </AdminSection>
           <AdminSection title="Замес" group="Игры и режимы">
             <p className="mb-3 text-xs text-slate-500">
               Драка идёт на телефоне. Платим базу плюс монеты за каждую зачищенную волну; волн засчитываем не больше,
