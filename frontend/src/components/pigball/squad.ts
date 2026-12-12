@@ -119,8 +119,16 @@ ${SHIRT_NUMBER_GLSL}` + sh.fragmentShader).replace(
        if (vMcFlat > .5) diffuseColor.rgb = vMcTint * .82;
        diffuseColor.rgb = mix(diffuseColor.rgb, vMcShirt.y > .5 ? ${SHIRT_INK_LIGHT} : ${SHIRT_INK_DARK}, shirtInk(vMapUv, vMcShirt.x));`,
     );
+    // The nicer look: a touch more colour (no edge light: it powdered them white).
+    if (NICE) sh.fragmentShader = sh.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `outgoingLight = mix(vec3(dot(outgoingLight, vec3(.299, .587, .114))), outgoingLight, 1.15);
+       #include <opaque_fragment>`,
+    );
   };
-  mat.customProgramCacheKey = () => (cartoon ? "pigball-player" : `pigball-footballer-${hairGain}`);
+  mat.customProgramCacheKey = () => (cartoon ? "pigball-player" : `pigball-footballer-${hairGain}`) + (NICE ? "-nice2" : "");
+  // Sharper texture on the slanting view of the pitch.
+  if (map) map.anisotropy = Math.max(map.anisotropy, 8);
   const mesh = new THREE.InstancedMesh(geo, mat, PEOPLE);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;
@@ -141,6 +149,9 @@ const tint = (s: string, k = 1) => new THREE.Color(s).multiplyScalar(k);
 const skinTone = (s: string) => new THREE.Color(s);
 /** A footballer's skin is painted on the texture already: only part of the tone goes on. */
 const humanTone = (s: string) => new THREE.Color(s).lerp(new THREE.Color("#ffffff"), 0.4);
+
+/** The players' nicer look (an edge light, more colour); `?look=old` on the dev stand: the plain one, to compare. */
+const NICE = !(import.meta.env.DEV && typeof location !== "undefined" && /[?&]look=old/.test(location.search));
 
 /** `cartoon`: the old pig built onto the footballer (flat skin), not a Meshy model. */
 export function makeSquad(near: Merged, far: Merged, baked: Baked, map: THREE.Texture | null, hairMap: THREE.Texture | null, looks: Look[], breed: Breed = "pigs", cartoon = breed === "pigs", size = 1): Squad {

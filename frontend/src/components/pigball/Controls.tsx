@@ -13,6 +13,7 @@ import { STICK_SPRINT, Stick } from "@/lib/oneOnOne/gesture";
 import { haptic } from "@/lib/telegram";
 
 import { CHARGE_FULL_MS, LOFT_MS, type Hud, type MatchGame } from "./game";
+import { BRAND_FONT, FLOODLIGHT, HUD_SKIN, SLOT_TINT, TOON_FONT } from "./hudSkin";
 
 /** Maps a touch to the landscape box, whichever way the screen really is. */
 export type ToBox = (x: number, y: number) => { x: number; y: number };
@@ -24,7 +25,7 @@ const LIME = "#c6e63a";
 /** Holding «Удар» this long (ms) is the hardest shot. */
 const CHARGE_MS = CHARGE_FULL_MS;
 
-type Slot = "big" | "small" | "trick" | "super" | "cross" | "punch" | "tomato" | "snowball" | "boot";
+type Slot = "big" | "small" | "trick" | "super" | "cross" | "punch" | "tomato" | "snowball" | "boot" | "fart";
 const SIDE_SLOT = { right: 18 + BIG + 14, bottom: 18 + SMALL + 14, size: SMALL };
 const FAR_SLOT = { right: 18 + BIG + 10 + SMALL + 10, bottom: 18, size: SMALL };
 const PLACE: Record<Slot, { right: number; bottom: number; size: number }> = {
@@ -40,6 +41,8 @@ const PLACE: Record<Slot, { right: number; bottom: number; size: number }> = {
   snowball: { right: 18 + BIG + 10 + (SMALL + 10) * 2, bottom: 18, size: SMALL },
   // «Удар с ноги», bought: beside the punch.
   boot: { right: 18 + BIG + 10 + SMALL + 14, bottom: 18 + SMALL + 14, size: SMALL },
+  // «Пук»: the hippo's super-to-be, no button of its own for now (too many buttons).
+  fart: { right: 27, bottom: 24 + BIG + 12 + SMALL + 10, size: SMALL },
 };
 
 const face = (bg: string, dim = false): CSSProperties => ({
@@ -47,6 +50,44 @@ const face = (bg: string, dim = false): CSSProperties => ({
   color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", whiteSpace: "pre-line", fontSize: 10.5, fontWeight: 800, textAlign: "center", lineHeight: 1.1,
   boxShadow: "0 2px 10px rgba(0,0,0,.45)", textShadow: "0 1px 2px rgba(0,0,0,.9)", pointerEvents: "none",
 });
+/** A button in the chosen look (`?ui=` on the dev stand, `hudSkin.ts`). Every one see-through, so
+ * the play shows under the thumbs; the colour fills `backgroundColor` (the super's charge draws over
+ * it as a `backgroundImage`). */
+const skinFace = (tint: string, dim = false): CSSProperties => {
+  const t = SLOT_TINT[tint] ?? SLOT_TINT.small;
+  const base: CSSProperties = {
+    position: "absolute", display: "flex", alignItems: "center", justifyContent: "center", whiteSpace: "pre-line", textAlign: "center",
+    lineHeight: 1.05, pointerEvents: "none", opacity: dim ? 0.5 : 1, borderRadius: "50%",
+  };
+  switch (HUD_SKIN) {
+    // «Телетрансляция»: dark glass ringed in its colour.
+    case "tv": return { ...base, border: `2px solid ${t.fill}`, backgroundColor: "rgba(8,18,32,.45)", color: "#fff",
+      fontSize: 10, fontWeight: 600, letterSpacing: ".06em", textTransform: "uppercase", boxShadow: "0 2px 8px rgba(0,0,0,.25)" };
+    // «VICTOR FC»: the app's own look — night-dark discs, the floodlight rim (cyan → green → lime), Manrope.
+    case "brand": return { ...base, border: "2px solid transparent", color: "#fff", fontFamily: BRAND_FONT, fontSize: 10.5, fontWeight: 800,
+      backgroundColor: "transparent", backgroundImage: `linear-gradient(rgba(11,11,20,.55), rgba(11,11,20,.55)), ${tint === "big" ? FLOODLIGHT : `linear-gradient(${t.fill}, ${t.fill})`}`,
+      backgroundOrigin: "border-box", backgroundClip: "padding-box, border-box", boxShadow: tint === "big" ? "0 0 12px rgba(62,209,126,.45)" : "0 2px 8px rgba(0,0,0,.3)" };
+    // «VICTOR FC · эмблемы»: the app's look gone see-through — a faint night tint, a thin
+    // floodlight rim, the label in Manrope.
+    case "emblem": return { ...base, border: "1.5px solid transparent", color: "#fff", fontFamily: BRAND_FONT, fontSize: 10.5, fontWeight: 800,
+      backgroundColor: "transparent", backgroundImage: `linear-gradient(rgba(11,11,20,.22), rgba(11,11,20,.22)), ${tint === "big" ? FLOODLIGHT : `linear-gradient(${t.fill}cc, ${t.fill}cc)`}`,
+      backgroundOrigin: "border-box", backgroundClip: "padding-box, border-box", textShadow: "0 1px 3px rgba(0,0,0,.85)" };
+    // «Призрак»: no fill at all — a white ring, a short coloured arc of the button's colour
+    // underneath, the word in white with a shadow; the pitch shows straight through.
+    case "ghost": return { ...base, border: "2px solid rgba(255,255,255,.75)", backgroundColor: "rgba(255,255,255,.06)", color: "#fff",
+      fontSize: 10.5, fontWeight: 800, letterSpacing: ".03em", textShadow: "0 1px 3px rgba(0,0,0,.9)",
+      boxShadow: `inset 0 -4px 0 ${t.fill}b3, 0 0 6px rgba(0,0,0,.25)` };
+    // «Объём»: half-3D beads — the colour see-through, deeper towards the edge, a shade underneath
+    // inside, a see-through rim, a shadow on the pitch (no white glare).
+    case "orb": return { ...base, border: "2px solid rgba(255,255,255,.3)", color: "#fff", fontSize: 10.5, fontWeight: 800,
+      textShadow: "0 1px 3px rgba(0,0,0,.85)", backgroundColor: "transparent",
+      backgroundImage: `radial-gradient(circle at 50% 35%, ${t.fill}59 0, ${t.fill}73 60%, ${t.fill}8c 100%)`,
+      boxShadow: "inset 0 -6px 10px rgba(0,0,0,.3), 0 5px 12px rgba(0,0,0,.3)" };
+    // «Мультик»: chunky outlined buttons on their own shadow, the colour see-through.
+    default: return { ...base, border: `3px solid ${t.edge}`, backgroundColor: t.fill + "a6", color: t.ink ?? "#fff",
+      fontFamily: TOON_FONT, fontSize: 12, fontWeight: 800, boxShadow: `0 4px 0 ${t.edge}`, textShadow: t.ink ? "none" : `0 1px 0 ${t.edge}` };
+  }
+};
 const DARK = "rgba(0,0,0,.55)";
 const PINK = "rgba(255,92,138,.85)";
 
@@ -113,7 +154,7 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
   const fire = (slot: Slot, heldMs: number) => {
     const a = now.current.attack && !now.current.keeper;
     haptic("light");
-    if (now.current.keeper) game.act(slot === "big" ? { k: "shot", power: 1 } : { k: "pass" });
+    if (now.current.keeper) game.act(slot === "big" ? { k: "shot", power: Math.min(1, heldMs / CHARGE_MS) } : { k: "pass" });
     else if (slot === "big") game.act(a ? { k: "shot", power: Math.min(1, heldMs / CHARGE_MS) } : { k: "tackle" });
     else if (slot === "small") game.act(a ? { k: "pass", loft: heldMs > LOFT_MS } : { k: "switch" });
     else if (slot === "trick") { if (a) game.act({ k: "feint" }); else game.chase = true; }
@@ -121,6 +162,7 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
     else if (slot === "cross") game.act({ k: "pass", loft: true });
     else if (slot === "punch" && now.current.fists > 0) game.act({ k: "punch" });
     else if (slot === "tomato" && now.current.ammo > 0) game.act({ k: "tomato" });
+    else if (slot === "fart" && now.current.farts > 0) game.act({ k: "fart" });
     else if (slot === "snowball" && now.current.snowballs > 0) game.act({ k: "snowball" });
     else if (slot === "boot" && now.current.boots > 0) { haptic("medium"); game.act({ k: "boot" }); }
   };
@@ -136,7 +178,8 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
       fingers.current.set(e.pointerId, slot);
       // The shot and the pass go when let go (held: harder / lofted); the rest at once.
       const a = now.current.attack && !now.current.keeper;
-      if (a && (slot === "big" || slot === "small")) { held.current = { slot, at: performance.now() }; requestAnimationFrame(drawCharge); }
+      // Our keeper's «Выбить» charges too: held longer, kicked further.
+      if ((a && (slot === "big" || slot === "small")) || (now.current.keeper && slot === "big")) { held.current = { slot, at: performance.now() }; requestAnimationFrame(drawCharge); }
       else fire(slot, 0);
       return;
     }
@@ -167,9 +210,10 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
 
   // The button the computer just pressed for us (playing by itself): lit up a moment.
   const lit = (slot: Slot): CSSProperties => (hud.flash === slot ? { transform: "scale(1.18)", borderColor: "#fff", boxShadow: "0 0 14px 4px rgba(255,255,255,.75)", transition: "transform .08s" } : { transition: "transform .2s" });
-  const btn = (slot: Slot, label: string, bg = DARK, dim = false) => {
+  const btn = (slot: Slot, label: string, bg = DARK, dim = false, tint: string = slot) => {
     const p = PLACE[slot];
-    return <div style={{ ...face(bg, dim), right: p.right, bottom: p.bottom, width: p.size, height: p.size, ...lit(slot) }}>{label}</div>;
+    const look = HUD_SKIN === "classic" ? face(bg, dim) : skinFace(tint, dim);
+    return <div style={{ ...look, right: p.right, bottom: p.bottom, width: p.size, height: p.size, ...lit(slot) }}>{label}</div>;
   };
 
   return (
@@ -178,17 +222,21 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
       <div ref={knob} style={{ position: "absolute", left: 0, top: 0, width: 40, height: 40, borderRadius: "50%", background: "rgba(255,255,255,.85)", opacity: 0, pointerEvents: "none" }} />
       {btn("big", keeper ? "Выбить" : attack ? "Удар" : "Отбор", PINK)}
       {btn("small", keeper ? "Бросок" : attack ? "Пас" : "Сменить")}
-      {!keeper && btn("trick", attack ? "Финт" : "Прес-\nсинг", attack ? DARK : "rgba(30,110,220,.8)")}
+      {!keeper && btn("trick", attack ? "Финт" : "Прес-\nсинг", attack ? DARK : "rgba(30,110,220,.8)", false, attack ? "trick" : "press")}
       {attack && btn("cross", "Навес", "rgba(40,150,190,.8)")}
-      {defence && !chainD && btn("punch", `👊\n${hud.fists}`, "rgba(150,60,30,.85)", hud.fists === 0)}
+      {defence && !chainD && btn("punch", `${hud.bat ? "🏏" : "👊"}\n${hud.fists}`, "rgba(150,60,30,.85)", hud.fists === 0)}
       {defence && btn("tomato", `🍅\n${hud.ammo}`, "rgba(190,30,30,.8)", hud.ammo === 0)}
       {defence && hud.snowballs > 0 && btn("snowball", `❄️
 ${hud.snowballs}`, "rgba(70,140,210,.85)")}
       {defence && hud.boots > 0 && btn("boot", `🦵\n${hud.boots}`, "rgba(122,60,255,.85)")}
       {(attack || chainD) && (
-        <div style={{ ...face(ready ? "linear-gradient(135deg, #ff9f1c, #ff3d3d)" : DARK, !ready), right: PLACE.super.right, bottom: PLACE.super.bottom, width: SMALL, height: SMALL,
+        <div style={HUD_SKIN === "classic" ? { ...face(ready ? "linear-gradient(135deg, #ff9f1c, #ff3d3d)" : DARK, !ready), right: PLACE.super.right, bottom: PLACE.super.bottom, width: SMALL, height: SMALL,
           boxShadow: ready ? "0 0 16px 4px rgba(255,120,30,.8)" : face(DARK).boxShadow,
-          backgroundImage: ready ? undefined : `conic-gradient(rgba(255,159,28,.85) ${hud.power * 360}deg, rgba(0,0,0,.55) 0deg)`, ...lit("super") }}>
+          backgroundImage: ready ? undefined : `conic-gradient(rgba(255,159,28,.85) ${hud.power * 360}deg, rgba(0,0,0,.55) 0deg)`, ...lit("super") }
+          : { ...skinFace("super", !ready), right: PLACE.super.right, bottom: PLACE.super.bottom, width: SMALL, height: SMALL,
+            ...(ready ? { backgroundColor: "rgba(255,210,63,.85)", backgroundImage: "none", color: "#3a2a00", opacity: 1 }
+              : { backgroundImage: `conic-gradient(rgba(255,210,63,.55) ${hud.power * 360}deg, transparent 0deg)`, opacity: 1 }),
+            ...lit("super") }}>
           {ready ? (hud.chain ? "ЦЕПЬ" : "СУПЕР") : `${Math.floor(hud.power * 100)}%`}
         </div>
       )}

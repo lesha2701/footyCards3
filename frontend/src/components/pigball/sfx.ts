@@ -93,7 +93,7 @@ function noise(ac: AudioContext, o: { f0: number; f1: number; at?: number; len: 
 
 const NOTE = (n: number) => 440 * 2 ** ((n - 69) / 12);
 
-export type PigSound = "kick" | "hard" | "boing" | "super" | "blown" | "oink" | "goal" | "conceded" | "save" | "post" | "charged" | "foul" | "golden" | "net" | "zigzag" | "meteor" | "pop" | "munch" | "quack" | "crab";
+export type PigSound = "kick" | "hard" | "head" | "fart" | "cough" | "boing" | "super" | "blown" | "oink" | "goal" | "conceded" | "save" | "post" | "charged" | "foul" | "golden" | "net" | "zigzag" | "meteor" | "pop" | "munch" | "quack" | "crab" | "tapGrass" | "tapSand" | "tapSnow";
 
 /** Played by footballers: no squeal after a goal. */
 let oinks = true;
@@ -107,6 +107,37 @@ export function play(name: PigSound, k = 1) {
       // A rubbery «бамс».
       tone(ac, { type: "sine", f0: 210 * k, f1: 70, len: 0.14, vol: 0.5 });
       noise(ac, { f0: 1800, f1: 400, len: 0.06, vol: 0.18 });
+      break;
+    // A foot on the ball, by the ground under it: a crisp «ток» on the grass, a dull «туп» in the
+    // sand, a soft creak in the snow.
+    case "tapGrass":
+      tone(ac, { type: "sine", f0: 330 * k, f1: 140, len: 0.06, vol: 0.09 });
+      noise(ac, { f0: 2600, f1: 900, len: 0.03, vol: 0.05 });
+      break;
+    case "tapSand":
+      tone(ac, { type: "sine", f0: 180 * k, f1: 80, len: 0.07, vol: 0.1 });
+      noise(ac, { f0: 700, f1: 250, len: 0.06, vol: 0.06 });
+      break;
+    case "tapSnow":
+      tone(ac, { type: "sine", f0: 240 * k, f1: 110, len: 0.06, vol: 0.07 });
+      noise(ac, { f0: 3800, f1: 1600, len: 0.08, vol: 0.06, q: 3 });
+      break;
+    // «Пук»: a low wobbly brass «пррр» over a rumble of air.
+    case "fart":
+      tone(ac, { type: "sawtooth", f0: 95, f1: 60, len: 0.55, vol: 0.22, vib: 22 });
+      tone(ac, { type: "square", f0: 70, f1: 48, at: 0.05, len: 0.45, vol: 0.12, vib: 30 });
+      noise(ac, { f0: 400, f1: 120, len: 0.5, vol: 0.2 });
+      break;
+    // Caught in the cloud: «кхе-кхе».
+    case "cough":
+      noise(ac, { f0: 1600, f1: 500, len: 0.12, vol: 0.22 });
+      noise(ac, { f0: 1500, f1: 450, at: 0.2, len: 0.12, vol: 0.18 });
+      break;
+    // The ball off a forehead: a hollow «бумц» and the slap of leather.
+    case "head":
+      tone(ac, { type: "sine", f0: 120 * k, f1: 48, len: 0.18, vol: 0.55 });
+      tone(ac, { type: "triangle", f0: 520 * k, f1: 180, len: 0.07, vol: 0.18 });
+      noise(ac, { f0: 2400, f1: 700, len: 0.05, vol: 0.22 });
       break;
     case "hard":
       tone(ac, { type: "square", f0: 160, f1: 55, len: 0.2, vol: 0.28 });

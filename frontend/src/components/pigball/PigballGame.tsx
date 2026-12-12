@@ -9,6 +9,8 @@ import { loadMatchAssets } from "./assets";
 import { DuelLink, type DuelState } from "./duel";
 import { musicEnabled, setMusicEnabled, startMusic, stopMusic } from "./sfx";
 import Controls from "./Controls";
+import Scoreboard from "./Scoreboard";
+import { HUD_SKIN } from "./hudSkin";
 import { AWAY, CHARGE_FULL_MS as CHARGE_MS, HOME, MatchGame, type GameEnd, type Hud } from "./game";
 import { BREEDS, type Breed } from "./squad";
 import { drawShareCard, featsLine, shareCard } from "./shareCard";
@@ -528,7 +530,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
       if (e.repeat) return;
       game.auto = false;
       const m = game.mode();
-      if (e.code === "KeyD") { if (m === "attack") shotAt = performance.now(); else game.act(m === "keeper" ? { k: "shot", power: 1 } : { k: "tackle" }); }
+      if (e.code === "KeyD") { if (m === "attack" || m === "keeper") shotAt = performance.now(); else game.act({ k: "tackle" }); }
       if (e.code === "KeyS") game.act(m === "defence" ? { k: "switch" } : { k: "pass" });
       if (e.code === "KeyA" && m !== "defence") game.act({ k: "pass", loft: m === "attack" });
       if (e.code === "KeyW") game.act({ k: "super" });
@@ -590,7 +592,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
       }}>
         <canvas ref={canvas} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", touchAction: "none" }} />
 
-        {hud && (
+        {hud && HUD_SKIN === "classic" && (
           <div style={{ position: "absolute", top: 6, left: "50%", transform: "translateX(-50%)", display: "flex", alignItems: "center", borderRadius: 9, overflow: "hidden", fontWeight: 800, fontSize: 13, pointerEvents: "none", boxShadow: "0 1px 6px rgba(0,0,0,.35)" }}>
             <span style={{ padding: "4px 9px", background: HOME.shirt, color: "#3a2200" }}>{labels.homeIcon} {labels.home}</span>
             <span style={{ padding: "4px 10px", background: "#123c6e", fontVariantNumeric: "tabular-nums" }}>{hud.g0} : {hud.g1}</span>
@@ -598,6 +600,7 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
             <span style={{ padding: "4px 9px", background: hud.clock.startsWith("0:") && hud.clock < "0:11" ? "#d6283a" : "rgba(18,40,70,.85)", fontVariantNumeric: "tabular-nums", fontWeight: 700 }}>{hud.clock}</span>
           </div>
         )}
+        {hud && HUD_SKIN !== "classic" && <Scoreboard g0={hud.g0} g1={hud.g1} clock={hud.clock} labels={labels} />}
         {hud?.replay && stage === "play" && (
           <button type="button" onPointerDown={() => gameRef.current?.skipReplay()} style={{ position: "absolute", inset: 0, border: 0, background: "transparent", padding: 0, zIndex: 5 }} aria-label="Пропустить повтор">
             <span style={{ position: "absolute", top: 40, left: 12, padding: "4px 10px", borderRadius: 8, background: "rgba(214,40,58,.85)", color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: 1 }}>⏪ ПОВТОР</span>

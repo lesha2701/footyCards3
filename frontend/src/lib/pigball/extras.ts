@@ -11,8 +11,14 @@
  *   comes off his foot all the same.
  * The server pays a flat fee per match, so none of it may be worth coins.
  */
-import { Act, GRAVITY, HALF_L, HALF_W, HZ, TICK, clamp, dirOf, dist, len, rnd, type MatchState, type Player } from "./core";
+import { Act, BATTERS, GRAVITY, HALF_L, HALF_W, HZ, TICK, clamp, dirOf, dist, len, rnd, type MatchState, type Player } from "./core";
 
+/** «Пук»: each side's a match; a cloud hangs this long (ticks), grows from `GAS_R0` to `GAS_R1` (m),
+ * and a man of theirs who walks into it chokes this long (once a cloud). */
+const FARTS = 3;
+export const GAS_LEN = 210;
+export const GAS_R0 = 0.7, GAS_R1 = 2.1;
+const CHOKE_LEN = 55;
 /** Each side's punches and tomatoes a match. */
 export const FISTS = 2;
 export const TOMATOES = 3;
@@ -32,6 +38,16 @@ const PUNCH_REACH = 1.25;
 /** A punch is swung at a man this near (m). */
 export const PUNCH_FROM = 1.7;
 const DAZED_LEN = 60;
+/** The bat reaches further than a fist, and the man hit lies this long. */
+const BAT_REACH = 1.6;
+export const BAT_DOWN = 140;
+/** The bat's swing: longer than a fist (the wind-up is seen), the hit this tick into it. */
+const BAT_LEN = 30;
+export const BAT_HIT = 16;
+/** The tick of his swing the blow lands on. */
+export const punchHit = (s: MatchState, p: Player) => (batter(s, p) ? BAT_HIT : PUNCH_HIT);
+/** He swings a bat: a batter, or his side has bats. */
+export const batter = (s: MatchState, p: Player) => BATTERS.includes(p.breed) || !!s.bats?.[p.team];
 
 /** The roundhouse: longer and further than a punch, and the man goes down. */
 const ROUND_LEN = 34;
@@ -59,11 +75,20 @@ export const newCritters = (s: MatchState, kicks = 0, snow = false) => {
   s.ammo = [TOMATOES, TOMATOES];
   s.snowballs = snow ? [SNOWBALLS, SNOWBALLS] : [0, 0];
   s.boots = [Math.max(0, Math.floor(kicks)), AI_BOOTS];
+  s.farts = [FARTS, FARTS];
+  s.gas = [];
 };
 
 /** Down, dazed or tripped: the ball comes off his foot and runs on a little. */
 function loseBall(s: MatchState, p: Player) {
   const b = s.ball;
+  // The keeper hit with it in his hands: it spills out of them, a little up and on.
+  if (b.held === p.i) {
+    b.held = -1; b.owner = -1; b.to = -1;
+    b.y = Math.max(b.y, 0.9);
+    b.vx = p.hx * 2.2; b.vz = p.hz * 2.2; b.vy = 2;
+    return;
+  }
   if (b.owner !== p.i) return;
   b.owner = -1;
   b.vx = p.vx * 0.6 + p.hx * 1.5; b.vz = p.vz * 0.6 + p.hz * 1.5;
@@ -74,9 +99,9 @@ function down(s: MatchState, p: Player, act: Act, ticks: number) {
   p.act = act; p.actT = 0; p.actLen = ticks; p.kick = null; p.queue = 0;
 }
 
-/** Can he be knocked over now (not already down, not the keeper with it in his hands). */
-const standing = (s: MatchState, p: Player) =>
-  p.act !== Act.Dazed && p.act !== Act.Slip && p.act !== Act.Knocked && p.act !== Act.Stagger && p.act !== Act.Dive && p.act !== Act.Celebrate && s.ball.held !== p.i;
+/** Can he be knocked over now (not already down; the keeper with it in his hands too — he spills it). */
+const standing = (_s: MatchState, p: Player) =>
+  p.act !== Act.Dazed && p.act !== Act.Slip && p.act !== Act.Knocked && p.act !== Act.Stagger && p.act !== Act.Dive && p.act !== Act.Celebrate;
 
 // --- the chicken and the crab -------------------------------------------------------------------------
 
@@ -180,15 +205,18 @@ export function startPunch(s: MatchState, p: Player): boolean {
     p.hx = dx / d; p.hz = dz / d;
   }
   s.fists[p.team] -= 1;
-  p.act = Act.Punch; p.actT = 0; p.actLen = PUNCH_LEN; p.kick = null;
+  p.act = Act.Punch; p.actT = 0; p.actLen = batter(s, p) ? BAT_LEN : PUNCH_LEN; p.kick = null;
   return true;
 }
 
 export function punchHits(s: MatchState, p: Player) {
-  const o = manInFront(s, p, PUNCH_REACH);
+  const bat = batter(s, p);
+  const o = manInFront(s, p, bat ? BAT_REACH : PUNCH_REACH);
   if (!o) return;
-  down(s, o, Act.Dazed, DAZED_LEN);
-  s.ev.push({ t: "punch", p: p.i, on: o.i });
+  // The bat: across his legs, he goes down (shorter than the boot's knock-down).
+  if (bat) down(s, o, Act.Knocked, BAT_DOWN);
+  else down(s, o, Act.Dazed, DAZED_LEN);
+  s.ev.push({ t: "punch", p: p.i, on: o.i, ...(bat ? { bat: true } : {}) });
 }
 
 /** «Удар с ноги»: turned to the nearest man within reach, a spin and the boot. */
@@ -217,6 +245,40 @@ export function roundhouseHits(s: MatchState, p: Player) {
   down(s, o, Act.Knocked, KNOCK_LEN);
   s.ev.push({ t: "punch", p: p.i, on: o.i, boot: true });
 }
+
+// --- «пук» ---------------------------------------------------------------------------------------------
+
+/** Lets one off: a cloud where he is, a little behind him (it's for whoever's on his heels). */
+export function startFart(s: MatchState, p: Player): boolean {
+  if ((s.farts?.[p.team] ?? 0) <= 0) return false;
+  s.farts[p.team] -= 1;
+  s.gas.push({ x: p.x - p.hx * 0.5, z: p.z - p.hz * 0.5, t: 0, team: p.team, by: p.i, hit: 0 });
+  s.ev.push({ t: "fart", p: p.i });
+  return true;
+}
+
+/** The clouds grow and thin out; a man of theirs inside one chokes (stars, the ball runs on) — once a cloud. */
+export function stepGas(s: MatchState) {
+  if (!s.gas?.length) return;
+  const keep = [];
+  for (const g of s.gas) {
+    g.t += 1;
+    if (g.t > GAS_LEN) continue;
+    keep.push(g);
+    const r = gasRadius(g.t);
+    for (const o of s.players) {
+      if (o.team === g.team || (g.hit & (1 << o.i)) || !standing(s, o)) continue;
+      if (dist(o.x, o.z, g.x, g.z) > r) continue;
+      g.hit |= 1 << o.i;
+      down(s, o, Act.Dazed, CHOKE_LEN);
+      s.ev.push({ t: "gassed", on: o.i });
+    }
+  }
+  s.gas = keep;
+}
+
+/** A cloud's size at `t` ticks: quick to puff out, then slowly wider. */
+export const gasRadius = (t: number) => GAS_R0 + (GAS_R1 - GAS_R0) * Math.min(1, t / 50);
 
 // --- tomatoes ----------------------------------------------------------------------------------------------
 

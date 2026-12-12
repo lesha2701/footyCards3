@@ -9,12 +9,13 @@
 import * as THREE from "three";
 
 import { NET_TILE, netTexture } from "@/components/freeKick3d/textures";
+import { makeSimField } from "./simField";
 import { BOX_D, BOX_HALF, GOAL_H, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH } from "@/lib/pigball/core";
 
 /** Where the sun is (a direction): the shadows on the ground fall from it. */
 export const SUN = new THREE.Vector3(-0.42, 1, 0.34);
 
-export type Arena = "beach" | "mountains" | "snow" | "stadium";
+export type Arena = "beach" | "mountains" | "snow" | "stadium" | "field";
 
 /** The choice on the intro screen: a name, a badge, the button, the loading line and the backdrop. */
 export const ARENAS: { id: Arena; name: string; icon: string; go: string; out: string; bg: string }[] = [
@@ -22,11 +23,15 @@ export const ARENAS: { id: Arena; name: string; icon: string; go: string; out: s
   { id: "mountains", name: "Горы", icon: "🏔️", go: "В горы!", out: "Поросята поднимаются в горы…", bg: "linear-gradient(180deg, #8cc4ee 0%, #d7ecfa 38%, #9fb8a8 39%, #5f8f4a 62%, #4b7a3a 100%)" },
   { id: "snow", name: "Снег", icon: "❄️", go: "На снег!", out: "Поросята надевают шарфы…", bg: "linear-gradient(180deg, #a9c3dc 0%, #e4eef8 44%, #f7fbff 45%, #dde7f3 100%)" },
   { id: "stadium", name: "Стадион", icon: "🏟️", go: "На стадион!", out: "Трибуны заполняются…", bg: "linear-gradient(180deg, #1d3557 0%, #3d5a80 40%, #2f6b3a 41%, #23552d 100%)" },
+  // The asset's training ground (`simField.ts`): on the dev stand only, its files aren't shipped.
+  ...(import.meta.env.DEV ? [{ id: "field" as const, name: "Поле", icon: "⚽", go: "На поле!", out: "Поросята выходят на тренировочное поле…", bg: "linear-gradient(180deg, #9cc8e8 0%, #d9ecf7 42%, #4f8f3a 43%, #3c7a2c 100%)" }] : []),
 ];
 
 const ARENA_KEY = "pigball.arena";
 export const savedArena = (): Arena => {
   try {
+    const q = new URLSearchParams(location.search).get("arena");
+    if (q && ARENAS.some((a) => a.id === q)) return q as Arena;
     const v = localStorage.getItem(ARENA_KEY);
     return ARENAS.some((a) => a.id === v) ? (v as Arena) : "beach";
   } catch { return "beach"; }
@@ -42,6 +47,7 @@ const LIGHT: Record<Arena, Light> = {
   mountains: { sky: "#e4efff", ground: "#5e7a48", hemi: 1.45, sun: "#fff6e8", sunI: 2.6, exposure: 1 },
   snow: { sky: "#eef4ff", ground: "#c9d4e4", hemi: 1.55, sun: "#f3f6ff", sunI: 2.2, exposure: 0.94 },
   stadium: { sky: "#e2e9ff", ground: "#4f6a4c", hemi: 1.35, sun: "#ffffff", sunI: 2.8, exposure: 1.04 },
+  field: { sky: "#e6f0ff", ground: "#5a7a4a", hemi: 1.4, sun: "#fff8ec", sunI: 2.6, exposure: 1 },
 };
 
 /** Where the sand meets the water (z), beyond the far boards. */
@@ -125,6 +131,8 @@ const SKY: Record<Arena, [number, string][]> = {
   mountains: [[0, "#2f6fc4"], [0.32, "#79b0e8"], [0.48, "#d8e9f7"], [0.5, "#e9f0f2"], [0.53, "#7d8f7a"], [1, "#4a5a44"]],
   snow: [[0, "#8fa9c6"], [0.35, "#c3d4e6"], [0.49, "#eef3f9"], [0.5, "#f6f9fd"], [1, "#dfe7f1"]],
   stadium: [[0, "#2d64b8"], [0.32, "#78aee6"], [0.48, "#d6e6f5"], [0.5, "#bfc5c9"], [1, "#5a5f63"]],
+  // No ground below the horizon here: wherever the asset's trees leave a gap it is sky, light down to the haze.
+  field: [[0, "#3f86d8"], [0.3, "#86bdee"], [0.46, "#d4e8f7"], [0.5, "#e6f1fa"], [0.56, "#d4e8f7"], [1, "#b4d2ee"]],
 };
 
 /* -------------------------------------------------------------------- goals */
@@ -152,7 +160,9 @@ const POST = 0.07;
 
 type Net = { uniform: { value: THREE.Vector4 }; force: number; vel: number; y: number; z: number };
 
-/** Posts in bands of the team's colour (white on the stadium's proper goals). */
+/** Posts in bands of the team's colour (white on the stadium's proper goals). They stand where
+ * the engine has them (`POST_R` round centres at x = ±HALF_L, z = ±GOAL_HALF): on the goal line,
+ * just inside the ends of the boards. */
 function goal(side: 1 | -1, group: THREE.Group, tex: THREE.Texture, own: Own, arena: Arena): Net {
   const g = new THREE.Group();
   g.position.x = side * HALF_L;
@@ -165,24 +175,57 @@ function goal(side: 1 | -1, group: THREE.Group, tex: THREE.Texture, own: Own, ar
     for (let k = 0; k < bands; k++) {
       const seg = (GOAL_H + POST) / bands;
       const m = new THREE.Mesh(tube(seg), k % 2 ? white : band);
-      m.position.set(POST, seg * (k + 0.5), z * (GOAL_HALF + POST));
+      m.position.set(0, seg * (k + 0.5), z * GOAL_HALF);
       g.add(m);
     }
   }
-  const bar = new THREE.Mesh(tube(GOAL_HALF * 2 + POST * 3), band);
+  // The bar from post centre to post centre, the corners rounded off by a ball joint: no pipe end
+  // sticking out past the posts.
+  const bar = new THREE.Mesh(tube(GOAL_HALF * 2), band);
   bar.rotation.x = Math.PI / 2;
-  bar.position.set(POST, GOAL_H + POST, 0);
+  bar.position.set(0, GOAL_H + POST, 0);
   g.add(bar);
+  const joint = own(new THREE.SphereGeometry(POST, 12, 8));
+  for (const z of [-1, 1]) {
+    const j = new THREE.Mesh(joint, white);
+    j.position.set(0, GOAL_H + POST, z * GOAL_HALF);
+    g.add(j);
+  }
+  // The frame the net hangs on, as on a real goal: thin tubes along the grass at the sides and
+  // the back, the slanting back stanchions and the top bars from the crossbar's corners to them.
+  const frameMat = own(new THREE.MeshLambertMaterial({ color: "#dfe3e8" }));
+  const thin = POST * 0.45;
+  const rodGeo = own(new THREE.CylinderGeometry(thin, thin, 1, 8));
+  const knotGeo = own(new THREE.SphereGeometry(thin, 8, 6));
+  const up = new THREE.Vector3(0, 1, 0);
+  const rod = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+    const a = new THREE.Vector3(ax, ay, az), b = new THREE.Vector3(bx, by, bz), d = b.clone().sub(a);
+    const m = new THREE.Mesh(rodGeo, frameMat);
+    m.scale.y = d.length();
+    m.quaternion.setFromUnitVectors(up, d.normalize());
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    g.add(m);
+    for (const k of [a, b]) { const n = new THREE.Mesh(knotGeo, frameMat); n.position.copy(k); g.add(n); }
+  };
+  const backTop = NET_DEPTH - 0.5, low = thin;
+  for (const z of [-1, 1]) {
+    const zz = z * GOAL_HALF;
+    rod(POST, low, zz, NET_DEPTH, low, zz);
+    rod(NET_DEPTH, low, zz, backTop, GOAL_H, zz);
+    rod(POST * 0.6, GOAL_H + POST * 0.4, zz, backTop, GOAL_H, zz);
+  }
+  rod(NET_DEPTH, low, -GOAL_HALF, NET_DEPTH, low, GOAL_HALF);
+  rod(backTop, GOAL_H, -GOAL_HALF, backTop, GOAL_H, GOAL_HALF);
   // A little snow on the bar.
   if (arena === "snow") {
     // Along the bar (z), squashed flat and sitting on top of it.
-    const cap = new THREE.Mesh(own(new THREE.CylinderGeometry(POST * 1.2, POST * 1.2, GOAL_HALF * 2 + POST * 2, 10)), own(new THREE.MeshLambertMaterial({ color: "#f7fbff" })));
+    const cap = new THREE.Mesh(own(new THREE.CylinderGeometry(POST * 1.2, POST * 1.2, GOAL_HALF * 2, 10)), own(new THREE.MeshLambertMaterial({ color: "#f7fbff" })));
     cap.rotation.x = Math.PI / 2;
     cap.scale.set(1, 1, 0.6);
-    cap.position.set(POST, GOAL_H + POST * 1.55, 0);
+    cap.position.set(0, GOAL_H + POST * 1.55, 0);
     g.add(cap);
   }
-  const hw = GOAL_HALF + POST;
+  const hw = GOAL_HALF;
   const backProfile = (v: number) => ({ x: NET_DEPTH - v * 0.5, y: v * GOAL_H });
   const sheets = [
     netSheet(hw * 2, GOAL_H, 14, 8, (u, v, o) => { const { x, y } = backProfile(v); o.set(x, y, (u * 2 - 1) * hw); }),
@@ -282,6 +325,7 @@ const SURROUND: Record<Arena, string> = {
     float joint = 1. - smoothstep(.03, .06, min(jd.x, jd.y));
     vec3 conc = vec3(.56, .57, .59) * (.88 + n3 * .12 + n1 * .08) * (1. - joint * .25);
     c = mix(turf, conc, smoothstep(5.5, 6., out_));`,
+  field: "",
 };
 
 /** The pitch's two stripes: mown grass, raked sand on the beach. */
@@ -290,6 +334,7 @@ const GRASS: Record<Arena, [string, string]> = {
   mountains: ["vec3(.09, .36, .08)", "vec3(.12, .43, .10)"],
   snow: ["vec3(.21, .48, .21)", "vec3(.26, .55, .25)"],
   stadium: ["vec3(.17, .50, .19)", "vec3(.23, .61, .25)"],
+  field: ["vec3(.17, .50, .19)", "vec3(.23, .61, .25)"],
 };
 
 /** The ground: the surround of the arena, the striped pitch inside the boards, the lines. */
@@ -326,10 +371,10 @@ float pbLines(vec2 w) {
   vec2 a = abs(w);
   // The goal lines run right through the goal mouths (the box ends on them),
   // the touchlines a little in from the boards.
-  float d = pbBox(a, vec2(0.), vec2(${f3(HALF_L - 0.08)}, ${f3(HALF_W - 0.6)}));
+  float d = pbBox(a, vec2(0.), vec2(${f3(HALF_L - 0.03)}, ${f3(HALF_W - 0.6)}));
   d = min(d, a.y < ${f3(HALF_W - 0.6)} ? a.x : 1e3);
   d = min(d, abs(length(a) - 3.));
-  d = min(d, pbBox(a, vec2(${f3(HALF_L - 0.08 - BOX_D / 2)}, 0.), vec2(${f3(BOX_D / 2)}, ${f3(BOX_HALF)})));
+  d = min(d, pbBox(a, vec2(${f3(HALF_L - 0.03 - BOX_D / 2)}, 0.), vec2(${f3(BOX_D / 2)}, ${f3(BOX_HALF)})));
   return d;
 }
 ` + sh.fragmentShader).replace(
@@ -611,6 +656,7 @@ const BOARD: Record<Arena, { bg: string; ink: string }> = {
   mountains: { bg: "#2e7d3a", ink: "#ffffff" },
   snow: { bg: "#ffffff", ink: "#1d3557" },
   stadium: { bg: "#0f1d33", ink: "#ffffff" },
+  field: { bg: "#1f3d2a", ink: "#ffffff" },
 };
 
 function boardTexture(arena: Arena) {
@@ -709,10 +755,13 @@ type Crowd = { update: (dt: number) => void; cheer: (team: 0 | 1) => void };
  * in them (each team's fans jump when it scores), LED ribbons on the stand
  * fronts, floodlight masts in the corners. */
 function stands(group: THREE.Group, own: Own, people: boolean): Crowd {
-  const R = 11, STEP = 0.85, RISE = 0.42, WALL = 1.1;
-  const seatA = own(new THREE.MeshLambertMaterial({ color: "#2b5fa8" }));
-  const seatB = own(new THREE.MeshLambertMaterial({ color: "#244f8c" }));
-  const wallMat = own(new THREE.MeshLambertMaterial({ color: "#3a3f47" }));
+  // Four rows of fans at the footballers' own scale (FAN): the game on a phone first, the crowd
+  // second. Concrete terraces, not a blue block.
+  const FAN = 1.65;
+  const R = 4, STEP = 0.85 * FAN, RISE = 0.42 * FAN, WALL = 1.1;
+  const seatA = own(new THREE.MeshLambertMaterial({ color: "#9a9ea6" }));
+  const seatB = own(new THREE.MeshLambertMaterial({ color: "#868a92" }));
+  const wallMat = own(new THREE.MeshLambertMaterial({ color: "#5d6168" }));
   const frontMat = own(new THREE.MeshLambertMaterial({ color: "#1b4a26" }));
   const fans: { x: number; y: number; z: number; yaw: number; team: 0 | 1; ph: number }[] = [];
   const r = rng(9);
@@ -727,7 +776,7 @@ function stands(group: THREE.Group, own: Own, people: boolean): Crowd {
       const row = new THREE.Mesh(own(alongX ? new THREE.BoxGeometry(len, hgt, STEP) : new THREE.BoxGeometry(STEP, hgt, len)), k % 2 ? seatB : seatA);
       if (alongX) row.position.set(mid, hgt / 2, d); else row.position.set(d, hgt / 2, mid);
       group.add(row);
-      for (let a = from + 0.35; a < to - 0.3; a += 0.62) {
+      for (let a = from + 0.35 * FAN; a < to - 0.3 * FAN; a += 0.62 * FAN) {
         if (r() < 0.1) continue;
         const x = alongX ? a + (r() - 0.5) * 0.08 : d, z = alongX ? d : a + (r() - 0.5) * 0.08;
         const team: 0 | 1 = x < 0 ? 0 : 1;
@@ -753,27 +802,27 @@ function stands(group: THREE.Group, own: Own, people: boolean): Crowd {
   // The fans, little figures: dark legs, a shirt with arms (down, or up when their team
   // scores), the head of a piglet (pink) or a boar (brown) with ears and a snout.
   const torso = (armsUp: boolean) => {
-    const parts: [THREE.BufferGeometry, number][] = [[new THREE.CapsuleGeometry(0.15, 0.2, 3, 8).scale(1, 1, 0.75).translate(0, 0.5, 0), 1]];
+    const parts: [THREE.BufferGeometry, number][] = [[new THREE.CapsuleGeometry(0.15, 0.2, 2, 6).scale(1, 1, 0.75).translate(0, 0.5, 0), 1]];
     for (const sx of [-1, 1]) {
-      const arm = new THREE.CapsuleGeometry(0.045, 0.24, 2, 6);
+      const arm = new THREE.CapsuleGeometry(0.045, 0.24, 1, 4);
       if (armsUp) arm.rotateZ(sx * -2.75).translate(sx * 0.24, 0.8, 0);
       else arm.rotateZ(sx * 0.22).translate(sx * 0.2, 0.45, 0);
       parts.push([arm, 1]);
     }
     return own(mergeColoured(parts));
   };
-  const legs = own(mergeColoured([-1, 1].map((sx) => [new THREE.CylinderGeometry(0.05, 0.055, 0.32, 6).translate(sx * 0.075, 0.16, 0), 1] as [THREE.BufferGeometry, number])));
+  const legs = own(mergeColoured([-1, 1].map((sx) => [new THREE.CylinderGeometry(0.05, 0.055, 0.32, 4, 1, true).translate(sx * 0.075, 0.16, 0), 1] as [THREE.BufferGeometry, number])));
   // Footballers on the pitch: people in the stands too — a head and a cap of hair.
   const head = own(mergeColoured(people ? [
-    [new THREE.SphereGeometry(0.13, 10, 8).scale(1, 1.12, 1).translate(0, 0.86, 0), 1],
-    [new THREE.SphereGeometry(0.137, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.42).translate(0, 0.875, -0.012), 0.22],
+    [new THREE.SphereGeometry(0.13, 8, 6).scale(1, 1.12, 1).translate(0, 0.86, 0), 1],
+    [new THREE.SphereGeometry(0.137, 8, 3, 0, Math.PI * 2, 0, Math.PI * 0.42).translate(0, 0.875, -0.012), 0.22],
   ] : [
-    [new THREE.SphereGeometry(0.16, 10, 8).translate(0, 0.88, 0), 1],
-    [new THREE.CylinderGeometry(0.08, 0.09, 0.1, 10).rotateX(Math.PI / 2).translate(0, 0.85, 0.16), 0.62],
-    [new THREE.SphereGeometry(0.028, 6, 4).translate(-0.065, 0.95, 0.135), 0.08],
-    [new THREE.SphereGeometry(0.028, 6, 4).translate(0.065, 0.95, 0.135), 0.08],
-    [new THREE.ConeGeometry(0.055, 0.12, 4).rotateZ(0.3).translate(-0.1, 1.02, 0), 0.9],
-    [new THREE.ConeGeometry(0.055, 0.12, 4).rotateZ(-0.3).translate(0.1, 1.02, 0), 0.9],
+    [new THREE.SphereGeometry(0.16, 8, 6).translate(0, 0.88, 0), 1],
+    [new THREE.CylinderGeometry(0.08, 0.09, 0.1, 6).rotateX(Math.PI / 2).translate(0, 0.85, 0.16), 0.62],
+    [new THREE.SphereGeometry(0.028, 4, 2).translate(-0.065, 0.95, 0.135), 0.08],
+    [new THREE.SphereGeometry(0.028, 4, 2).translate(0.065, 0.95, 0.135), 0.08],
+    [new THREE.ConeGeometry(0.055, 0.12, 3).rotateZ(0.3).translate(-0.1, 1.02, 0), 0.9],
+    [new THREE.ConeGeometry(0.055, 0.12, 3).rotateZ(-0.3).translate(0.1, 1.02, 0), 0.9],
   ]));
   const shirtMat = own(new THREE.MeshLambertMaterial({ vertexColors: true }));
   const down = new THREE.InstancedMesh(torso(false), shirtMat, fans.length);
@@ -784,7 +833,7 @@ function stands(group: THREE.Group, own: Own, people: boolean): Crowd {
   const human = ["#f1d2bd", "#c98f68", "#7a4a32"];
   const skins = people ? [human, human] : [["#f4a3b5", "#f7b6c4", "#ee93a8"], ["#7a5638", "#6a4a30", "#8a6444"]];
   const c = new THREE.Color();
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), none = new THREE.Vector3(0, 0, 0);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(FAN, FAN, FAN), none = new THREE.Vector3(0, 0, 0);
   const up = new THREE.Vector3(0, 1, 0);
   const place = (i: number, lift: number, armsUp: boolean) => {
     const f = fans[i];
@@ -805,6 +854,8 @@ function stands(group: THREE.Group, own: Own, people: boolean): Crowd {
   });
   const crowd = [down, upMesh, legMesh, heads];
   for (const im of crowd) { im.frustumCulled = false; group.add(im); }
+  // Arms up only while a side cheers: drawn, the hidden torsos would cost as much as the shown.
+  upMesh.visible = false;
 
   // Floodlight masts in the corners.
   const steel = own(new THREE.MeshLambertMaterial({ color: "#9aa3ad" }));
@@ -825,7 +876,15 @@ function stands(group: THREE.Group, own: Own, people: boolean): Crowd {
     cheer: (team) => { jump[team] = 3; },
     update: (dt) => {
       t += dt;
-      if (jump[0] <= 0 && jump[1] <= 0) return;
+      if (jump[0] <= 0 && jump[1] <= 0) {
+        // The cheer just over: everyone back down, arms down (the arms-up torsos are hidden now).
+        if (!upMesh.visible) return;
+        for (let i = 0; i < fans.length; i++) place(i, 0, false);
+        for (const im of crowd) im.instanceMatrix.needsUpdate = true;
+        upMesh.visible = false;
+        return;
+      }
+      upMesh.visible = true;
       for (let i = 0; i < fans.length; i++) {
         const k = jump[fans[i].team];
         place(i, k > 0 ? Math.abs(Math.sin(t * 9 + fans[i].ph)) * 0.38 * Math.min(1, k) : 0, k > 0);
@@ -846,7 +905,8 @@ export type Stadium = {
   netHit: (end: 1 | -1, y: number, z: number, speed: number) => void;
   /** The ball hit the boards here: they wobble. */
   boardHit: (x: number, z: number, speed: number) => void;
-  update: (dt: number) => void;
+  /** `camera`: for a ground whose look turns with the view («Поле»'s mowing stripes). */
+  update: (dt: number, camera?: THREE.Camera) => void;
   dispose: () => void;
 };
 
@@ -861,7 +921,9 @@ export function makeStadium(arena: Arena = "beach", people = false): Stadium {
 
   const ground = groundMaterial(arena);
   own(ground.mat);
-  add(new THREE.Mesh(own(groundGeometry(arena)), ground.mat));
+  // «Поле»: the asset's own grass and ground instead of ours.
+  const field = arena === "field" ? makeSimField(SUN) : null;
+  if (field) { add(field.group); disposable.push(field); } else add(new THREE.Mesh(own(groundGeometry(arena)), ground.mat));
 
   const netTex = own(netTexture());
   netTex.wrapS = netTex.wrapT = THREE.RepeatWrapping;
@@ -904,7 +966,8 @@ export function makeStadium(arena: Arena = "beach", people = false): Stadium {
   }
   for (const x of [-1, 1]) {
     const xx = x * (HALF_L + BT / 2);
-    for (const [a, b] of [[-HALF_W - BT, -GOAL_HALF - 0.1], [GOAL_HALF + 0.1, HALF_W + BT]]) {
+    // Up to the posts, never through them.
+    for (const [a, b] of [[-HALF_W - BT, -GOAL_HALF - POST - 0.03], [GOAL_HALF + POST + 0.03, HALF_W + BT]]) {
       for (let z = a; z < b - 0.1; z += PIECE) panel(xx, z, xx, Math.min(z + PIECE, b));
     }
   }
@@ -934,7 +997,7 @@ export function makeStadium(arena: Arena = "beach", people = false): Stadium {
 
   // Tall nets behind the goals, on poles (the stadium has its stands there).
   const poleMat = own(new THREE.MeshLambertMaterial({ color: arena === "mountains" ? "#6b4a2c" : arena === "snow" ? "#3a3f4a" : "#d9c7a0" }));
-  if (arena !== "stadium") {
+  if (arena !== "stadium" && arena !== "field") {
     const fence = own(netTex.clone());
     fence.repeat.set((HALF_W * 2) / NET_TILE.w, 4.5 / NET_TILE.h);
     fence.needsUpdate = true;
@@ -1007,8 +1070,9 @@ export function makeStadium(arena: Arena = "beach", people = false): Stadium {
       }
       best.v += Math.min(speed, 25) * 0.05;
     },
-    update: (dt) => {
+    update: (dt, camera) => {
       ground.time.value += dt;
+      if (field && camera) field.update(camera);
       if (snow) snow.value += dt;
       crowd?.update(dt);
       // The garland twinkles: every other bulb dims in turn.
