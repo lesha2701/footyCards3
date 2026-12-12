@@ -127,7 +127,7 @@ const RAINBOW_VY = 6;
 const RAINBOW_V = 4.4;
 /** «Подброс»: the flick's length and its tick, the ball's rise and how much of his run it keeps. */
 const LIFT_LEN = 14;
-const LIFT_AT = 6;
+export const LIFT_AT = 6;
 const LIFT_VY = 5.6;
 /** A juggle: the ball kept up off his foot (knee); reachable at these heights, dropping. */
 const JUGGLE_VY = 4.4;

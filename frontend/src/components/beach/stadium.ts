@@ -157,22 +157,36 @@ function goal(side: 1 | -1, group: THREE.Group, tex: THREE.Texture, own: Own): N
   const g = new THREE.Group();
   g.position.x = side * HALF_L;
   if (side < 0) g.rotation.y = Math.PI;
-  // As on a real beach: round posts and bar meeting at a crisp right angle (the «крестовина»), one tube with no seam,
+  // As on a real beach: round posts and bar welded at a crisp mitred right angle (the «крестовина»):
+  // each tube runs on into the corner and is cut there at 45°, so the joint is one sharp seam,
   // the posts standing on the line (centred on ±GOAL_HALF, as in the engine) — and the frame that holds the net:
   // rods back from the corners, slanted stays down to the sand, a bar along the back on the ground.
   const yellow = own(new THREE.MeshPhongMaterial({ color: "#ffd21f", shininess: 80, specular: "#7a6a30" }));
-  const top = GOAL_H + POST, bend = 0.022;
-  const path = new THREE.CurvePath<THREE.Vector3>();
-  const v = (y: number, z: number) => new THREE.Vector3(0, y, z);
-  path.add(new THREE.LineCurve3(v(-0.05, -GOAL_HALF), v(top - bend, -GOAL_HALF)));
-  path.add(new THREE.QuadraticBezierCurve3(v(top - bend, -GOAL_HALF), v(top, -GOAL_HALF), v(top, -GOAL_HALF + bend)));
-  path.add(new THREE.LineCurve3(v(top, -GOAL_HALF + bend), v(top, GOAL_HALF - bend)));
-  path.add(new THREE.QuadraticBezierCurve3(v(top, GOAL_HALF - bend), v(top, GOAL_HALF), v(top - bend, GOAL_HALF)));
-  path.add(new THREE.LineCurve3(v(top - bend, GOAL_HALF), v(-0.05, GOAL_HALF)));
-  g.add(new THREE.Mesh(own(new THREE.TubeGeometry(path, 400, POST, 24, false)), yellow));
+  const top = GOAL_H + POST;
+  for (const zc of [-GOAL_HALF, GOAL_HALF]) {
+    const sgn = zc > 0 ? 1 : -1;
+    const post = own(new THREE.CylinderGeometry(POST, POST, 1, 32, 1, true).translate(0, 0.5, 0));
+    const at = post.getAttribute("position");
+    for (let k = 0; k < at.count; k++) {
+      const z = at.getZ(k) + zc;
+      at.setY(k, at.getY(k) > 0.5 ? top + sgn * (z - zc) : -0.05);
+    }
+    post.translate(0, 0, zc);
+    post.computeBoundingSphere();
+    g.add(new THREE.Mesh(post, yellow));
+  }
+  const bar = own(new THREE.CylinderGeometry(POST, POST, 1, 32, 1, true).rotateX(Math.PI / 2));
+  const bat = bar.getAttribute("position");
+  for (let k = 0; k < bat.count; k++) {
+    const dy = bat.getY(k), right = bat.getZ(k) > 0;
+    bat.setZ(k, right ? GOAL_HALF + dy : -GOAL_HALF - dy);
+    bat.setY(k, dy + top);
+  }
+  bar.computeBoundingSphere();
+  g.add(new THREE.Mesh(bar, yellow));
   // The back frame: thinner, white, as the net's own.
   const white = own(new THREE.MeshPhongMaterial({ color: "#f2f2ee", shininess: 40 }));
-  const rodGeo = own(new THREE.CylinderGeometry(0.03, 0.03, 1, 12));
+  const rodGeo = own(new THREE.CylinderGeometry(0.035, 0.035, 1, 12));
   const rod = (a: THREE.Vector3, b: THREE.Vector3) => {
     const m = new THREE.Mesh(rodGeo, white);
     m.position.copy(a).add(b).multiplyScalar(0.5);

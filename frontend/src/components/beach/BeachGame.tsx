@@ -257,6 +257,8 @@ export default function BeachGame({ onExit, demo = false, auto = false, flat = s
       held.add(e.code);
       axes();
       if (e.repeat) return;
+      // Any key skips the goal's replay.
+      if (game.replaying) { game.skipReplay(); return; }
       game.auto = false;
       const m = game.mode();
       if (e.code === "KeyD") { if (m === "attack") shotAt = performance.now(); else game.act(m === "keeper" ? { k: "shot", power: 1 } : { k: "tackle" }); }

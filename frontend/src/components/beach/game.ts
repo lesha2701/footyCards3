@@ -6,10 +6,11 @@ import * as THREE from "three";
 
 import { ballGeometry } from "@/components/freeKick3d/textures";
 import type { MatchAssets } from "@/components/pigball/assets";
+import { jointAt } from "@/components/pigball/baked";
 import { play, setOinks, startMusic, stopMusic } from "@/components/pigball/sfx";
 import { whistle } from "@/components/pigball/whistle";
-import { Act, BALL_R, GOAL_H, GOAL_HALF, HALF_L, dirOf, How, HZ, Kick, PEN_SPOT, PLAYERS, Phase, SIDE, TICK, Trick, clamp, clockText, periodText, type MatchEvent, type MatchState, type Setup } from "@/lib/beach/core";
-import { aimedMate, attacking, createMatch, guessingKeeper, setAim, setReady, stepMatch, type Input, type Press } from "@/lib/beach/sim";
+import { Act, BALL_R, PACE, GOAL_H, GOAL_HALF, HALF_L, dirOf, How, HZ, Kick, PEN_SPOT, PLAYERS, Phase, SIDE, TICK, Trick, clamp, clockText, periodText, type MatchEvent, type MatchState, type Setup } from "@/lib/beach/core";
+import { LIFT_AT, aimedMate, attacking, createMatch, guessingKeeper, setAim, setReady, stepMatch, type Input, type Press } from "@/lib/beach/sim";
 import { haptic } from "@/lib/telegram";
 
 import { Anim } from "./anim";
@@ -91,6 +92,10 @@ export type GameHooks = {
 /** A touch over its real size, to be seen on a phone. */
 const BALL_SHOWN = 1.2;
 const NEAR_LOD = 40;
+/** A touch you can feel: over the last ticks before a kick the drawn ball is drawn onto the
+ * striking boot (or the forehead), and after it leaves from there, not from where the engine had it. */
+const MEET_IN = 9;
+const MEET_OUT = 7;
 /** A replay: the last this many ticks before the goal, at this pace, after this much celebration. */
 const REPLAY_TICKS = 170;
 const REPLAY_RATE = 0.4;
@@ -144,6 +149,13 @@ export class MatchGame {
   private readonly stadium: Stadium;
   private readonly squad: Squad;
   private readonly anim: Anim;
+  private readonly baked: MatchAssets["baked"];
+  private readonly size: number;
+  private readonly bones: { right: number; left: number; head: number };
+  private readonly squadAt = new Float32Array(PLAYERS * 2);
+  private readonly meetAt = new THREE.Vector3();
+  private readonly tmpV = new THREE.Vector3();
+  private readonly meeting = { who: -1, x: 0, y: 0, z: 0, k: 0, out: 0 };
   private readonly ball: THREE.Mesh;
   private readonly ballShadow: THREE.Mesh;
   private readonly marker: THREE.Mesh;
@@ -224,6 +236,10 @@ export class MatchGame {
     this.scene.add(this.squad.group);
     setOinks(false);
     this.anim = new Anim(assets.baked, assets.moves, assets.paces, PLAYERS);
+    this.baked = assets.baked;
+    this.size = people.scale ?? 1;
+    const bone = (...re: RegExp[]) => { for (const r of re) { const k = assets.baked.bones.findIndex((n) => r.test(n)); if (k >= 0) return k; } return -1; };
+    this.bones = { right: bone(/RightToe_?Base$/i, /RightFoot$/i), left: bone(/LeftToe_?Base$/i, /LeftFoot$/i), head: bone(/Head$/i) };
 
     // A beach ball: the classic panels in sunny yellow and sea blue.
     const geo = ballGeometry();
@@ -400,7 +416,7 @@ export class MatchGame {
       this.stepReplay(dt);
     } else if (!this.paused) {
       this.stadium.update(dt);
-      this.acc += dt * this.slowmo();
+      this.acc += dt * this.slowmo() * PACE;
       let n = 0;
       while (this.acc >= TICK && n < 6) { this.tick(); this.acc -= TICK; n += 1; }
       if (n === 6) this.acc = Math.min(this.acc, TICK);
@@ -442,6 +458,9 @@ export class MatchGame {
       return this.renderer.domElement.toDataURL("image/jpeg", 0.85);
     } catch { return null; }
   }
+
+  /** A goal's replay on screen (or the celebration before it). */
+  get replaying() { return !!this.replay || (!!this.replayFrames && this.s.phase === Phase.Goal); }
 
   /** A tap on the goal's replay (or the celebration before it): straight on to the kick-off. */
   skipReplay() {
@@ -716,17 +735,76 @@ export class MatchGame {
     for (let i = 0; i < PLAYERS; i++) {
       const p = s.players[i];
       const x = this.px[i] + (p.x - this.px[i]) * alpha, z = this.pz[i] + (p.z - this.pz[i]) * alpha;
-      const turn = shortest(this.yaw[i], Math.atan2(p.hx, p.hz)) * damp(9, dt), most = 10 * dt;
+      // Into a kick he turns at once: the boot meets the ball where he is looking.
+      const quick = p.act === Act.Kick || p.act === Act.Lift;
+      const turn = shortest(this.yaw[i], Math.atan2(p.hx, p.hz)) * damp(quick ? 24 : 9, dt), most = (quick ? 22 : 10) * dt;
       this.yaw[i] += Math.max(-most, Math.min(most, turn));
       const dx = x - this.camera.position.x, dz = z - this.camera.position.z;
       this.squad.set(i, x, 0, z, this.yaw[i], this.anim.pose[i], dx * dx + dz * dz < NEAR_LOD * NEAR_LOD);
+      this.squadAt[i * 2] = x; this.squadAt[i * 2 + 1] = z;
     }
     this.squad.commit();
     const b = s.ball;
-    const bx = this.pb.x + (b.x - this.pb.x) * alpha, by = this.pb.y + (b.y - this.pb.y) * alpha, bz = this.pb.z + (b.z - this.pb.z) * alpha;
+    let bx = this.pb.x + (b.x - this.pb.x) * alpha, by = this.pb.y + (b.y - this.pb.y) * alpha, bz = this.pb.z + (b.z - this.pb.z) * alpha;
+    [bx, by, bz] = this.meet(bx, by, bz, alpha);
     this.placeBall(bx, Math.max(by, BALL_R), bz);
     this.drawSand(dt);
     this.drawMarkers(alpha);
+  }
+
+  /** The ball on the boot (head) that plays it: see MEET_IN. */
+  private meet(bx: number, by: number, bz: number, alpha: number): [number, number, number] {
+    const s = this.s;
+    let who = -1, left = 0, head = false;
+    for (const p of s.players) {
+      if (p.act === Act.Kick && p.kick && s.ball.held !== p.i) {
+        who = p.i; left = p.actLen - p.actT - alpha; head = p.kick.kind === Kick.Header;
+        break;
+      }
+      if (p.act === Act.Lift && p.actT < LIFT_AT) { who = p.i; left = LIFT_AT - p.actT - alpha; break; }
+    }
+    const m = this.meeting;
+    if (who >= 0 && left < MEET_IN && left > -1) {
+      const t = this.contactPoint(who, head, bx, by, bz);
+      const w = clamp(1 - left / MEET_IN, 0, 1), k = w * w * (3 - 2 * w);
+      m.who = who; m.x = t.x; m.y = t.y; m.z = t.z; m.k = k; m.out = 0;
+      return [bx + (t.x - bx) * k, by + (t.y - by) * k, bz + (t.z - bz) * k];
+    }
+    // Just played: it leaves from the boot, the gap closing as it goes.
+    if (m.who >= 0) {
+      // The gap from where it left the boot to where the engine has it, closing.
+      if (m.out === 0) { m.out = s.tick + alpha; m.x -= bx; m.y -= by; m.z -= bz; }
+      const k = m.k * Math.max(0, 1 - (s.tick + alpha - m.out) / MEET_OUT);
+      if (k <= 0) { m.who = -1; return [bx, by, bz]; }
+      return [bx + m.x * k, by + m.y * k, bz + m.z * k];
+    }
+    return [bx, by, bz];
+  }
+
+  /** Where player i's striking boot (or his forehead) is in the drawn pose: the foot nearer the ball. */
+  private contactPoint(i: number, head: boolean, bx: number, by: number, bz: number): THREE.Vector3 {
+    const out = this.meetAt, yaw = this.yaw[i], c = Math.cos(yaw), sn = Math.sin(yaw);
+    const px = this.squadAt[i * 2], pz = this.squadAt[i * 2 + 1];
+    const world = (bone: number, v: THREE.Vector3) => {
+      jointAt(this.baked, this.anim.pose[i], bone, v).multiplyScalar(this.size);
+      return v.set(px + v.x * c + v.z * sn, v.y, pz - v.x * sn + v.z * c);
+    };
+    if (head && this.bones.head >= 0) {
+      world(this.bones.head, out);
+      // The forehead: a little above the joint, in front of the face.
+      return out.set(out.x + Math.sin(yaw) * 0.12, out.y + 0.12, out.z + Math.cos(yaw) * 0.12);
+    }
+    let best = Infinity;
+    for (const bone of [this.bones.right, this.bones.left]) {
+      if (bone < 0) continue;
+      world(bone, this.tmpV);
+      const d = (this.tmpV.x - bx) ** 2 + (this.tmpV.y - by) ** 2 + (this.tmpV.z - bz) ** 2;
+      if (d < best) { best = d; out.copy(this.tmpV); }
+    }
+    if (best === Infinity) return out.set(bx, by, bz);
+    // The ball sits on the instep, not inside the boot.
+    out.y = Math.max(out.y + BALL_R * 0.6, BALL_R);
+    return out;
   }
 
   /** On the sand it turns by how far it went; in the air it keeps its spin. */

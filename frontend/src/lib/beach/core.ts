@@ -31,10 +31,13 @@ export const POST_R = 0.07;
 
 /** One period: a match of 90 seconds, no halves, the clock shows the real time. */
 export const PERIODS = 1;
-export const PERIOD_SECONDS = 90;
+/** The game runs a touch slower than real time (the frame loop feeds it PACE of each second);
+ * the clock still shows real seconds: 76.5 s of play are 90 s on the screen. */
+export const PACE = 0.85;
+export const PERIOD_SECONDS = 90 * PACE;
 export const PERIOD_MINUTES = 1.5;
 /** Level at the whistle: extra time with a golden goal (30 seconds), then penalties. */
-export const EXTRA_SECONDS = 30;
+export const EXTRA_SECONDS = 30 * PACE;
 export const EXTRA_MINUTES = 0.5;
 /** The shoot-out: this many each, then sudden death. */
 export const SHOOTOUT_KICKS = 3;
