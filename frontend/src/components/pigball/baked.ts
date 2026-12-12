@@ -8,6 +8,11 @@ import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
 export const BAKE_FPS = 30;
+/** Contact times (s) of clips swapped in at load (the AA Soccer pack's strikes): they win over the moves' own timings. */
+export const CLIP_CONTACT: Record<string, number> = {};
+/** The stretch (s) of a clip swapped in at load that its act is fitted to: a slide's plant to on his
+ * feet, a dive's take-off (and its end). */
+export const CLIP_SPAN: Record<string, [number, number]> = {};
 
 export type Merged = {
   pos: Float32Array;
@@ -19,13 +24,17 @@ export type Merged = {
 };
 
 /** `contact`: for a carrying loop, the time (s) his touching foot meets the ball. */
-export type ClipRow = { first: number; count: number; duration: number; contact?: number };
+export type ClipRow = { first: number; count: number; duration: number; contact?: number; contact2?: number };
 
 /** A carrying loop made of a locomotion clip: one foot — his strong one — plays
  * the ball once a cycle, a push with the laces / outside as in the real game
  * (and in the big football games' per-foot dribble sets), instead of a take
  * that taps it between both insides. `push` scales the swing (1 at a run). */
 export type Touch = { foot: "Right" | "Left"; push: number };
+/** A football stance laid over a clip, degrees: `lean` the trunk forward over the ball, `head` it
+ * down at it, `knees` both knees bent (thigh forward, shin back, foot kept flat; the hips sink so
+ * the lower foot stays on the ground), `arms` out from his sides for balance, `elbows` bent more. */
+export type Posture = { lean: number; head: number; knees: number; arms: number; elbows: number };
 /** `columns` frames side by side: phones cap a texture's side at 4096, and the
  * clips are longer than that as one column. */
 export type Baked = {
@@ -255,7 +264,77 @@ export function simplify(m: Merged, target: number): Merged {
 /** `turns`: degrees to turn a whole clip about the vertical, round the hips —
  * for a take whose body faces another way than every other clip's (a blend
  * between two opposite bodies squashes the model flat). */
-export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>, boneNames: string[], touches: Record<string, Touch> = {}, turns: Record<string, number> = {}): Baked {
+/** Turns `bone` by the world rotation `r` (about its own joint). */
+function turnWorld(bone: THREE.Object3D, r: THREE.Quaternion) {
+  const wq = bone.getWorldQuaternion(new THREE.Quaternion());
+  const pq = bone.parent ? bone.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+  bone.quaternion.copy(pq.invert().multiply(r).multiply(wq));
+  bone.updateMatrixWorld(true);
+}
+
+/** Two-bone IK: the arm (shoulder `a`, elbow `b`, wrist `c`) bent and swung so the wrist is at `t`,
+ * the elbow bending the way it already bends. */
+function reach(a: THREE.Object3D, b: THREE.Object3D, c: THREE.Object3D, t: THREE.Vector3) {
+  const S = a.getWorldPosition(new THREE.Vector3()), E = b.getWorldPosition(new THREE.Vector3()), W = c.getWorldPosition(new THREE.Vector3());
+  const la = E.distanceTo(S), lb = W.distanceTo(E);
+  const d = Math.min(t.distanceTo(S), la + lb - 1e-3);
+  // The elbow: opened or closed till shoulder to wrist is `d`.
+  const axis = new THREE.Vector3().subVectors(E, S).cross(new THREE.Vector3().subVectors(W, E));
+  if (axis.lengthSq() < 1e-10) axis.set(1, 0, 0); else axis.normalize();
+  const cur = new THREE.Vector3().subVectors(S, E).angleTo(new THREE.Vector3().subVectors(W, E));
+  const want = Math.acos(Math.max(-1, Math.min(1, (la * la + lb * lb - d * d) / (2 * la * lb))));
+  turnWorld(b, new THREE.Quaternion().setFromAxisAngle(axis, cur - want));
+  // The shoulder: the whole arm swung so the wrist points at the target.
+  const W2 = c.getWorldPosition(new THREE.Vector3());
+  const from = W2.sub(S).normalize(), to = new THREE.Vector3().subVectors(t, S).normalize();
+  turnWorld(a, new THREE.Quaternion().setFromUnitVectors(from, to));
+}
+
+/** Clips where both hands hold one thing (the bat): each frame both wrists brought together on it,
+ * a grip apart, where they meet — retargeted onto other shoulders they drift apart and the arms kink. */
+/** How far out the gripping hands go: this share of the arm's length from the shoulder. */
+const REACH = 0.86;
+function gripper(byName: Map<string, THREE.Bone>, gap: number) {
+  const find = (re: RegExp) => [...byName.values()].find((b) => re.test(b.name));
+  const arm = (side: string) => [find(new RegExp(`${side}Arm$`)), find(new RegExp(`${side}ForeArm$`)), find(new RegExp(`${side}Hand$`))];
+  const [la, lb, lc] = arm("Left"), [ra, rb, rc] = arm("Right");
+  if (!la || !lb || !lc || !ra || !rb || !rc) return null;
+  return () => {
+    const L = lc.getWorldPosition(new THREE.Vector3()), R = rc.getWorldPosition(new THREE.Vector3());
+    const mid = L.clone().add(R).multiplyScalar(0.5), dir = L.clone().sub(R);
+    if (dir.lengthSq() < 1e-8) return;
+    // Out in front, not in at the chest: the hands met where they were would fold both elbows out
+    // like a penguin's wings — the meeting point goes out till each arm is near straight, as a
+    // batter's arms are through the swing.
+    const SL = la.getWorldPosition(new THREE.Vector3()), SR = ra.getWorldPosition(new THREE.Vector3());
+    const chest = SL.clone().add(SR).multiplyScalar(0.5), half = SL.distanceTo(SR) / 2;
+    const len = lb.getWorldPosition(new THREE.Vector3()).distanceTo(SL) + lc.getWorldPosition(new THREE.Vector3()).distanceTo(lb.getWorldPosition(new THREE.Vector3()));
+    const out = Math.sqrt(Math.max(0, (len * REACH) ** 2 - half * half));
+    const off = mid.clone().sub(chest);
+    if (off.length() < out && off.lengthSq() > 1e-8) mid.copy(chest).add(off.setLength(out));
+    dir.normalize().multiplyScalar(gap / 2);
+    reach(la, lb, lc, mid.clone().add(dir));
+    reach(ra, rb, rc, mid.clone().sub(dir));
+  };
+}
+
+/** A dribbler's head (degrees): tipped `down` at the ball, nodding `bob` up and down with each
+ * step (two a clip loop) and swaying `sway` side to side once a loop — never stiff, never up. */
+export type Nod = { down: number; bob: number; sway: number };
+function nodder(byName: Map<string, THREE.Bone>, nod: Nod) {
+  const neck = [...byName.values()].find((b) => /Neck$/.test(b.name)), head = [...byName.values()].find((b) => /Head$/.test(b.name));
+  if (!neck || !head) return null;
+  const q = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
+  return (u: number) => {
+    const pitch = ((nod.down + nod.bob * Math.sin(u * Math.PI * 4)) * Math.PI) / 180;
+    const yaw = ((nod.sway * Math.sin(u * Math.PI * 2)) * Math.PI) / 180;
+    // Two fifths from the neck, the rest from the head.
+    turnWorld(neck, q.setFromAxisAngle(X, pitch * 0.4));
+    turnWorld(head, q.setFromAxisAngle(X, pitch * 0.6).multiply(new THREE.Quaternion().setFromAxisAngle(Y, yaw)));
+  };
+}
+
+export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>, boneNames: string[], touches: Record<string, Touch[]> = {}, turns: Record<string, number> = {}, postures: Record<string, Posture> = {}, grips: Record<string, number> = {}, nods: Record<string, Nod> = {}): Baked {
   const model = cloneSkinned(gltf.scene);
   const mixer = new THREE.AnimationMixer(model);
   const byName = new Map<string, THREE.Bone>();
@@ -291,8 +370,25 @@ export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>
     action.clampWhenFinished = true;
     action.play();
     const { first, count } = rows[name];
-    const touch = touches[name] ? toucher(model, byName, mixer, clip, touches[name]) : null;
-    if (touch) rows[name].contact = touch.contact;
+    // Each foot's touch found on the clip as it is, then all applied frame by frame.
+    const touch = (touches[name] ?? []).map((t) => toucher(model, byName, mixer, clip, t)).filter((t) => t !== null);
+    if (touch[0]) rows[name].contact = touch[0].contact;
+    if (touch[1]) rows[name].contact2 = touch[1].contact;
+    const stance = postures[name] ? poser(byName, postures[name]) : null;
+    const grip = grips[name] ? gripper(byName, grips[name]) : null;
+    const nodding = nods[name] ? nodder(byName, nods[name]) : null;
+    // How far to sink him: the mean rise over the frames with a foot planted.
+    let sink = 0;
+    if (stance) {
+      let sum = 0, n = 0;
+      for (let r = 0; r < count; r++) {
+        mixer.setTime(Math.min(clip.duration - 1e-4, r / BAKE_FPS));
+        model.updateMatrixWorld(true);
+        const m = stance(null);
+        if (m.planted) { sum += m.rose; n += 1; }
+      }
+      sink = n ? sum / n : 0;
+    }
     for (let r = 0; r < count; r++) {
       mixer.setTime(Math.min(clip.duration - 1e-4, r / BAKE_FPS));
       model.updateMatrixWorld(true);
@@ -301,7 +397,10 @@ export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>
         hips.quaternion.multiply(tq.setFromAxisAngle(UP.clone().applyQuaternion(wq.invert()), (turns[name] * Math.PI) / 180));
         hips.updateMatrixWorld(true);
       }
-      touch?.apply(r / BAKE_FPS);
+      stance?.(sink);
+      grip?.();
+      nodding?.(r / Math.max(1, count - 1));
+      for (const t of touch) t.apply(r / BAKE_FPS);
       const row = first + r;
       let at = (Math.floor(row / columns) * width + (row % columns) * frame) * 4;
       for (let b = 0; b < bones.length; b++) {
@@ -324,6 +423,55 @@ export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>
     bind[b * 3] = e[12]; bind[b * 3 + 1] = e[13]; bind[b * 3 + 2] = e[14];
   });
   return { texture, rows, height, columns, bones: boneNames, bind };
+}
+
+/** Lays `p` over the pose the mixer has just set (world axes: his own left and forward). */
+function poser(byName: Map<string, THREE.Bone>, p: Posture) {
+  const find = (part: string) => [...byName.values()].find((b) => new RegExp(`${part}$`).test(b.name));
+  const hips = find("Hips"), spine = [find("Spine"), find("Spine1"), find("Spine2")], neck = find("Neck"), head = find("Head");
+  const legs = (["Left", "Right"] as const).map((s) => ({ thigh: find(`${s}UpLeg`), shin: find(`${s}Leg`), foot: find(`${s}Foot`), toe: find(`${s}ToeBase`) }));
+  const arms = (["Left", "Right"] as const).map((s) => ({ arm: find(`${s}Arm`), fore: find(`${s}ForeArm`), out: s === "Left" ? 1 : -1 }));
+  if (!hips || !hips.parent || legs.some((l) => !l.thigh || !l.shin || !l.foot)) return null;
+  const up = new THREE.Vector3(0, 1, 0);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), left = new THREE.Vector3(), fwd = new THREE.Vector3();
+  const q = new THREE.Quaternion(), w = new THREE.Quaternion(), axis = new THREE.Vector3();
+  const turn = (bone: THREE.Bone | undefined, world: THREE.Vector3, deg: number) => {
+    if (!bone || !deg) return;
+    bone.getWorldQuaternion(w);
+    axis.copy(world).applyQuaternion(w.invert());
+    bone.quaternion.multiply(q.setFromAxisAngle(axis, (deg * Math.PI) / 180));
+    bone.updateMatrixWorld(true);
+  };
+  const low = () => Math.min(...legs.map((l) => (l.toe ?? l.foot)!.getWorldPosition(a).y));
+  /** Lays the stance on and sinks the hips by `drop` (null: as far as this pose's lower foot rose);
+   * returns how far it rose and whether a foot was on the ground before. */
+  return (drop: number | null) => {
+    legs[0].thigh!.getWorldPosition(a); legs[1].thigh!.getWorldPosition(b);
+    left.subVectors(a, b).setY(0).normalize();
+    fwd.crossVectors(left, up).normalize();
+    const ground = low();
+    // About his left: negative swings forward / bends the trunk down, positive back.
+    for (const l of legs) {
+      turn(l.thigh, left, -p.knees * 0.6);
+      turn(l.shin, left, p.knees);
+      turn(l.foot, left, -p.knees * 0.4);
+    }
+    for (const s of spine) turn(s, left, p.lean / spine.length);
+    turn(neck, left, p.head * 0.4);
+    turn(head, left, p.head * 0.6);
+    for (const x of arms) {
+      turn(x.arm, fwd, p.arms * x.out);
+      turn(x.fore, left, -p.elbows);
+    }
+    // The hips sink, once for the whole loop: as far as a foot on the ground rose.
+    const rose = low() - ground;
+    hips.getWorldPosition(a);
+    a.y -= drop ?? rose;
+    hips.parent!.worldToLocal(a);
+    hips.position.copy(a);
+    hips.updateMatrixWorld(true);
+    return { rose, planted: ground < 0.04 };
+  };
 }
 
 /** Degrees of the push at its peak: the thigh up, the knee opened, the toe

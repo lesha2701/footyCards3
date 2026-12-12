@@ -16,6 +16,20 @@
  */
 
 export const HZ = 60;
+/** His strides: standing, walking the ball (both feet), running and sprinting with it (his right foot). */
+export const Gait = { Still: 0, Walk: 1, Run: 2, Sprint: 3 } as const;
+/** Metres one cycle of each gait's loop carries him. The AA Soccer pack's dribble (0.667 s, its
+ * planted foot going back at ~2 m/s: 1.33 m a cycle) walks it and runs it — at a run quicker
+ * feet, 2.2 m a cycle; the AA run (2.45 m a cycle, 0.567 s) sprints with it. */
+export const STRIDE = [1, 1.33, 2.45, 2.45];
+/** Where in the cycle each foot meets the ball — right (first), left (second): the carrying loops'
+ * contact frames, measured when they're baked (the dribble 0.600 / 0.667 s, the run 0.535 /
+ * 0.567 s). At every pace his right only, once a stride (`rightOnly`); the second foot is kept
+ * for the gaits that may come back to both. */
+export const touchAt = (gait: number, second: boolean) =>
+  gait >= Gait.Run ? (second ? 0.444 : 0.944) : second ? 0.4 : 0.9;
+/** The gaits he plays it with his right foot alone. */
+export const rightOnly = (gait: number) => gait !== Gait.Still;
 export const TICK = 1 / HZ;
 export const HALF_L = 18;
 export const HALF_W = 11;
@@ -37,6 +51,8 @@ export const BREED_BEAR = 9;
 /** A ninja: his super is no strike — «Цепь» pulls their keeper out of goal (on the ball) or the man
  * on it to him (without it); see `throwChain`. */
 export const BREED_NINJA = 10;
+/** Who swings a bat instead of a fist: the man hit goes down. Nobody yet — the batter is a character of his own to come. */
+export const BATTERS: readonly number[] = [];
 export const NET_DEPTH = 1.4;
 /** The keeper's area. */
 export const BOX_D = 6.5;
@@ -53,8 +69,13 @@ export const SIDE = 4;
 export const PLAYERS = SIDE * 2;
 
 export const GRAVITY = 9.81;
-/** A rolling ball slows by this (m/s²) on the grass. Constant, so a pass can be planned exactly. */
+/** A rolling ball slows by this (m/s²) on the sand. Constant through a match, so a pass can be
+ * planned exactly; each pitch has its own (`Setup.ground`, `MatchState.roll`). */
 export const ROLL_DECEL = 3.2;
+/** The rolling friction of each ground (m/s²): sand holds the ball, a stadium's grass lets it run,
+ * packed snow is in between (its ice patches still let it slide on — `ICE_ROLL`). */
+export const GROUND_ROLL = { sand: ROLL_DECEL, grass: 1.9, snow: 2.7 } as const;
+export type Ground = keyof typeof GROUND_ROLL;
 /** A landing ball keeps this much of its fall, and of its pace along the ground. */
 const RESTITUTION = 0.5;
 const BOUNCE_KEEP = 0.82;
@@ -126,6 +147,24 @@ export type Player = {
   kick: PlannedKick | null;
   /** Ticks before he may touch the ball again (after a touch of his own). */
   touchCool: number;
+  /** Ticks he carries on the way of his first touch by himself (the stick let go). */
+  carry: number;
+  /** The foot he plays the ball with, dribbling (0 his right, 1 his left): a turn with it
+   * hands it to the foot that made the turn, and now and then he swaps on the run. */
+  foot: number;
+  /** «Пас и открывайся»: ticks left of his run on after a pass, to (`goX`, `goZ`) — the one-two. */
+  go: number;
+  goX: number;
+  goZ: number;
+  /** Footfalls to let go by without a touch (in space the ball's knocked on a stride ahead). */
+  skip: number;
+  /** His stride (`Gait`) and how far into its cycle (0..1): the ground he covers moves it on, and the
+   * picture plays the run loop at this place — so his foot swings through the ball on the tick it's pushed. */
+  gait: number; cyc: number; cycPrev: number;
+  /** The way he means to take the ball he has (unit; 0, 0: nowhere — he stands over it). */
+  wantX: number; wantZ: number;
+  /** And the pace he means to take it at (m/s). */
+  wantV: number;
   /** Ticks before he may go into a tackle again. */
   tackleCool: number;
   /** The way he set off in a dive (+1 / −1 along z). */
@@ -139,6 +178,9 @@ export type Player = {
   /** The human pressed to strike a ball still in the air: ticks the press waits for it; a pass (not a shot). */
   queue: number;
   queuePass: boolean;
+  /** The stick's way when the queued pass was pressed (0, 0: none) — kept if he lets go of it. */
+  queueX: number;
+  queueZ: number;
   /** A shot pressed early: its power when it goes. */
   queuePower: number;
   /** «Ножницы»: the ball flicked up, he waits under it this many ticks more to strike it over his head. */
@@ -215,8 +257,8 @@ export type TeamStats = { name: string; goals: number; shots: number; onTarget: 
 
 export type MatchEvent =
   | { t: "kick"; p: number; kind: Kick; speed: number; how?: number }
-  | { t: "touch"; p: number }
-  | { t: "trap"; p: number; high?: boolean }
+  | { t: "touch"; p: number; drag?: boolean; foot?: number; turn?: number; sharp?: boolean; knock?: boolean }
+  | { t: "trap"; p: number; high?: boolean; sway?: number }
   | { t: "tackle"; p: number; on: number; won: boolean }
   | { t: "save"; p: number; caught: boolean }
   | { t: "post"; x: number; z: number }
@@ -239,8 +281,11 @@ export type MatchEvent =
   | { t: "chicken"; p: number; x: number; z: number }
   /** The crab's claw: he trips. */
   | { t: "pinch"; p: number }
-  | { t: "punch"; p: number; on: number; boot?: boolean }
+  | { t: "punch"; p: number; on: number; boot?: boolean; bat?: boolean }
   | { t: "tomato"; p: number; snow?: boolean }
+  /** «Пук» let off, and a man caught in a cloud (he chokes). */
+  | { t: "fart"; p: number }
+  | { t: "gassed"; on: number }
   /** A tomato (a snowball) lands: on a man (`on`), or on the grass (−1). */
   | { t: "splat"; x: number; y: number; z: number; on: number; snow?: boolean }
   /** A wave runs in from the sea (the beach). */
@@ -249,6 +294,9 @@ export type MatchEvent =
 
 /** `away`: ticks off the pitch (0: on it); `t`: ticks to its next turn; `cool`: the crab's claw resting. */
 export type Critter = { kind: 0 | 1; x: number; z: number; vx: number; vz: number; t: number; away: number; cool: number };
+/** «Пук»: a green cloud left where he was; `t` ticks old, `hit` the men it has already got (bits by index). */
+export type Gas = { x: number; z: number; t: number; team: 0 | 1; by: number; hit: number };
+
 export type Tomato = { x: number; y: number; z: number; vx: number; vy: number; vz: number; team: 0 | 1; by: number;
   /** A snowball (the snow arena), not a tomato. */
   snow?: boolean };
@@ -273,6 +321,8 @@ export type Setup = {
   snow?: boolean;
   /** Played on the beach: waves now and then (`traps.ts`). */
   beach?: boolean;
+  /** The pitch underfoot (missing: sand). */
+  ground?: Ground;
 };
 
 export type MatchState = {
@@ -297,6 +347,13 @@ export type MatchState = {
   skill: [number, number];
   /** Each side's super strike, charging 0..1 (full: ready). */
   power: [number, number];
+  /** Each human's stick last tick (side 0, side 1). */
+  lastMx: [number, number]; lastMz: [number, number];
+  /** The thumb that was down when the game changed his man steers nobody (EA FC's move
+   * assistance) until it lifts, turns, or `lockT` passes (with no pass on its way to him). */
+  lockX: [number, number]; lockZ: [number, number]; lockT: [number, number];
+  /** A pass on its way to the human's man: where his stick points, for the first touch (0, 0: none). */
+  recvX: [number, number]; recvZ: [number, number];
   /** The chicken (kind 0) and the crab (kind 1) about the pitch. */
   critters: Critter[];
   /** Tomatoes in flight. */
@@ -308,8 +365,15 @@ export type MatchState = {
   snowballs: [number, number];
   /** «Удар с ноги» each side has left (ours: the ones bought, taken for this match). */
   boots: [number, number];
+  /** «Пук» each side has left, and the clouds hanging about. */
+  farts: [number, number];
+  gas: Gas[];
+  /** A side that swings bats instead of fists (the batter's side; the dev stand's `?bat`). */
+  bats: [boolean, boolean];
   /** Ice patches (the snow): x, z, radius, ... */
   ice: number[];
+  /** The ball's rolling friction on this pitch (m/s², `GROUND_ROLL`). */
+  roll: number;
   /** The beach: ticks to the next wave (−1: no waves here), and how far into the one running (−1: none). */
   wave: number;
   waveT: number;
@@ -342,6 +406,9 @@ export function onIce(s: MatchState, x: number, z: number): boolean {
   }
   return false;
 }
+/** On the roof of a net: the pace it keeps each tick, and the sag that rolls it back to the pitch (m/s²). */
+const ROOF_KEEP = 0.97;
+const ROOF_TILT = 4;
 /** The ball's rolling friction kept on the ice. */
 const ICE_ROLL = 0.3;
 
@@ -370,12 +437,12 @@ export function segDist(ax: number, az: number, bx: number, bz: number, px: numb
 export const onGround = (b: Ball) => b.y <= BALL_R + 0.01 && Math.abs(b.vy) < 0.5;
 
 /** The start speed a ground ball needs to cover `d` metres and still go `end` m/s there. */
-export const rollSpeed = (d: number, end: number) => Math.sqrt(end * end + 2 * ROLL_DECEL * Math.max(0, d));
+export const rollSpeed = (d: number, end: number, roll = ROLL_DECEL) => Math.sqrt(end * end + 2 * roll * Math.max(0, d));
 /** How long (s) a ground ball from speed `v` takes to cover `d` metres (Infinity if it stops first). */
-export function rollTime(v: number, d: number): number {
-  const q = v * v - 2 * ROLL_DECEL * d;
+export function rollTime(v: number, d: number, roll = ROLL_DECEL): number {
+  const q = v * v - 2 * roll * d;
   if (q < 0) return Infinity;
-  return (v - Math.sqrt(q)) / ROLL_DECEL;
+  return (v - Math.sqrt(q)) / roll;
 }
 
 /** One tick of the free ball: flight, bounce, roll, the boards, the posts and the
@@ -392,7 +459,7 @@ export function stepBall(s: MatchState) {
   } else {
     // Rolling: friction, to a stop.
     b.y = BALL_R; b.vy = 0;
-    const v = len(b.vx, b.vz), dec = ROLL_DECEL * TICK * (s.ice.length && onIce(s, b.x, b.z) ? ICE_ROLL : 1);
+    const v = len(b.vx, b.vz), dec = s.roll * TICK * (s.ice.length && onIce(s, b.x, b.z) ? ICE_ROLL : 1);
     if (v <= dec) { b.vx = 0; b.vz = 0; }
     else { const k = (v - dec) / v; b.vx *= k; b.vz *= k; }
   }
@@ -447,7 +514,9 @@ export function stepBall(s: MatchState) {
     const line = end * HALF_L;
     const edge = line - end * BALL_R;
     const crossed = end > 0 ? ox <= edge && b.x > edge : ox >= edge && b.x < edge;
-    if (crossed && !(Math.abs(b.z) < GOAL_HALF - BALL_R && b.y < GOAL_H - BALL_R)) {
+    // Over the bar: on, above the goal (onto the roof of its net).
+    const over = Math.abs(b.z) < GOAL_HALF + POST_R && b.y >= GOAL_H + BALL_R + POST_R;
+    if (crossed && !over && !(Math.abs(b.z) < GOAL_HALF - BALL_R && b.y < GOAL_H - BALL_R)) {
       // Not into the mouth: the bar, or the boards beside and above the goal.
       const bar = Math.abs(b.z) < GOAL_HALF + POST_R && b.y < GOAL_H + BALL_R + POST_R;
       const sp = Math.abs(b.vx);
@@ -458,6 +527,22 @@ export function stepBall(s: MatchState) {
     }
     const inside = end > 0 ? b.x > line : b.x < line;
     if (!inside) continue;
+    if (b.y > GOAL_H) {
+      // Above the goal: the tops of its side nets, the stand's net behind, and the roof it drops
+      // on — the roof sags towards the pitch, so a ball on it rolls back off over the bar.
+      if (Math.abs(b.z) > GOAL_HALF) { b.z = (b.z > 0 ? 1 : -1) * GOAL_HALF; b.vz = -b.vz * 0.3; }
+      const backX = line + end * NET_DEPTH;
+      if (end > 0 ? b.x > backX : b.x < backX) { b.x = backX; b.vx = -b.vx * 0.3; }
+      const top = GOAL_H + BALL_R + 0.02;
+      if (b.y < top) {
+        const sp = -b.vy;
+        b.y = top;
+        b.vy = sp > 1.5 ? sp * 0.25 : 0;
+        b.vx = b.vx * ROOF_KEEP - end * ROOF_TILT * TICK; b.vz *= ROOF_KEEP;
+        if (sp > 2) s.ev.push({ t: "net", end, y: GOAL_H, z: b.z, speed: sp });
+      }
+      continue;
+    }
     // In the net: its sides, roof and back hold it.
     if (Math.abs(b.z) > GOAL_HALF - BALL_R) { b.z = (b.z > 0 ? 1 : -1) * (GOAL_HALF - BALL_R); b.vz = -b.vz * 0.3; }
     if (b.y > GOAL_H - BALL_R) { b.y = GOAL_H - BALL_R; b.vy = -Math.abs(b.vy) * 0.3; }

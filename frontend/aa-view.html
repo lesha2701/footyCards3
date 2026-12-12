@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta charset="utf-8"><title>AA clips</title>
+<style>body{margin:0;background:#223;color:#fff;font:13px sans-serif}#ui{position:fixed;top:4px;left:4px;z-index:2}select{font-size:14px}</style></head>
+<body><div id="ui"><select id="sel"></select> <label><input type="checkbox" id="slow"> slow</label> <span id="info"></span></div>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import footUrl from "/src/assets/3d/footballer.glb?url";
+import aaUrl from "/src/assets/3d/aa-moves.glb?url";
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); document.body.appendChild(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x334455);
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445544, 2.5)); const d = new THREE.DirectionalLight(0xffffff, 2); d.position.set(3, 5, 4); scene.add(d);
+const g = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: 0x3a7a3a })); g.rotation.x = -Math.PI / 2; scene.add(g);
+scene.add(new THREE.GridHelper(30, 30, 0x88aa88, 0x558855));
+const L = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const [f, aa] = await Promise.all([L.loadAsync(footUrl), L.loadAsync(aaUrl)]);
+scene.add(f.scene);
+const mixer = new THREE.AnimationMixer(f.scene);
+const clips = aa.animations; const sel = document.getElementById("sel");
+for (const c of clips) sel.add(new Option(c.name + " " + c.duration.toFixed(2), c.name));
+let act; window.view = { mixer, f, clips, cam, scene, r };
+function play(name) { act?.stop(); const c = clips.find((x) => x.name === name); act = mixer.clipAction(c); act.play(); }
+sel.onchange = () => play(sel.value);
+const q = new URLSearchParams(location.search); sel.value = q.get("clip") || "Player_DribbleF_R"; play(sel.value);
+const clock = new THREE.Clock(); const hips = f.scene.getObjectByName("mixamorigHips") || f.scene.getObjectByProperty("type", "Bone");
+window.view.angle = +(q.get("a") || 0.6);
+r.setAnimationLoop(() => { const dt = clock.getDelta(); mixer.update(document.getElementById("slow").checked ? dt * 0.25 : dt);
+  const p = new THREE.Vector3(); hips.getWorldPosition(p); const a = window.view.angle; cam.position.set(p.x + Math.sin(a) * 4, 1.3, p.z + Math.cos(a) * 4); cam.lookAt(p.x, 0.9, p.z); r.render(scene, cam); });
+</script></body></html>

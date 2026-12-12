@@ -15,12 +15,12 @@
  * - a defender takes it off him with a tackle, or picks off a heavy touch.
  */
 import {
-  Act, BALL_R, BOX_D, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, BOX_HALF, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, GRAVITY, HALF_L, HALF_W, HZ, How, Kick, MATCH_SECONDS, PLAYERS, Phase, ROLL_DECEL, SIDE, TICK,
-  clamp, dirOf, dist, goalLine, len, onIce, rnd, rndN, rollSpeed, rollTime, segDist, stepBall,
+  Act, BALL_R, BOX_D, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, BOX_HALF, Gait, STRIDE, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, GRAVITY, HALF_L, HALF_W, HZ, How, Kick, MATCH_SECONDS, PLAYERS, Phase, GROUND_ROLL, SIDE, TICK,
+  clamp, dirOf, dist, goalLine, len, onIce, rightOnly, rnd, rndN, rollSpeed, rollTime, segDist, stepBall, touchAt,
   type Ball, type MatchState, type PlannedKick, type Player, type Setup,
 } from "./core";
 import { ICE_GRIP, newTraps, stepTraps } from "./traps";
-import { PUNCH_HIT, ROUND_HIT, aiMischief, dropFridge, stepFridge, stepChain, throwChain, CHAIN_RANGE, newCritters, punchHits, roundhouseHits, startPunch, startRoundhouse, stepCritters, stepTomatoes, throwTomato } from "./extras";
+import { ROUND_HIT, punchHit, startFart, stepGas, aiMischief, dropFridge, stepFridge, stepChain, throwChain, CHAIN_RANGE, newCritters, punchHits, roundhouseHits, startPunch, startRoundhouse, stepCritters, stepTomatoes, throwTomato } from "./extras";
 
 /** The human's buttons. */
 export type Press =
@@ -42,7 +42,9 @@ export type Press =
   /** A snowball at him (the snow arena). */
   | { k: "snowball" }
   /** «Удар с ноги» (bought for Stars). */
-  | { k: "boot" };
+  | { k: "boot" }
+  /** «Пук»: a gas cloud left behind him (a few a match). */
+  | { k: "fart" };
 
 /** The human's input for one tick: the stick in world axes (x along the pitch, z across), the sprint and a button. */
 export type Input = { mx: number; mz: number; sprint: boolean; press: Press | null;
@@ -67,7 +69,9 @@ const HANDS_Y = 2.0;
 const JOG = 4.7;
 const RUN = 6.1;
 const SPRINT = 7.3;
-const DRIBBLE = 5.5;
+/** Running with it, the stick right out (m/s): a jog with the ball, as it's done in a real match
+ * — clearly slower than sprinting with it (`DRIBBLE_SPRINT`), the ball knocked on further. */
+const DRIBBLE = 4.5;
 const DRIBBLE_SPRINT = 6.5;
 const STAGGER_PACE = 1.2;
 const GK_PACE = 4.6;
@@ -76,18 +80,79 @@ const ACCEL = 17;
 const DECEL = 20;
 /** Per tick, how far his facing turns to the way he runs. */
 const TURN = 0.28;
-/** The dribble: the ball is touched on when it's back within this of his feet
- * (along his run), knocked on this much faster than he runs (+ this per m/s). */
-const TOUCH_AT = 0.42;
-const TOUCH_PUSH = 0.9;
-const TOUCH_PUSH_V = 0.12;
-const TOUCH_COOL = 10;
-/** The human's own dribble is close control: the ball kept this far in front of his centre,
- * pulled back to that spot this much a tick (it turns with him, it never runs off). */
-const CLOSE_AT = 0.55;
-const CLOSE_PULL = 0.35;
+/** Footwork on the ball. The ball is a ball: it rolls and slows on the sand by itself, and his foot
+ * only ever pushes it — nothing pulls it back to him, nothing carries it along a line. The pushing
+ * foot is this far ahead of his centre and this far to its side, and plays it within this of it.
+ * Under `WALK_CARRY` m/s he walks it (a soft push every step, both feet); at a run he dribbles it,
+ * short quick steps, his right foot once a stride; over `SPRINT_FROM` he runs with it, both feet. */
+const FOOT_LEAD = 0.42;
+const FOOT_SIDE = 0.11;
+const FOOT_REACH = 0.45;
+const WALK_CARRY = 2.4;
+const SPRINT_FROM = 6.1;
+/** How far beyond his foot at the next footfall a push sends it (m), walking it / running /
+ * sprinting: it reaches his foot still rolling, just ahead, and the foot plays it on. As in
+ * EA FC / PES: walking it, the ball never leaves his foot; at a run a short touch; sprinting, a
+ * longer one out in front (pace for control — a defender can nip in between touches). */
+const PUSH_LEAD = [0, 0, 0.05, 0.55];
+/** A cut keeps this share of his pace, at the gentlest cut (`CUT_COS`) and right round
+ * (`DRAG_COS`): the sharper the turn with the ball, the more it checks him (EA FC's agility). */
+const CUT_KEEP = 0.75;
+const CUT_KEEP_SHARP = 0.45;
+/** A cut sharper than this (cos, ~85°) is played with the inside of the far foot. */
+const SHARP_COS = 0.1;
+/** The stick turned with the ball this near his foot (m, a stride's reach): he plays it the new way
+ * at once, as in EA FC — not run on after it first. */
+const CUT_REACH = 0.75;
+/** A dribbling touch that hands the ball to his other foot. */
+const FOOT_SWAP = 0.12;
+/** Sprinting with it, under this pace (m/s) a touch is still a knock-on to get going. */
+const KNOCK_BELOW = 6.6;
+/** Room (m) round him and ahead in which he runs it with a touch every other stride. */
+const OPEN_R = 4;
+/** An opponent this near the line of a pass (m) shuts it, all the more the nearer. */
+const LANE_SHUT = 1.1;
+/** A pass to one of theirs is cut out only by a man at the ball this much sooner (s) than him. */
+const INTERCEPT_EDGE = 0.3;
+/** «Пас и открывайся»: the human's run on after his ground pass — ticks, metres on. */
+const GO_TICKS = 80;
+const GO_ON = 6;
+/** A dive's ball slower than this (m/s) is held, not turned away; he lies with it, then gets up. */
+const DIVE_HOLD = 14;
+const DIVE_HOLD_TICKS = 110;
+/** Harder than DIVE_HOLD, up to this, a dive holds it with a chance falling from DIVE_HOLD_CHANCE. */
+const DIVE_HOLD_MAX = 26;
+const DIVE_HOLD_CHANCE = 0.6;
+/** Down after a dive that turned it away: this long getting up (ticks). */
+const GK_GETUP = 36;
+/** The keeper's punt out of his hands, a tap to «Выбить» held full: how far (m). */
+const PUNT_MIN = 12;
+const PUNT_MAX = 30;
+/** Ticks from «Выбить» to his foot on the ball: the drop onto the foot. */
+const PUNT_WIND = 30;
+/** In space, the touch out this much (m) further: the ball rolls on a little ahead of him. */
+const OPEN_LEAD = 0.2;
+/** A cut: the ball still going one way, he another (cos under this) with it at his foot — he plants
+ * and plays it the new way at once (his run checked a little). */
+const CUT_COS = 0.5;
+/** The stick right round (cos under this) with it at his foot: a drag-back under his sole. */
+const DRAG_COS = -0.5;
+/** A ground pass arrives at least this quick (m/s), and leaves at least this quick: firm, to the
+ * feet, never a ball that dies on its way (EA FC / PES: a short pass is still a crisp one). */
+const PASS_END = 11.5;
+const PASS_MIN = 13.5;
+/** The computer's passes: a touch softer (its men come to meet them, the game's balance was tuned so). */
+const AI_PASS_END = 8.5;
+const AI_PASS_MIN = 10.5;
+/** A directional first touch: the ball turned this quick (m/s) the new way, just ahead of his boot
+ * (he stays on it); let run across him with a sway, a little quicker. He's moving off that way himself. */
+const TOUCH_OFF = 3.2;
 /** A first touch: he kills a ball up to this pace (relative to his own); a harder one comes off him. */
 const CONTROL_MAX = 17;
+/** The human's man on a loose ball: this much harder (m/s) still taken in. */
+const HUMAN_CONTROL = 8;
+/** A ball run onto rolls on at this share of his carrying pace (it stays in front of him). */
+const TAKE_PACE = 1;
 /** Wind-ups (ticks) of each kick. */
 const WIND_PASS = 8;
 const WIND_SHOT = 11;
@@ -166,6 +231,8 @@ const SCISSOR_Y = 1.6;
 const HEEL_BEHIND = -0.5;
 const HEEL_RANGE = 9;
 const WIND_HEEL = 6;
+/** A first-time pass: the ball stopped on his foot, played on this quickly (ticks). */
+const WIND_ONE = 4;
 /** A diving header: met between these heights, flat out at the end of a run. */
 const FISH_LO = 0.45;
 const FISH_HI = 0.95;
@@ -194,7 +261,9 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
     const team = (i < SIDE ? 0 : 1) as 0 | 1, slot = i % SIDE;
     players.push({
       i, team, slot, gk: slot === 0, breed: setup.breeds?.[i] ?? BREED_PIG, x: 0, z: 0, vx: 0, vz: 0, hx: dirOf(team), hz: 0,
-      act: Act.None, actT: 0, actLen: 0, kick: null, touchCool: 0, tackleCool: 0, diveSide: 0, diveGood: false, slid: false, feintSide: 0, queue: 0, queuePass: false, queuePower: 0, scissor: 0,
+      act: Act.None, actT: 0, actLen: 0, kick: null, touchCool: 0, carry: 0, foot: 0, skip: 0, go: 0, goX: 0, goZ: 0,
+      gait: 0, cyc: 0, cycPrev: 0, wantX: 0, wantZ: 0, wantV: 0,
+      tackleCool: 0, diveSide: 0, diveGood: false, slid: false, feintSide: 0, queue: 0, queuePass: false, queueX: 0, queueZ: 0, queuePower: 0, scissor: 0,
       think: 0, human: false, sprint: false,
     });
   }
@@ -212,8 +281,9 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
     // A friend's match: the computer helps both sides alike.
     skill: [0.72, setup.versus ? 0.72 : clamp([0.48, 0.64, 0.8][level] + (setup.anger ?? 0) * 0.025, 0, 0.95)],
     power: [0, 0],
-    critters: [], tomatoes: [], fists: [0, 0], ammo: [0, 0], snowballs: [0, 0], boots: [0, 0],
-    ice: [], wave: -1, waveT: -1, fridge: null, chain: null,
+    lastMx: [0, 0], lastMz: [0, 0], lockX: [0, 0], lockZ: [0, 0], lockT: [0, 0], recvX: [0, 0], recvZ: [0, 0],
+    critters: [], tomatoes: [], fists: [0, 0], ammo: [0, 0], snowballs: [0, 0], boots: [0, 0], farts: [0, 0], gas: [], bats: [false, false],
+    ice: [], roll: GROUND_ROLL[setup.ground ?? "sand"], wave: -1, waveT: -1, fridge: null, chain: null,
     rng: setup.seed | 0,
     ev: [],
   };
@@ -238,7 +308,7 @@ function kickoff(s: MatchState, team: 0 | 1) {
     if (p.team === team && p.slot === 3) { x = -0.45 * d; z = 0; }
     else if (p.team === team && p.slot === 2) { x = -2.2 * d; z = -3 * d; }
     else if (p.team !== team && !p.gk && Math.abs(x) < 3.6) x = -3.6 * d;
-    Object.assign(p, { x, z, vx: 0, vz: 0, hx: d, hz: 0, act: Act.None, actT: 0, actLen: 0, kick: null, touchCool: 0, tackleCool: 0, think: 10, sprint: false, queue: 0 });
+    Object.assign(p, { x, z, vx: 0, vz: 0, hx: d, hz: 0, act: Act.None, actT: 0, actLen: 0, kick: null, touchCool: 0, carry: 0, skip: 0, go: 0, tackleCool: 0, think: 10, sprint: false, queue: 0 });
   }
   if (s.user >= 0) setUser(s, team === 0 ? 3 : 2);
   if (s.user1 >= 0) setUser(s, SIDE + (team === 1 ? 3 : 2));
@@ -248,9 +318,17 @@ function kickoff(s: MatchState, team: 0 | 1) {
 /** The man a human plays on `team` (−1: none). */
 export const userOf = (s: MatchState, team: number) => (team === 0 ? s.user : s.user1);
 
+/** After a switch the old thumb steers nobody for at most this long (~0.35 s). */
+const LOCK_TICKS = 21;
+
 function setUser(s: MatchState, i: number) {
   const p = s.players[i], was = userOf(s, p.team);
   if (was >= 0) s.players[was].human = false;
+  if (was !== i) {
+    const t = p.team;
+    s.lockX[t] = s.lastMx[t]; s.lockZ[t] = s.lastMz[t]; s.lockT[t] = s.tick + LOCK_TICKS;
+    s.recvX[t] = 0; s.recvZ[t] = 0;
+  }
   if (p.team === 0) s.user = i; else s.user1 = i;
   p.human = true;
 }
@@ -306,19 +384,39 @@ export function stepMatch(s: MatchState, input: Input | null, input1: Input | nu
   }
   for (const p of s.players) {
     if (p.touchCool > 0) p.touchCool -= 1;
+    if (p.go > 0) p.go -= 1;
+    if (p.carry > 0) p.carry = s.ball.owner === p.i ? p.carry - 1 : 0;
     if (p.tackleCool > 0) p.tackleCool -= 1;
   }
   // The human's man with the stick let go (and no button): he plays by himself like the rest —
   // goes for the ball, presses its man — until the stick moves again.
   // And a pass (a cross, a lob) on its way to him: he goes to meet it by himself, whatever the
   // stick says — steered, he ran past the ball or stopped short of it.
+  // The thumb still down from before a switch steers nobody until it lifts or turns (or a moment
+  // passes, unless a pass is on its way to him); a fresh stick during the pass picks his first touch.
   const idleOf = (team: 0 | 1) => {
     const inp = inputs[team], u = userOf(s, team);
     if (!inp || u < 0) return false;
-    const receiving = b.to === u && b.owner < 0 && b.held < 0 && !inp.press;
-    return receiving || (len(inp.mx, inp.mz) < 0.2 && !inp.press && !inp.chase && b.owner !== u && s.players[u].queue === 0);
+    // (A first-time strike pressed for it: he's the human's to play, not on his own.)
+    const receiving = b.to === u && b.owner < 0 && b.held < 0 && !inp.press && s.players[u].queue === 0;
+    const sl = len(inp.mx, inp.mz);
+    if (s.lockX[team] !== 0 || s.lockZ[team] !== 0) {
+      const lk = len(s.lockX[team], s.lockZ[team]) || 1;
+      if (sl < 0.2 || (inp.mx * s.lockX[team] + inp.mz * s.lockZ[team]) / (sl * lk) < 0.8 || (s.tick >= s.lockT[team] && !receiving)) {
+        s.lockX[team] = 0; s.lockZ[team] = 0;
+      }
+    }
+    const locked = s.lockX[team] !== 0 || s.lockZ[team] !== 0;
+    if (receiving && !locked && sl > 0.3) { s.recvX[team] = inp.mx / sl; s.recvZ[team] = inp.mz / sl; }
+    else if (!receiving) { s.recvX[team] = 0; s.recvZ[team] = 0; }
+    return receiving || (locked && b.owner !== u && !inp.press)
+      || (sl < 0.2 && !inp.press && !inp.chase && b.owner !== u && s.players[u].queue === 0);
   };
   const idles: [boolean, boolean] = [idleOf(0), idleOf(1)];
+  for (const team of [0, 1] as const) {
+    const inp = inputs[team];
+    s.lastMx[team] = inp ? inp.mx : 0; s.lastMz[team] = inp ? inp.mz : 0;
+  }
   const chasers: [number, number] = [chaserOf(s, 0, idles[0]), chaserOf(s, 1, idles[1])];
   for (const p of s.players) {
     if (p.act !== Act.None) { stepAct(s, p); continue; }
@@ -334,8 +432,10 @@ export function stepMatch(s: MatchState, input: Input | null, input1: Input | nu
   stepChain(s);
   stepCritters(s);
   stepTomatoes(s);
+  stepGas(s);
   playBall(s);
-  if (b.owner >= 0 && b.held < 0) closeControl(s, s.players[b.owner]);
+  for (const p of s.players) stride(p);
+  if (b.held < 0 && b.owner >= 0) footwork(s);
   if (b.held >= 0) {
     const k = s.players[b.held];
     b.x = k.x + k.hx * 0.3; b.y = 1.05; b.z = k.z + k.hz * 0.3; b.vx = 0; b.vy = 0; b.vz = 0;
@@ -384,6 +484,17 @@ function settle(s: MatchState) {
 /** Runs him towards velocity (wx, wz) as fast as his legs change pace. */
 function moveBody(s: MatchState, p: Player, wx: number, wz: number, mayBack: boolean) {
   let top = Math.sqrt(wx * wx + wz * wz);
+  // His own ball out of reach of his feet: wherever he means to take it, he gets to it first (a
+  // footballer turns with the ball at his foot, not away from it).
+  const ball = s.ball;
+  if (ball.owner === p.i) { p.wantX = top > 0.5 ? wx / top : 0; p.wantZ = top > 0.5 ? wz / top : 0; p.wantV = top; }
+  if (ball.owner === p.i && p.act === Act.None && top > 0.5 && ball.y < 0.45) {
+    const v = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
+    const ux = v > 0.5 ? p.vx / v : p.hx, uz = v > 0.5 ? p.vz / v : p.hz;
+    const bx = ball.x + ball.vx * 0.12 - (p.x + ux * FOOT_LEAD), bz = ball.z + ball.vz * 0.12 - (p.z + uz * FOOT_LEAD);
+    const bl = Math.sqrt(bx * bx + bz * bz);
+    if (bl > 0.5 && (bx * wx + bz * wz) / (bl * top) < 0.9) { wx = (bx / bl) * top; wz = (bz / bl) * top; }
+  }
   const most = p.act === Act.Stagger ? (p.actLen > 30 ? STAGGER_PACE : 3.2) : SPRINT + 0.5;
   if (top > most) { wx *= most / top; wz *= most / top; top = most; }
   const dx = wx - p.vx, dz = wz - p.vz, d = Math.sqrt(dx * dx + dz * dz);
@@ -502,7 +613,8 @@ function playBall(s: MatchState) {
     // Up to his knee at his feet; a dropping ball up to his chest, at his body.
     let d: number;
     if (b.y <= REACH_Y) d = toBall(p, b);
-    else if (b.y <= TRAP_Y && b.vy <= 0.5 && !p.gk) d = Math.max(0, dist(p.x, p.z, b.x, b.z) - 0.2);
+    // (The human's man takes a bouncing ball on the way up too — on his thigh or chest.)
+    else if (b.y <= TRAP_Y && b.vy <= (p.human ? 3 : 0.5) && !p.gk) d = Math.max(0, dist(p.x, p.z, b.x, b.z) - 0.2);
     else continue;
     if (d > (b.owner < 0 ? REACH_LOOSE : REACH)) continue;
     // His own ball is touched on only once it's down.
@@ -527,8 +639,7 @@ function playBall(s: MatchState) {
         }
       }
     }
-    if (p.human) touched(s, p);
-    else dribble(s, p);
+    touched(s, p);
   } else firstTouch(s, p);
 }
 
@@ -547,7 +658,11 @@ function wantDir(p: Player): [number, number] {
 function firstTouch(s: MatchState, p: Player) {
   const b = s.ball;
   const rx = b.vx - p.vx, rz = b.vz - p.vz, rel = len(rx, rz);
-  if (rel > CONTROL_MAX && rnd(s) < 0.75) {
+  // A pass meant for him is a pass he's ready for: only a really heavy one comes off him.
+  // The human's man going for a loose ball (off the post, a block, a clearance) means to have it:
+  // he cushions it like a pass meant for him — and only the excess over that risks it coming off.
+  const most = b.to === p.i ? CONTROL_MAX + 7 : p.human ? CONTROL_MAX + HUMAN_CONTROL : CONTROL_MAX;
+  if (rel > most && rnd(s) < Math.min(0.75, (rel - most) / 6)) {
     // Too hard: it comes off him.
     const k = 0.35 + rnd(s) * 0.2;
     b.vx = -b.vx * k + rndN(s) * 2; b.vz = -b.vz * k + rndN(s) * 2;
@@ -557,8 +672,14 @@ function firstTouch(s: MatchState, p: Player) {
     s.ev.push({ t: "touch", p: p.i });
     return;
   }
-  const [ux, uz] = wantDir(p);
-  const v = len(p.vx, p.vz);
+  // A pass to him: the first touch goes into space — the way the human's stick pointed as it came,
+  // else the open way (forward if it can be). Along the ball's own run he lets it go across him
+  // with a sway of the body and goes with it.
+  const t = p.team, mine = userOf(s, t) === p.i && (s.recvX[t] !== 0 || s.recvZ[t] !== 0);
+  const open = mine || (b.to === p.i && !p.gk);
+  const [ux, uz] = mine ? [s.recvX[t], s.recvZ[t]] : open ? spaceDir(s, p) : wantDir(p);
+  if (mine) { s.recvX[t] = 0; s.recvZ[t] = 0; }
+  if (open) { p.hx = ux; p.hz = uz; }
   if (b.y > REACH_Y) {
     // On his chest: it drops dead in front of him.
     b.vx = p.vx * 0.9 + ux * 0.5; b.vz = p.vz * 0.9 + uz * 0.5; b.vy = -0.6; b.curl = 0; b.fire = false;
@@ -571,57 +692,214 @@ function firstTouch(s: MatchState, p: Player) {
     s.ev.push({ t: "trap", p: p.i, high: true });
     return;
   }
-  // Cushioned: it goes on with him, a little ahead.
-  b.vx = p.vx + ux * (v > 1 ? 0.9 : 0.25);
-  b.vz = p.vz + uz * (v > 1 ? 0.9 : 0.25);
+  // Cushioned: the pace taken off, it stays with him. Turned into space: one push, from where it
+  // is, the new way to just past his next stride — it rolls there and slows by itself — and he goes
+  // off after it.
+  const bv = len(b.vx, b.vz) || 1, run = (b.vx * ux + b.vz * uz) / bv;
   b.vy = 0; b.y = BALL_R; b.curl = 0; b.fire = false;
+  if (open) {
+    const go = Math.max(TOUCH_OFF, (p.vx * ux + p.vz * uz));
+    p.vx = ux * go; p.vz = uz * go;
+    const t = run > 0.5 ? 0.38 : 0.45;
+    pushTo(b, p.x + ux * (go * t + FOOT_LEAD + 0.15), p.z + uz * (go * t + FOOT_LEAD + 0.15), t, s.roll);
+    p.carry = mine || p.human ? 24 : 0;
+  } else {
+    // Run onto (a still ball, a loose one): taken in his stride at the pace he'll carry it — not
+    // knocked on at his full running speed, a couple of metres clear of him.
+    // (His own knock caught up with keeps its pace: that's his dribble, not a new ball; the AI's
+    // men keep their old way.)
+    const v = len(p.vx, p.vz);
+    if (b.last === p.i || !p.human) { b.vx = p.vx + ux * (v > 1 ? 0.9 : 0.25); b.vz = p.vz + uz * (v > 1 ? 0.9 : 0.25); }
+    else {
+      const carry = Math.min(v, p.sprint ? DRIBBLE_SPRINT : DRIBBLE);
+      const go = carry > 1 ? carry * TAKE_PACE + 0.3 : 0.25;
+      b.vx = ux * go; b.vz = uz * go;
+    }
+  }
   touched(s, p);
   b.owner = p.i;
   p.touchCool = 6;
   if (b.to >= 0 && s.players[b.to].team === p.team) { s.teams[p.team].passes += 1; charge(s, p.team, POWER_PASS); }
   b.to = -1;
   if (userOf(s, p.team) >= 0 && !p.gk) setUser(s, p.i);
-  s.ev.push({ t: "trap", p: p.i });
+  // The sway: to the side the ball goes off (across the ball's run).
+  const side = (b.vx * uz - b.vz * ux) / bv > 0 ? -1 : 1;
+  s.ev.push(open && run > -0.2 ? { t: "trap", p: p.i, sway: side } : { t: "trap", p: p.i });
 }
 
-/** The human on the ball: it stays at his foot, in front of him the way he faces. */
-function closeControl(s: MatchState, p: Player) {
-  const b = s.ball;
-  if (!p.human || p.act !== Act.None || b.y > 0.45) return;
-  const tx = p.x + p.hx * CLOSE_AT, tz = p.z + p.hz * CLOSE_AT;
-  const k = CLOSE_PULL * HZ;
-  b.vx = p.vx + (tx - b.x) * k;
-  b.vz = p.vz + (tz - b.z) * k;
-  if (b.vy > 0) b.vy = 0;
-  b.curl = 0; b.fire = false;
+/** Sixteen ways round, no trigonometry: (cos, sin) of k × 22.5°. */
+const ROSE: ReadonlyArray<readonly [number, number]> = (() => {
+  const a = 0.9238795, c = 0.7071068, e = 0.3826834;
+  const q: [number, number][] = [[1, 0], [a, e], [c, c], [e, a]];
+  const out: [number, number][] = [];
+  for (let r = 0; r < 4; r++) for (const [x, z] of q) out.push(r === 0 ? [x, z] : r === 1 ? [-z, x] : r === 2 ? [-x, -z] : [z, -x]);
+  return out;
+})();
+
+/** The open way for a first touch: away from their men, forward when it can be, with the ball's
+ * run rather than back against it, inside the boards. */
+function spaceDir(s: MatchState, p: Player): [number, number] {
+  const b = s.ball, d = dirOf(p.team);
+  const bv = len(b.vx, b.vz) || 1, bx = b.vx / bv, bz = b.vz / bv;
+  let best: [number, number] = [d, 0], top = -Infinity;
+  for (const [ux, uz] of ROSE) {
+    const px = p.x + ux * 2.5, pz = p.z + uz * 2.5;
+    if (Math.abs(px) > HALF_L - 0.8 || Math.abs(pz) > HALF_W - 0.8) continue;
+    let near = 6;
+    for (const o of s.players) {
+      if (o.team === p.team) continue;
+      near = Math.min(near, dist(o.x, o.z, px, pz), dist(o.x, o.z, p.x + ux * 1.2, p.z + uz * 1.2) + 0.4);
+    }
+    const with_ = ux * bx + uz * bz;
+    const v = near + ux * d * 1.3 + with_ * 0.7 - (with_ < -0.5 ? 2 : 0);
+    if (v > top) { top = v; best = [ux, uz]; }
+  }
+  return best;
 }
 
-/** On the ball: knocked on ahead when it's back at his feet. */
-function dribble(s: MatchState, p: Player) {
-  const b = s.ball;
-  const [ux, uz] = wantDir(p);
+/** Nobody of theirs within `OPEN_R` of him or of where he's going: room to knock it on. */
+function clear(s: MatchState, p: Player, ux: number, uz: number): boolean {
+  for (const o of s.players) {
+    if (o.team === p.team || o.gk) continue;
+    if (dist(o.x, o.z, p.x, p.z) < OPEN_R || dist(o.x, o.z, p.x + ux * OPEN_R, p.z + uz * OPEN_R) < OPEN_R) return false;
+  }
+  return true;
+}
+
+/** The gait and the stride cycle: the ground he covers moves his legs on. */
+function stride(p: Player) {
+  p.cycPrev = p.cyc;
   const v = len(p.vx, p.vz);
-  const rx = b.x - p.x, rz = b.z - p.z;
-  const along = rx * ux + rz * uz;
-  if (v < 0.9) {
-    // Standing over it: he keeps it still at his feet.
-    if (len(b.vx - p.vx, b.vz - p.vz) > 0.5) {
-      b.vx = p.vx * 0.5; b.vz = p.vz * 0.5;
-      p.touchCool = 8;
+  p.gait = v < 0.5 ? Gait.Still
+    : v < (p.gait === Gait.Walk ? WALK_CARRY : WALK_CARRY - 0.3) ? Gait.Walk
+      : v > (p.gait === Gait.Sprint ? 5.6 : SPRINT_FROM) ? Gait.Sprint : Gait.Run;
+  // Standing, his feet together: a stride starts afresh (its first step off is a touch).
+  if (p.gait === Gait.Still) { p.cyc = 0; return; }
+  p.cyc += (v * TICK) / STRIDE[p.gait];
+  if (p.cyc >= 1) p.cyc -= 1;
+}
+
+/** How far (m) he goes in `t` s from pace `v` speeding up (ACCEL) to `top` and holding it there. */
+function runOut(v: number, top: number, t: number): number {
+  if (top <= v) return v * t;
+  const ta = (top - v) / ACCEL;
+  return t <= ta ? v * t + (ACCEL * t * t) / 2 : v * ta + (ACCEL * ta * ta) / 2 + top * (t - ta);
+}
+
+/** Seconds to his next footfall (either foot) at pace `v`. */
+function nextFootfall(p: Player, v: number): number {
+  const a = touchAt(p.gait, false), b = touchAt(p.gait, true);
+  const da = a - p.cyc + (a <= p.cyc + 0.02 ? 1 : 0), db = b - p.cyc + (b <= p.cyc + 0.02 ? 1 : 0);
+  return clamp(((rightOnly(p.gait) ? da : Math.min(da, db)) * STRIDE[p.gait]) / v, 0.15, 0.7);
+}
+
+/** The cycle passed `t` this tick. */
+const crossed = (a: number, b: number, t: number) => (a <= b ? a < t && t <= b : t > a || t <= b);
+
+/** Sends the ball rolling from where it is to (x, z), getting there in `t` s on the sand's own
+ * slowing (it arrives with pace still on it, then rolls on a little). */
+function pushTo(b: Ball, x: number, z: number, t: number, roll: number) {
+  const dx = x - b.x, dz = z - b.z, d = len(dx, dz);
+  if (d < 0.02) { b.vx = 0; b.vz = 0; return; }
+  const v0 = d / t + (roll * t) / 2;
+  b.vx = (dx / d) * v0; b.vz = (dz / d) * v0;
+}
+
+/** His feet and the ball he has (on the ground; he's not kicking, tricking, falling). Only at a
+ * footfall of his stride — the frame his foot swings through it in the picture — and only with
+ * the ball at that foot, does he push it: on, to just past where his next footfall will be, and
+ * it rolls there by itself. A ball ahead running faster than him he leaves alone; one he can't get
+ * a foot to rolls on (he chases it, or loses it). Turning with it at his foot he plants and plays it
+ * the new way at once; standing, he stops it under his sole where it is. */
+function footwork(s: MatchState) {
+  const b = s.ball, p = s.players[b.owner];
+  // Setting off over it, the first step is a touch even just after he's stopped it.
+  const setOff = p.cycPrev === 0 && p.cyc > 0;
+  if (p.act !== Act.None || b.y > 0.45 || s.phase !== Phase.Play || (p.touchCool > 0 && !setOff)) return;
+  // A ball someone else touched last is a new ball: no stride to let go by.
+  if (b.last !== p.i) p.skip = 0;
+  const v = len(p.vx, p.vz);
+  // His run, and the way he means to take it (they differ while he turns).
+  const ux = v > 0.5 ? p.vx / v : p.hx, uz = v > 0.5 ? p.vz / v : p.hz;
+  const wl = len(p.wantX, p.wantZ), wx = wl > 0.5 ? p.wantX : ux, wz = wl > 0.5 ? p.wantZ : uz;
+  const bs = len(b.vx, b.vz);
+  // The stick right round with it at his foot: his sole on it, he rolls it back under him and turns
+  // with it — no loop round the ball.
+  if (p.wantV > 0.5 && wl > 0.5 && ux * wx + uz * wz < DRAG_COS
+    && dist(b.x, b.z, p.x + ux * FOOT_LEAD, p.z + uz * FOOT_LEAD) < 0.6) {
+    // To where his foot will be once he's off the new way (from a step, speeding up as he goes).
+    const t = 0.45, at = runOut(0.8, p.wantV, t) + FOOT_LEAD;
+    pushTo(b, p.x + wx * at, p.z + wz * at, t, s.roll);
+    p.vx = wx * 0.8; p.vz = wz * 0.8;
+    p.touchCool = 16;
+    touched(s, p);
+    s.ev.push({ t: "touch", p: p.i, drag: true, foot: p.foot });
+    return;
+  }
+  if (p.gait === Gait.Still) {
+    if (bs > 0.3 && dist(b.x, b.z, p.x + p.hx * FOOT_LEAD, p.z + p.hz * FOOT_LEAD) < 0.5) {
+      b.vx *= 0.15; b.vz *= 0.15;
+      p.touchCool = 6;
       touched(s, p);
+      s.ev.push({ t: "touch", p: p.i });
     }
     return;
   }
-  if (along > FOOT + TOUCH_AT && len(b.vx, b.vz) > v * 0.8) return;
-  // The touch: on along his way, and back on to the line of his run.
-  const push = v + TOUCH_PUSH + v * TOUCH_PUSH_V;
-  const side = -rx * uz + rz * ux;
-  b.vx = ux * push + uz * side * 2.5;
-  b.vz = uz * push - ux * side * 2.5;
-  b.vy = 0; b.y = BALL_R;
-  p.touchCool = TOUCH_COOL;
+  // Walking or sprinting it, every step, both feet; dribbling it, his right once a stride.
+  const both = !rightOnly(p.gait);
+  // Setting off from standing over it: the first step is a touch.
+  const off = setOff;
+  let right = off || crossed(p.cycPrev, p.cyc, touchAt(p.gait, false));
+  // In space, the footfall after a touch goes by without one (the ball's rolling on ahead).
+  if (right && !off && p.skip > 0) { p.skip -= 1; right = false; }
+  const left = both && !off && crossed(p.cycPrev, p.cyc, touchAt(p.gait, true));
+  const atFoot = dist(b.x, b.z, p.x + ux * FOOT_LEAD, p.z + uz * FOOT_LEAD);
+  // The ball going one way, he wanting another: with it at his foot, he plays it the new way now.
+  const cut = atFoot < CUT_REACH && (bs > 0.8 ? (b.vx * wx + b.vz * wz) / bs : ux * wx + uz * wz) < CUT_COS;
+  if (!right && !left && !cut) return;
+  // The foot that plays it: beside his line, his right or his left — out in front of him, or under
+  // him (a ball he's caught up with is played from under his body, the foot reaching back for it).
+  const side = left || (!both && p.foot === 1) ? -1 : 1;
+  const fx = p.x + ux * FOOT_LEAD - uz * FOOT_SIDE * side, fz = p.z + uz * FOOT_LEAD + ux * FOOT_SIDE * side;
+  const ahead = (b.x - p.x) * ux + (b.z - p.z) * uz, across = Math.abs((b.z - p.z) * ux - (b.x - p.x) * uz);
+  // A ball he's just run past, still rolling his way (laid off a turn, slower than his run): the
+  // foot reaches back for it and plays it on again instead of his stopping to wait for it.
+  const passed = (b.vx * ux + b.vz * uz) > 0.8 && v > (b.vx * ux + b.vz * uz) ? -0.6 : -0.25;
+  const under = ahead > passed && ahead < FOOT_LEAD && across < 0.35;
+  if (!under && dist(b.x, b.z, fx, fz) > (cut ? CUT_REACH : FOOT_REACH)) return;
+  if (!cut && ahead > FOOT_LEAD + 0.3 && b.vx * ux + b.vz * uz > v) return;
+  // To his foot at his next footfall, the way he's going (a slight steer of the stick goes with
+  // it): timed by his own stride, it gets there with his pace — rolling a touch quicker off the
+  // foot, a touch slower into the next — so he and it keep together, step after step.
+  const turn = (bs > 0.8 ? (b.vx * wx + b.vz * wz) / bs : ux * wx + uz * wz);
+  const keep = CUT_KEEP_SHARP + ((CUT_KEEP - CUT_KEEP_SHARP) * clamp(turn - DRAG_COS, 0, CUT_COS - DRAG_COS)) / (CUT_COS - DRAG_COS);
+  const go = cut ? v * keep : v;
+  // In space, running it (as in any top-flight match): a touch every other stride, the ball out
+  // in front rolling with him; with a man near, every stride, close.
+  const open = !cut && p.gait >= Gait.Run && clear(s, p, ux, uz);
+  const t = cut ? 0.3 : nextFootfall(p, Math.max(v, 1.2)) + (open ? STRIDE[p.gait] / Math.max(v, 1.2) : 0);
+  const r = rnd(s);
+  const lead = PUSH_LEAD[p.gait] * (cut ? 0.5 : 1) + (open ? OPEN_LEAD : 0) + (r - 0.5) * 0.03;
+  // Where his foot will be then: the human's man speeding up to the pace the stick asks on the way.
+  const dv = cut || !p.human ? 0 : clamp(p.wantV - go, 0, ACCEL * t);
+  const reachAt = (go + dv / 2) * t + FOOT_LEAD + lead;
+  const px = wx, pz = wz;
+  pushTo(b, p.x + px * reachAt, p.z + pz * reachAt, t, s.roll);
+  // The plant: his run checked and swung round with the ball.
+  if (cut) { p.vx = p.vx * 0.25 + wx * go * 0.75; p.vz = p.vz * 0.25 + wz * go * 0.75; p.touchCool = 6; }
+  // The next footfall goes by without a touch.
+  p.skip = open ? 1 : 0;
+  // Which foot (EA FC / PES): a sharp turn is played with the inside of the far foot, a gentle one
+  // with the foot it's on (inside or outside); the ball then stays on that foot. Running it
+  // straight he swaps feet now and then; sprinting, his stronger right knocks it on.
+  const toRight = ux * wz - uz * wx > 0;
+  const sharp = cut && turn < SHARP_COS;
+  if (sharp) p.foot = toRight ? 1 : 0;
+  else if (p.gait === Gait.Sprint) p.foot = 0;
+  else if (!cut && r < FOOT_SWAP) p.foot = 1 - p.foot;
   touched(s, p);
-  s.ev.push({ t: "touch", p: p.i });
+  s.ev.push(cut ? { t: "touch", p: p.i, foot: p.foot, turn: toRight ? 1 : -1, sharp }
+    : { t: "touch", p: p.i, foot: p.foot, knock: p.gait === Gait.Sprint && v < KNOCK_BELOW });
 }
 
 function charge(s: MatchState, team: 0 | 1, k: number) {
@@ -682,7 +960,8 @@ function strike(s: MatchState, p: Player) {
   const ux = dx / d, uz = dz / d;
   let speed = k.speed, vy = k.vy;
   const toGoal = Math.abs(k.tx) > HALF_L;
-  if ((k.kind === Kick.Pass || k.kind === Kick.Throw) && !(k.h ?? 0)) speed = clamp(rollSpeed(d, 4.5), 6, 19);
+  if (k.kind === Kick.Pass) speed = p.human ? clamp(rollSpeed(d, PASS_END, s.roll), PASS_MIN, 21) : clamp(rollSpeed(d, AI_PASS_END, s.roll), AI_PASS_MIN, 19);
+  else if (k.kind === Kick.Throw && !(k.h ?? 0)) speed = clamp(rollSpeed(d, 4.5, s.roll), 6, 19);
   else if (k.kind === Kick.Cross || k.kind === Kick.Throw) {
     // Arrives at his head (or chest) as he gets there.
     const t = flight(k.kind, d);
@@ -779,11 +1058,27 @@ function strike(s: MatchState, p: Player) {
 function passTo(s: MatchState, p: Player, m: Player, lob: boolean): PlannedKick {
   const b = s.ball;
   const d0 = dist(b.x, b.z, m.x, m.z);
-  const v0 = rollSpeed(d0, 4.5);
-  const t = lob ? clamp(0.55 + d0 * 0.04, 0.7, 1.6) + 0.3 : Math.min(1.2, rollTime(v0, d0));
-  // Into his feet: led only a little (he comes to meet it), not into space he may not run into.
-  const lead = m.human ? 0.25 : 0.35;
-  const tx = clamp(m.x + m.vx * t * lead, -HALF_L + 0.8, HALF_L - 0.8), tz = clamp(m.z + m.vz * t * lead, -HALF_W + 0.8, HALF_W - 0.8);
+  const v0 = p.human ? Math.max(PASS_MIN, rollSpeed(d0, PASS_END, s.roll)) : Math.max(AI_PASS_MIN, rollSpeed(d0, AI_PASS_END, s.roll));
+  const t = lob ? clamp(0.55 + d0 * 0.04, 0.7, 1.6) + 0.3 : Math.min(1.2, rollTime(v0, d0, s.roll));
+  // Into his stride when he's going forward (he holds his line, takes it on the move); a man
+  // drifting back gets it to his feet — never a ball played back behind him.
+  const fwd = (m.vx * dirOf(m.team)) > 0.5;
+  const lead = fwd ? 0.6 : 0.1;
+  let tx = m.x + m.vx * t * lead, tz = m.z + m.vz * t * lead;
+  // His marker on the line in front of him: the ball to his free side, he steps off to take it.
+  if (!lob && d0 > 2) {
+    const ux = (m.x - b.x) / d0, uz = (m.z - b.z) / d0;
+    for (const o of s.players) {
+      if (o.team === p.team || o.gk || dist(o.x, o.z, m.x, m.z) > 2.2) continue;
+      const oa = (o.x - b.x) * ux + (o.z - b.z) * uz;
+      const off = (o.x - b.x) * -uz + (o.z - b.z) * ux;
+      if (oa < 1 || oa > d0 + 0.3 || Math.abs(off) > LANE_SHUT + 0.3) continue;
+      const side = off > 0 ? -1 : 1, step = LANE_SHUT + 0.4 - Math.abs(off);
+      tx += -uz * side * step; tz += ux * side * step;
+      break;
+    }
+  }
+  tx = clamp(tx, -HALF_L + 0.8, HALF_L - 0.8); tz = clamp(tz, -HALF_W + 0.8, HALF_W - 0.8);
   return { kind: lob ? Kick.Lob : Kick.Pass, tx, tz, speed: 0, vy: 0, to: m.i };
 }
 
@@ -934,9 +1229,21 @@ function stepAct(s: MatchState, p: Player) {
       p.vx = 0; p.vz = p.diveSide * go;
       p.z += p.vz * TICK;
       p.z = clamp(p.z, -GOAL_HALF - 1, GOAL_HALF + 1);
-      if (p.diveGood && b.held < 0 && b.owner < 0) {
-        // His body along the dive: the ball near it is turned away.
-        const near = Math.abs(b.x - p.x) < 0.7 && Math.abs(b.z - p.z) < 1.1 && b.y < 1.7;
+      // His body itself is in the way, whatever the dive: a ball into it never goes through him.
+      const body = b.held < 0 && b.owner < 0 && !(b.last === p.i && b.since < 20)
+        && Math.abs(b.x - p.x) < 0.55 && Math.abs(b.z - p.z) < 0.5 && b.y < 1.8;
+      if ((p.diveGood || body) && b.held < 0 && b.owner < 0) {
+        // His body along the dive: the ball near it is turned away — or, not struck too hard,
+        // held, and he gets up with it.
+        const near = body || (Math.abs(b.x - p.x) < 0.7 && Math.abs(b.z - p.z) < 1.1 && b.y < 1.7);
+        // Held: always one not struck hard, now and then a real shot too (less the harder it is).
+        const bv = len(b.vx, b.vz);
+        const holds = bv < DIVE_HOLD || (bv < DIVE_HOLD_MAX && rnd(s) < DIVE_HOLD_CHANCE * (DIVE_HOLD_MAX - bv) / (DIVE_HOLD_MAX - DIVE_HOLD));
+        if (near && p.diveGood && holds && !b.fire && inBox(p.team, b.x, b.z)) {
+          catchBall(s, p);
+          p.actLen = DIVE_HOLD_TICKS;
+          return;
+        }
         if (near) {
           const d = dirOf(p.team);
           b.vx = d * (Math.abs(b.vx) * 0.25 + 2); b.vz = p.diveSide * (2 + rnd(s) * 3); b.vy = 2 + rnd(s) * 2;
@@ -947,7 +1254,10 @@ function stepAct(s: MatchState, p: Player) {
           s.ev.push({ t: "save", p: p.i, caught: false });
         }
       }
-      if (p.actT >= p.actLen) { p.act = Act.None; p.think = 10; }
+      if (p.actT >= p.actLen) {
+        // Down on the grass: a moment getting up (the asset's get-up), not on his feet at once.
+        p.act = Act.Stagger; p.actT = 0; p.actLen = GK_GETUP; p.vx = 0; p.vz = 0; p.think = 10;
+      }
       return;
     }
     case Act.Hold:
@@ -993,12 +1303,14 @@ function stepAct(s: MatchState, p: Player) {
       }
       return;
     }
-    case Act.Punch:
+    case Act.Punch: {
       // A step in with the swing.
-      moveBody(s, p, p.actT < PUNCH_HIT ? p.hx * 2.5 : 0, p.actT < PUNCH_HIT ? p.hz * 2.5 : 0, false);
-      if (p.actT === PUNCH_HIT) punchHits(s, p);
+      const hit = punchHit(s, p);
+      moveBody(s, p, p.actT < hit ? p.hx * 2.5 : 0, p.actT < hit ? p.hz * 2.5 : 0, false);
+      if (p.actT === hit) punchHits(s, p);
       if (p.actT >= p.actLen) { p.act = Act.None; p.think = 6; }
       return;
+    }
     case Act.Roundhouse:
       moveBody(s, p, 0, 0, false);
       if (p.actT === ROUND_HIT) roundhouseHits(s, p);
@@ -1189,7 +1501,7 @@ function keeper(s: MatchState, k: Player) {
 
 /** The keeper lets go of it to `to` (else the freest man): rolled out short, thrown to his chest
  * further (to be trapped or struck first time), kicked long beyond that. */
-function distribute(s: MatchState, k: Player, to?: Player, long = false) {
+function distribute(s: MatchState, k: Player, to?: Player, long = false, power = -1) {
   let best = to;
   if (!best) {
     let top = -Infinity;
@@ -1202,12 +1514,22 @@ function distribute(s: MatchState, k: Player, to?: Player, long = false) {
   const m = best!;
   const far = dist(k.x, k.z, m.x, m.z);
   let plan: PlannedKick;
-  if (long || far > 15) plan = passTo(s, k, m, true);
+  if (long || far > 15) {
+    plan = passTo(s, k, m, true);
+    // The human's punt: as far up the pitch as he held «Выбить» (towards his man).
+    if (power >= 0) {
+      const ux = (plan.tx - k.x) / (far || 1), uz = (plan.tz - k.z) / (far || 1), ul = len(ux, uz) || 1;
+      const reach = PUNT_MIN + (PUNT_MAX - PUNT_MIN) * clamp(power, 0, 1);
+      plan.tx = clamp(k.x + (ux / ul) * reach, -HALF_L + 0.8, HALF_L - 0.8);
+      plan.tz = clamp(k.z + (uz / ul) * reach, -HALF_W + 0.8, HALF_W - 0.8);
+    }
+  }
   else if (far > 6) {
     const t = flight(Kick.Throw, far);
     plan = { kind: Kick.Throw, tx: m.x + m.vx * t * 0.7, tz: m.z + m.vz * t * 0.7, speed: 0, vy: 0, to: m.i, h: 1.0 };
   } else { plan = passTo(s, k, m, false); plan.kind = Kick.Throw; }
-  k.act = Act.Kick; k.actT = 0; k.actLen = 12; k.kick = plan;
+  // Kicked out of his hands he drops it onto his foot first: the wind-up takes longer.
+  k.act = Act.Kick; k.actT = 0; k.actLen = plan.kind === Kick.Lob ? PUNT_WIND : 12; k.kick = plan;
   const fx = m.x - k.x, fz = m.z - k.z, fl = len(fx, fz) || 1;
   k.hx = fx / fl; k.hz = fz / fl;
 }
@@ -1230,7 +1552,7 @@ function keeperPress(s: MatchState, k: Player, input: Input): boolean {
     if (m) distribute(s, k, m);
     return true;
   }
-  if (press.k === "shot" || press.k === "super") { distribute(s, k, s.players[userOf(s, k.team)], true); return true; }
+  if (press.k === "shot" || press.k === "super") { distribute(s, k, s.players[userOf(s, k.team)], true, press.k === "shot" ? press.power : 1); return true; }
   return false;
 }
 
@@ -1242,7 +1564,7 @@ function arrival(s: MatchState, p: Player): number {
   const pace = p.gk ? GK_PACE : RUN;
   let t = 0;
   for (let k = 0; k < 8; k++) {
-    const [x, z] = ballAfter(b, t);
+    const [x, z] = ballAfter(b, t, s.roll);
     t = Math.max(0, dist(p.x, p.z, x, z) - REACH) / pace;
   }
   return t + (p.act === Act.Stagger ? 0.4 : p.act === Act.Dazed || p.act === Act.Slip || p.act === Act.Knocked ? (p.actLen - p.actT) / HZ : 0);
@@ -1255,7 +1577,7 @@ function bestArrival(s: MatchState, team: 0 | 1): number {
 }
 
 /** Where a rolling (or flying) ball will be on the ground after t seconds, roughly. */
-function ballAfter(b: Ball, t: number): [number, number] {
+function ballAfter(b: Ball, t: number, roll: number): [number, number] {
   const v = len(b.vx, b.vz);
   if (v < 0.05) return [b.x, b.z];
   let x = b.x, z = b.z, vg = v;
@@ -1266,8 +1588,8 @@ function ballAfter(b: Ball, t: number): [number, number] {
     if (t <= land) return [clamp(b.x + b.vx * t, -HALF_L, HALF_L), clamp(b.z + b.vz * t, -HALF_W, HALF_W)];
     x += b.vx * land; z += b.vz * land; t -= land; vg = v * 0.8;
   }
-  const tt = Math.min(t, vg / ROLL_DECEL);
-  const d = vg * tt - (ROLL_DECEL * tt * tt) / 2;
+  const tt = Math.min(t, vg / roll);
+  const d = vg * tt - (roll * tt * tt) / 2;
   return [clamp(x + (b.vx / v) * d, -HALF_L, HALF_L), clamp(z + (b.vz / v) * d, -HALF_W, HALF_W)];
 }
 
@@ -1282,6 +1604,13 @@ function chaserOf(s: MatchState, team: 0 | 1, idle = false): number {
     if (p.team !== team || p.gk) continue;
     const t = arrival(s, p);
     if (t < top) { top = t; best = p.i; }
+  }
+  // A ground pass on its way to one of theirs: only a man who'd clearly get there first goes for
+  // it (he reads it late); the rest keep to their men and close him down as it arrives — a pass
+  // to a marked man's feet still gets to him (EA FC).
+  if (b.to >= 0 && best >= 0 && !s.players[best].human && b.y < REACH_Y && len(b.vx, b.vz) > 6) {
+    const r = s.players[b.to];
+    if (r.team !== team && top > arrival(s, r) - INTERCEPT_EDGE) return -1;
   }
   // The human goes for it himself: no team-mate runs into him.
   return best >= 0 && s.players[best].human && !idle ? -1 : best;
@@ -1391,15 +1720,48 @@ function outfield(s: MatchState, p: Player, chaser: boolean) {
       runTo(s, p, b.x + (gx / gl) * 0.9, b.z + (gz / gl) * 0.9, close ? JOG : RUN, true);
       return;
     }
+    // A ground pass to the human's man: he holds his line and lets it come (on the move, with its run), unless
+    // one of theirs would get there first — then he comes for it.
+    if (b.to === p.i && userOf(s, p.team) === p.i && b.y <= REACH_Y + 0.1 && receiveSpot(s, p)) return;
     // A loose ball (or a pass to them): to where it'll be.
     const t = arrival(s, p);
     // A loose ball they'll get to first, near enough: slid away from them.
     if (p.tackleCool === 0 && slideLine(s, p) && bestArrival(s, p.team === 0 ? 1 : 0) < t - 0.1 && rnd(s) < 0.025) { startSlide(s, p); return; }
-    const [x, z] = ballAfter(b, t);
+    const [x, z] = ballAfter(b, t, s.roll);
     runTo(s, p, x - p.hx * FOOT, z - p.hz * FOOT, RUN);
     return;
   }
   shape(s, p);
+}
+
+/** Waiting for a pass on the ball's line (EA FC / PES: the receiver doesn't run at the ball): just
+ * across onto its path, a step with its run. False: an opponent would cut it out first. */
+function receiveSpot(s: MatchState, p: Player): boolean {
+  const b = s.ball;
+  const bv = len(b.vx, b.vz);
+  // A first-time strike pressed: he attacks the ball instead.
+  if (bv < 2 || p.queue > 0) return false;
+  const ux = b.vx / bv, uz = b.vz / bv;
+  const along = (p.x - b.x) * ux + (p.z - b.z) * uz;
+  if (along < 0.5) return false;
+  // When the ball gets to him, and who of theirs could be on its line before.
+  const q = bv * bv - 2 * s.roll * along;
+  const tMe = q > 0 ? (bv - Math.sqrt(q)) / s.roll : 9;
+  for (const o of s.players) {
+    if (o.team === p.team || o.gk) continue;
+    const oa = (o.x - b.x) * ux + (o.z - b.z) * uz;
+    if (oa < 0 || oa > along + 0.5) continue;
+    const off = Math.abs((o.x - b.x) * uz - (o.z - b.z) * ux);
+    const qo = bv * bv - 2 * s.roll * oa;
+    const tBall = qo > 0 ? (bv - Math.sqrt(qo)) / s.roll : 9;
+    // They need a moment to read it (EA FC: the defender reacts, he doesn't know the pass).
+    if (Math.max(0, off - REACH - BODY_R) / RUN + 0.25 < tBall) return false;
+  }
+  // His foot on the line, with the ball's run a touch (he's moving as it arrives).
+  const lx = b.x + ux * along, lz = b.z + uz * along;
+  const step = tMe < 0.5 ? 0 : 0.6;
+  runTo(s, p, clamp(lx + ux * step, -HALF_L + 0.5, HALF_L - 0.5), clamp(lz + uz * step, -HALF_W + 0.5, HALF_W - 0.5), JOG);
+  return true;
 }
 
 /** Where he stands off the ball — each man's job:
@@ -1428,6 +1790,9 @@ function shape(s: MatchState, p: Player) {
       const dd = dist(o.x, o.z, x, z);
       if (dd < 2.4 && dd > 0.01) { x += ((x - o.x) / dd) * (2.4 - dd) * 0.6; z += ((z - o.z) / dd) * (2.4 - dd) * 0.6; }
     }
+  } else if (attack && p.go > 0 && !(holder && holder.i === p.i)) {
+    runTo(s, p, p.goX, p.goZ, RUN);
+    return;
   } else if (attack) {
     if (p.slot === 1) {
       x = bx - d * 7.5;
@@ -1649,14 +2014,37 @@ function queued(s: MatchState, p: Player, aimX: number, aimZ: number, sl = 0, uz
   if (toBall(p, b) < REACH + 0.35 && b.y < REACH_Y + 0.2) {
     p.queue = 0;
     if (p.queuePass) {
-      const m = aimedMate(s, p, aimX, aimZ);
-      if (m) { startKick(s, p, passTo(s, p, m, dist(p.x, p.z, m.x, m.z) > 16)); return true; }
+      // The way the stick pointed when he pressed it, if he's let go since (a first-time wall pass).
+      const kept = sl <= 0.3 && (p.queueX !== 0 || p.queueZ !== 0);
+      const m = aimedMate(s, p, kept ? p.queueX : aimX, kept ? p.queueZ : aimZ);
+      if (m) {
+        oneTouch(s, p);
+        const far = dist(p.x, p.z, m.x, m.z) > 16;
+        startKick(s, p, passTo(s, p, m, far));
+        p.actLen = Math.min(p.actLen, WIND_ONE);
+        if (!far) giveAndGo(s, p, m);
+        return true;
+      }
       return false;
     }
+    oneTouch(s, p);
     startKick(s, p, firstTimeShot(s, p, p.queuePower, sl > 0.3 && Math.abs(uz) > 0.3 ? (uz > 0 ? 1 : -1) : 0));
+    p.actLen = Math.min(p.actLen, WIND_ONE + 2);
     return true;
   }
   return false;
+}
+
+/** One touch: the pace killed on his foot as it arrives, to be struck at once — the wind-up no
+ * longer lets a fast pass roll past him while his leg's still back. */
+function oneTouch(s: MatchState, p: Player) {
+  const b = s.ball;
+  const bx = b.x - p.x, bz = b.z - p.z, bl = len(bx, bz) || 1, at = Math.min(bl, FOOT_LEAD);
+  b.x = p.x + (bx / bl) * at; b.z = p.z + (bz / bl) * at;
+  b.owner = p.i; b.vx = p.vx; b.vz = p.vz; b.vy = 0; b.y = BALL_R; b.curl = 0; b.fire = false;
+  touched(s, p);
+  if (b.to >= 0 && s.players[b.to].team === p.team) { s.teams[p.team].passes += 1; charge(s, p.team, POWER_PASS); }
+  b.to = -1;
 }
 
 /** A shot at goal: aimed across with the stick (±1), else the corner the keeper isn't in. */
@@ -1689,7 +2077,19 @@ function human(s: MatchState, p: Player, input: Input) {
   const press = input.press;
   const aimX = sl > 0.2 ? ux : p.hx, aimZ = sl > 0.2 ? uz : p.hz;
   if (press?.k === "punch") { if (!onIt) startPunch(s, p); return; }
+  // Just turned it the new way with his first touch, the stick let go: he carries on with it a stride.
+  if (onIt && !press && sl < 0.2 && p.carry > 0) {
+    moveBody(s, p, p.hx * DRIBBLE, p.hz * DRIBBLE, false);
+    return;
+  }
+  // His ball knocked into space and the stick let go: he goes on after it.
+  if (onIt && !press && sl < 0.2 && toBall(p, b) > 0.35) {
+    runTo(s, p, b.x + b.vx * 0.25, b.z + b.vz * 0.25, input.sprint ? DRIBBLE_SPRINT : DRIBBLE);
+    return;
+  }
   if (press?.k === "tomato") { throwTomato(s, p); return; }
+  // «Пук» on the run, ball or no ball: he carries on as he was.
+  if (press?.k === "fart") startFart(s, p);
   if (press?.k === "snowball") { throwTomato(s, p, true); return; }
   if (press?.k === "boot") { if (!onIt) startRoundhouse(s, p); return; }
   // A strike pressed for a ball still on its way (in the air, or rolling to him): it waits a
@@ -1698,8 +2098,15 @@ function human(s: MatchState, p: Player, input: Input) {
   if (press && (press.k === "shot" || press.k === "pass" || press.k === "super") && !onIt && coming
     && (b.y > REACH_Y || b.vy > 1.5 || toBall(p, b) >= REACH + 0.35)) {
     p.queue = 36; p.queuePass = press.k === "pass"; p.queuePower = press.k === "shot" ? press.power : 0.6;
+    p.queueX = sl > 0.3 ? aimX : 0; p.queueZ = sl > 0.3 ? aimZ : 0;
   }
   if (p.queue > 0 && queued(s, p, aimX, aimZ, sl, uz)) return;
+  // Waiting to hit it first time with the stick let go: he goes to meet it (as he would receiving).
+  if (p.queue > 0 && sl < 0.2 && b.owner < 0 && b.held < 0) {
+    const [x, z] = ballAfter(b, arrival(s, p), s.roll);
+    runTo(s, p, x, z, RUN);
+    return;
+  }
   // «Прессинг»: at the ball (or its man) by himself, a poke when he's there.
   const theirs = b.held < 0 && (b.owner < 0 || s.players[b.owner].team !== p.team);
   if (input.chase && !onIt && theirs && !press) {
@@ -1743,7 +2150,12 @@ function human(s: MatchState, p: Player, input: Input) {
           startKick(s, p, inBoxNow ? crossTo(s, p, m, true) : passTo(s, p, m, true));
           return;
         }
-        if (m) { startKick(s, p, passTo(s, p, m, dist(p.x, p.z, m.x, m.z) > 16)); return; }
+        if (m) {
+          const far = dist(p.x, p.z, m.x, m.z) > 16;
+          startKick(s, p, passTo(s, p, m, far));
+          if (!far) giveAndGo(s, p, m);
+          return;
+        }
       } else {
         startKick(s, p, firstTimeShot(s, p, press.power, sl > 0.3 && Math.abs(uz) > 0.3 ? (uz > 0 ? 1 : -1) : 0));
         return;
@@ -1753,11 +2165,27 @@ function human(s: MatchState, p: Player, input: Input) {
   // Running at a loose ball: onto its line, so he meets it instead of running past.
   let mx = ux, mz = uz;
   if (!onIt && b.owner < 0 && b.held < 0 && sl > 0.2 && toBall(p, b) < 4) {
-    const [bx, bz] = ballAfter(b, arrival(s, p));
+    const [bx, bz] = ballAfter(b, arrival(s, p), s.roll);
     const dx = bx - p.x, dz = bz - p.z, dl = len(dx, dz);
     if (dl > 0.05 && (dx * ux + dz * uz) / dl > 0.55) { mx = dx / dl; mz = dz / dl; }
   }
   moveBody(s, p, mx * top * Math.min(1, sl), mz * top * Math.min(1, sl), false);
+}
+
+/** «Пас и открывайся»: after his ground pass he runs on past his man towards their goal, to the
+ * side away from the nearest of theirs — the wall pass back to him is on (a one-two). */
+function giveAndGo(s: MatchState, p: Player, m: Player) {
+  const d = dirOf(p.team);
+  const x = p.x + d * GO_ON;
+  let z = p.z + (m.z - p.z) * 0.15;
+  for (const o of s.players) {
+    if (o.team === p.team || o.gk) continue;
+    const dd = dist(o.x, o.z, x, z);
+    if (dd < 2.6 && dd > 0.01) z += ((z - o.z) / dd) * (2.6 - dd);
+  }
+  p.go = GO_TICKS;
+  p.goX = clamp(x, -HALF_L + 2, HALF_L - 2);
+  p.goZ = clamp(z, -HALF_W + 1, HALF_W - 1);
 }
 
 /** The team-mate a pass this way would go to. */
@@ -1767,7 +2195,17 @@ export function aimedMate(s: MatchState, p: Player, ux: number, uz: number): Pla
     if (m.team !== p.team || m.i === p.i || m.gk) continue;
     const dx = m.x - p.x, dz = m.z - p.z, d = len(dx, dz) || 1;
     const cos = (dx * ux + dz * uz) / d;
-    const v = cos * 3 - d * 0.06;
+    // A man with one of theirs on the line to him (or right on him) is a pass to them: the free
+    // one about the same way goes first (EA FC's pass assist).
+    let shut = 0;
+    for (const o of s.players) {
+      if (o.team === p.team) continue;
+      const oa = ((o.x - p.x) * dx + (o.z - p.z) * dz) / d;
+      if (oa < 0.8 || oa > d + 0.4) continue;
+      const off = Math.abs((o.x - p.x) * dz - (o.z - p.z) * dx) / d;
+      if (off < LANE_SHUT) shut = Math.max(shut, 1 - off / LANE_SHUT);
+    }
+    const v = cos * 3 - d * 0.06 - (cos > 0.5 ? shut * 1.6 : 0);
     if (v > top) { top = v; best = m; }
   }
   return best;

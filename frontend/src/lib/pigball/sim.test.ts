@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Act, BALL_R, Kick, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, type MatchEvent, type MatchState } from "./core";
+import { Act, BALL_R, GOAL_H, GROUND_ROLL, Kick, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, stepBall, type Ground, type MatchEvent, type MatchState } from "./core";
 import { createMatch, stepMatch, type Input, type Press } from "./sim";
 import { CHAIN_FLY, CHAIN_PULL, FRIDGE_FALL } from "./extras";
 
@@ -41,7 +41,8 @@ describe("pigball match", () => {
       expect(b.y).toBeGreaterThanOrEqual(BALL_R - 1e-9);
       worst = Math.max(worst, Math.sqrt(b.vx * b.vx + b.vz * b.vz));
     });
-    expect(worst).toBeLessThan(32);
+    // The quickest ball there is: the pig's «ТАРАН» (37 m/s).
+    expect(worst).toBeLessThan(38);
   });
 
   it("never lets two men stand in one another for long", () => {
@@ -72,7 +73,8 @@ describe("pigball match", () => {
       if (dx * p.hx + dz * p.hz < -0.1) behind += 1;
     });
     expect(owned).toBeGreaterThan(3000);
-    expect(far / owned).toBeLessThan(0.03);
+    // (In space it's knocked on a stride ahead: now and then a little further.)
+    expect(far / owned).toBeLessThan(0.05);
     expect(behind / owned).toBeLessThan(0.1);
   });
 
@@ -92,6 +94,129 @@ describe("pigball match", () => {
   };
   const press = (p: Press | null): Input => ({ mx: 0, mz: 0, sprint: false, press: p });
 
+  it("sprinting with it, his touches go further out in front than at a run (EA FC / PES)", () => {
+    const lead = (sprint: boolean) => {
+      const s = live();
+      const me = s.players[s.user];
+      let sum = 0, n = 0;
+      for (let t = 0; t < 150; t++) {
+        // Nobody of theirs at him: the touches themselves, not a tussle for the ball.
+        for (const o of s.players) if (o.team === 1 && !o.gk) Object.assign(o, { x: 40, z: 0, vx: 0, vz: 0 });
+        stepMatch(s, { mx: me.hx, mz: me.hz, sprint, press: null });
+        const b = s.ball;
+        if (b.owner !== me.i || me.act !== Act.None || t < 40) continue;
+        sum += (b.x - me.x) * me.hx + (b.z - me.z) * me.hz;
+        n += 1;
+      }
+      return n ? sum / n : 0;
+    };
+    const run = lead(false), sprint = lead(true);
+    expect(sprint).toBeGreaterThan(run + 0.1);
+    expect(sprint).toBeLessThan(1.8);
+  });
+
+  it("dribbles with both feet: turns hand the ball to the foot that made them (EA FC / PES)", () => {
+    let left = 0, right = 0, turns = 0, sharpInside = 0, sharp = 0;
+    for (let seed = 1; seed <= 4; seed++) play(seed, 1, (s) => {
+      for (const e of s.ev) {
+        if (e.t !== "touch" || e.drag) continue;
+        if (e.foot === 1) left += 1; else right += 1;
+        if (e.turn) {
+          turns += 1;
+          // A sharp turn to his right is played with his left foot's inside, and the other way.
+          if (e.sharp) { sharp += 1; if ((e.turn > 0) === (e.foot === 1)) sharpInside += 1; }
+        }
+      }
+    });
+    expect(turns).toBeGreaterThan(20);
+    expect(left).toBeGreaterThan((left + right) * 0.06);
+    expect(right).toBeGreaterThan(left);
+    expect(sharpInside).toBe(sharp);
+  });
+
+  describe("a pass to the human's man (EA FC's receiver assist)", () => {
+    /** The human on the ball in midfield, a team-mate 7 m square of him, nobody else near. */
+    const square = (seed: number) => {
+      const s = createMatch({ home: "A", away: "B", seed, level: 1 }, true);
+      while (s.phase !== Phase.Play) stepMatch(s, null);
+      const me = s.players[s.user];
+      const mate = s.players.find((p) => p.team === me.team && p.i !== me.i && !p.gk)!;
+      for (const p of s.players) {
+        if (p.gk || p === me || p === mate) continue;
+        Object.assign(p, { x: p.team === me.team ? -10 : -14, z: (p.i % 4) * 2 - 3, vx: 0, vz: 0 });
+      }
+      Object.assign(me, { x: 0, z: -3.5, hx: 0, hz: 1, vx: 0, vz: 0 });
+      Object.assign(mate, { x: 0, z: 3.5, vx: 0, vz: 0 });
+      Object.assign(s.ball, { x: 0, z: -3.1, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: me.i, held: -1, to: -1 });
+      stepMatch(s, { mx: 0, mz: 1, sprint: false, press: { k: "pass" } });
+      for (let t = 0; t < 30 && s.ball.to !== mate.i; t++) stepMatch(s, { mx: 0, mz: 1, sprint: false, press: null });
+      return { s, mate };
+    };
+
+    it("the thumb still down from the pass doesn't run the receiver off the ball", () => {
+      for (const seed of [3, 5, 8]) {
+        const { s, mate } = square(seed);
+        expect(s.ball.to).toBe(mate.i);
+        // Still pushed the way of the pass, sprinting: for the receiver that is away from the ball.
+        for (let t = 0; t < 120 && s.ball.owner !== mate.i; t++) stepMatch(s, { mx: 0, mz: 1, sprint: true, press: null });
+        expect(s.ball.owner).toBe(mate.i);
+        expect(s.user).toBe(mate.i);
+      }
+    });
+
+    it("the stick in the ball's flight picks the first touch: it goes that way", () => {
+      for (const seed of [3, 5, 8]) {
+        const { s, mate } = square(seed);
+        stepMatch(s, { mx: 0, mz: 0, sprint: false, press: null });
+        // Towards their goal, square to the ball's run.
+        const dir = 1;
+        for (let t = 0; t < 120 && s.ball.owner !== mate.i; t++) stepMatch(s, { mx: dir, mz: 0, sprint: false, press: null });
+        expect(s.ball.owner).toBe(mate.i);
+        expect(mate.hx).toBeGreaterThan(0.9);
+        const x0 = s.ball.x;
+        for (let t = 0; t < 12; t++) stepMatch(s, { mx: dir, mz: 0, sprint: false, press: null });
+        expect(s.ball.x - x0).toBeGreaterThan(0.5);
+      }
+    });
+
+    it("a short pass is still firm, and he doesn't come back for it: he takes it into space", () => {
+      for (const seed of [3, 5, 8]) {
+        const { s, mate } = square(seed);
+        // 7 m apart: it arrives quick, not a dying ball.
+        const z0 = mate.z;
+        let arrive = 0, back = 0;
+        for (let t = 0; t < 120 && s.ball.owner !== mate.i; t++) {
+          arrive = Math.hypot(s.ball.vx, s.ball.vz);
+          stepMatch(s, { mx: 0, mz: 0, sprint: false, press: null });
+          back = Math.min(back, mate.z - z0);
+        }
+        expect(s.ball.owner).toBe(mate.i);
+        expect(arrive).toBeGreaterThan(10.5);
+        // The ball came along +z: he never stepped back towards the passer.
+        expect(back).toBeGreaterThan(-0.3);
+        // First touch: turned off the new way, and he goes with it — it stays his, at his boot.
+        const x0 = mate.x, zb = mate.z;
+        for (let t = 0; t < 30; t++) {
+          stepMatch(s, { mx: 0, mz: 0, sprint: false, press: null });
+          expect(s.ball.owner).toBe(mate.i);
+          expect(Math.hypot(s.ball.x - mate.x, s.ball.z - mate.z)).toBeLessThan(1.2);
+        }
+        expect(Math.hypot(mate.x - x0, mate.z - zb)).toBeGreaterThan(0.5);
+      }
+    });
+
+    it("after the game changes his man, the old thumb steers nobody for a moment", () => {
+      const { s, mate } = square(5);
+      stepMatch(s, { mx: 0, mz: 1, sprint: false, press: null });
+      // Switched at the pass with the stick down: locked, the receiver goes by himself.
+      expect(s.user).toBe(mate.i);
+      expect(s.lockX[0] !== 0 || s.lockZ[0] !== 0).toBe(true);
+      // Let go: the lock is gone.
+      stepMatch(s, { mx: 0, mz: 0, sprint: false, press: null });
+      expect(s.lockX[0] === 0 && s.lockZ[0] === 0).toBe(true);
+    });
+  });
+
   it("lets the human's keeper throw to the man tapped", () => {
     const s = live();
     const k = s.players[0];
@@ -99,7 +224,8 @@ describe("pigball match", () => {
     Object.assign(k, { act: Act.Hold, actT: 20, actLen: 240 });
     stepMatch(s, press({ k: "throw", to: 2 }));
     expect(k.act).toBe(Act.Kick);
-    for (let i = 0; i < 14; i++) stepMatch(s, press(null));
+    // Far off, it's punted: the drop onto his foot first.
+    for (let i = 0; i < 34; i++) stepMatch(s, press(null));
     expect(s.ball.held).toBe(-1);
     expect(s.ball.to).toBe(2);
   });
@@ -407,7 +533,8 @@ describe("pigball match", () => {
       }
     }
     expect(s.ball.owner).toBe(me.i);
-    expect(far).toBeLessThan(0.95);
+    // Touch and roll, a touch every step: never further than a stride's roll from him.
+    expect(far).toBeLessThan(1.25);
   });
 
   it("«Прессинг» runs our man at the ball's man and wins it", () => {
@@ -589,5 +716,275 @@ describe("the grounds' traps", () => {
     expect(beach.waves).toBeGreaterThanOrEqual(2);
     expect(JSON.stringify(run({ beach: true }, 5).s)).toBe(JSON.stringify(beach.s));
     expect(JSON.stringify(run({ snow: true }, 5).s)).toBe(JSON.stringify(snow.s));
+  });
+});
+
+describe("the pitch underfoot", () => {
+  /** How far a ball sent at 8 m/s rolls on this ground, and the man carrying one there. */
+  const roll = (ground: Ground) => {
+    const s = createMatch({ home: "A", away: "B", seed: 4, level: 1, ground }, true);
+    Object.assign(s.ball, { x: -10, z: 0, y: BALL_R, vx: 8, vy: 0, vz: 0, owner: -1, held: -1 });
+    for (let n = 0; n < 600; n++) stepBall(s);
+    return s.ball.x + 10;
+  };
+
+  it("lets the ball run on grass, holds it on sand, snow in between", () => {
+    const sand = roll("sand"), grass = roll("grass"), snow = roll("snow");
+    expect(sand).toBeCloseTo((8 * 8) / (2 * GROUND_ROLL.sand), 0);
+    expect(grass).toBeGreaterThan(sand * 1.5);
+    expect(snow).toBeGreaterThan(sand);
+    expect(snow).toBeLessThan(grass);
+  });
+
+  it("keeps the carried ball with him at his pace on any ground", () => {
+    for (const ground of ["sand", "grass"] as Ground[]) {
+      const s = createMatch({ home: "A", away: "B", seed: 5, level: 1, ground }, true);
+      while (s.phase !== Phase.Play) stepMatch(s, null);
+      const me = s.players[s.user];
+      for (const p of s.players) if (p.i !== me.i && !p.gk) Object.assign(p, { x: p.team === me.team ? -16 : 16, z: p.i % 2 ? 11 : -11 });
+      Object.assign(me, { x: -12, z: -3, hx: 1, hz: 0, vx: 0, vz: 0 });
+      Object.assign(s.ball, { x: -11.6, z: -3, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: me.i, held: -1 });
+      let lo = 99, hi = 0, far = 0;
+      for (let n = 1; n < 120; n++) {
+        stepMatch(s, { mx: 1, mz: 0, sprint: false, press: null });
+        expect(s.ball.owner).toBe(me.i);
+        if (n < 45) continue;
+        const v = Math.hypot(s.ball.vx, s.ball.vz);
+        lo = Math.min(lo, v); hi = Math.max(hi, v);
+        far = Math.max(far, Math.hypot(s.ball.x - me.x, s.ball.z - me.z));
+      }
+      // In space a touch every other stride (as in any top-flight match): pushed on out in front, it
+      // slows between touches round his 4.5 m/s, and is never more than a stride ahead of him.
+      expect(lo).toBeGreaterThan(3);
+      expect(hi).toBeLessThan(8.5);
+      expect(far).toBeLessThan(1.8);
+    }
+  });
+});
+
+describe("the drag-back and the roof of the net", () => {
+  it("the stick right round drags it back under his sole and he goes the other way with it", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1 }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    const me = s.players[s.user];
+    for (const p of s.players) if (p.i !== me.i && !p.gk) Object.assign(p, { x: p.team === me.team ? -16 : 16, z: p.i % 2 ? 10 : -10, vx: 0, vz: 0 });
+    Object.assign(me, { x: -10, z: 0, hx: 1, hz: 0, vx: 0, vz: 0 });
+    Object.assign(s.ball, { x: -9.6, z: 0, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: me.i, held: -1 });
+    for (let k = 0; k < 50; k++) stepMatch(s, { mx: 1, mz: 0, sprint: false, press: null });
+    let drag = false, ahead = 0, far = 0;
+    for (let k = 0; k < 60; k++) {
+      stepMatch(s, { mx: -1, mz: 0, sprint: false, press: null });
+      if (s.ev.some((e) => e.t === "touch" && e.drag)) drag = true;
+      if (k >= 30) { ahead += me.x - s.ball.x; far = Math.max(far, Math.hypot(s.ball.x - me.x, s.ball.z - me.z)); }
+    }
+    expect(drag).toBe(true);
+    expect(s.ball.owner).toBe(me.i);
+    expect(me.vx).toBeLessThan(-3);
+    expect(ahead / 30).toBeGreaterThan(0.2);
+    expect(far).toBeLessThan(1);
+  });
+
+  it("a ball over the bar lands on the roof of the net and rolls back off it, no goal", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 6, level: 1 }, false);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    for (const p of s.players) Object.assign(p, { x: p.team === 0 ? -8 : -4, z: p.i % 2 ? 6 : -6, vx: 0, vz: 0 });
+    Object.assign(s.ball, { x: HALF_L - 3, z: 0.5, y: GOAL_H + 1.2, vx: 6, vy: 1.5, vz: 0, owner: -1, held: -1, to: -1 });
+    let roof = false, back = false;
+    for (let k = 0; k < 240 && !back; k++) {
+      stepMatch(s, null);
+      expect(s.ev.some((e) => e.t === "goal")).toBe(false);
+      if (s.ball.x > HALF_L + 0.2 && s.ball.y > GOAL_H && s.ball.y < GOAL_H + 0.3) roof = true;
+      if (roof && s.ball.x < HALF_L && s.ball.y < 0.3) back = true;
+    }
+    expect(roof).toBe(true);
+    expect(back).toBe(true);
+  });
+});
+
+describe("the human keeper's punt", () => {
+  it("goes as far as «Выбить» was held", () => {
+    const reach = (power: number) => {
+      const s = createMatch({ home: "A", away: "B", seed: 5, level: 1 }, true);
+      while (s.phase !== Phase.Play) stepMatch(s, null);
+      const k = s.players.find((p) => p.gk && p.team === s.players[s.user].team)!;
+      Object.assign(s.ball, { owner: -1, held: k.i, to: -1 });
+      Object.assign(k, { act: Act.Hold, actT: 20, actLen: 240 });
+      stepMatch(s, { mx: 0, mz: 0, sprint: false, press: { k: "shot", power } });
+      return Math.abs(k.kick!.tx - k.x);
+    };
+    expect(reach(1)).toBeGreaterThan(reach(0) + 10);
+  });
+});
+
+describe("a keeper's dive", () => {
+  it("holds some real shots in a good dive, turns the rest away and gets up", () => {
+    let held = 0, away = 0, down = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = createMatch({ home: "A", away: "B", seed, level: 1 }, true);
+      while (s.phase !== Phase.Play) stepMatch(s, null);
+      const k = s.players.find((p) => p.gk && p.team === 1)!;
+      const d = k.x > 0 ? 1 : -1;
+      Object.assign(k, { act: Act.Dive, actT: 0, actLen: 46, diveSide: 1, diveGood: true });
+      Object.assign(s.ball, { owner: -1, held: -1, last: -1, x: k.x - d * 3, y: 0.6, z: k.z + 0.5, vx: d * 20, vy: 0, vz: 0 });
+      let saw = false;
+      for (let t = 0; t < 60; t++) {
+        stepMatch(s, null);
+        if (s.ball.held === k.i) { held += 1; break; }
+        if (s.ball.vx * d < 0) saw = true;
+        if (saw && k.act === Act.Stagger) { down += 1; break; }
+      }
+      if (saw) away += 1;
+    }
+    expect(held).toBeGreaterThan(3);
+    expect(away).toBeGreaterThan(3);
+    expect(down).toBeGreaterThan(0);
+  });
+
+  it("never lets a ball through his body, even a dive that misses its reach", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1 }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    const k = s.players.find((p) => p.gk && p.team === 1)!;
+    const d = k.x > 0 ? 1 : -1;
+    Object.assign(k, { act: Act.Dive, actT: 0, actLen: 46, diveSide: 1, diveGood: false });
+    Object.assign(s.ball, { owner: -1, held: -1, last: -1, x: k.x - d * 3, y: 0.6, z: k.z + 0.5, vx: d * 16, vy: 0, vz: 0 });
+    let back = false;
+    for (let t = 0; t < 30; t++) { stepMatch(s, null); if (s.ball.vx * d < 0 || s.ball.held === k.i) back = true; }
+    expect(back).toBe(true);
+  });
+});
+
+describe("the one-two", () => {
+  it("a first-time pass back finds the man who gave it, running on (EA FC's give-and-go)", () => {
+    let tried = 0, back = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = createMatch({ home: "A", away: "B", seed, level: 1 }, true);
+      while (s.phase !== Phase.Play) stepMatch(s, null);
+      const away = () => { for (const o of s.players) if (o.team === 1 && !o.gk) Object.assign(o, { x: 40, z: 0, vx: 0, vz: 0 }); };
+      away();
+      const me = s.players[s.user];
+      Object.assign(s.ball, { x: me.x + me.hx * 0.4, z: me.z + me.hz * 0.4, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: me.i, held: -1, last: me.i });
+      const m = s.players.find((q) => q.team === 0 && !q.gk && q.i !== me.i)!;
+      const d = Math.hypot(m.x - me.x, m.z - me.z);
+      stepMatch(s, { mx: (m.x - me.x) / d, mz: (m.z - me.z) / d, sprint: false, press: { k: "pass" } });
+      expect(me.go).toBeGreaterThan(0);
+      let pressed = false, got = -1;
+      for (let t = 0; t < 300 && got < 0; t++) {
+        away();
+        let press: Input["press"] = null, mx = 0, mz = 0;
+        if (!pressed && s.ball.to === m.i && Math.hypot(s.ball.x - m.x, s.ball.z - m.z) < 3) {
+          pressed = true; tried += 1;
+          const e = Math.hypot(me.x - m.x, me.z - m.z); mx = (me.x - m.x) / e; mz = (me.z - m.z) / e; press = { k: "pass" };
+        }
+        stepMatch(s, { mx, mz, sprint: false, press });
+        if (pressed && s.ball.owner >= 0 && s.ball.owner !== m.i) got = s.ball.owner;
+      }
+      if (got === me.i) back += 1;
+    }
+    expect(tried).toBeGreaterThan(14);
+    expect(back / tried).toBeGreaterThan(0.8);
+  });
+});
+
+describe("a loose ball", () => {
+  it("the human's man running onto a ball off the post takes it in, not off his shins", () => {
+    let kept = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = createMatch({ home: "A", away: "B", seed, level: 1 }, true);
+      while (s.phase !== Phase.Play) stepMatch(s, null);
+      for (const o of s.players) if (!o.human) Object.assign(o, { x: o.team === 0 ? -14 : 14, vx: 0, vz: 0 });
+      const me = s.players[s.user];
+      Object.assign(me, { x: 0, z: 0, vx: 6, vz: 0, hx: 1, hz: 0 });
+      Object.assign(s.ball, { x: 4, z: 0.1, y: 0.5, vx: -14, vy: 1.2, vz: 0, owner: -1, held: -1, to: -1, last: -1, lastTeam: -1, since: 30 });
+      let off = false;
+      for (let t = 0; t < 40 && s.ball.owner < 0; t++) {
+        for (const o of s.players) if (o.i !== me.i) Object.assign(o, { x: o.team === 0 ? -14 : 14, vx: 0, vz: 0 });
+        stepMatch(s, { mx: 1, mz: 0, sprint: true, press: null });
+        // Off his shins: a touch with no foot to it (the dribble's touches carry theirs).
+        if (s.ev.some((e) => e.t === "touch" && e.p === me.i && e.foot === undefined && !e.drag)) off = true;
+      }
+      if (s.ball.owner === me.i && !off) kept += 1;
+    }
+    expect(kept).toBeGreaterThanOrEqual(17);
+  });
+});
+
+describe("a still ball", () => {
+  it("run onto at pace, it's taken in his stride and stays with him", () => {
+    for (const sprint of [false, true]) {
+      const s = createMatch({ home: "A", away: "B", seed: 3, level: 1 }, true);
+      while (s.phase !== Phase.Play) stepMatch(s, null);
+      const me = s.players[s.user];
+      const park = () => { for (const o of s.players) if (o.i !== me.i) Object.assign(o, { x: o.team === 0 ? -14 : 14, vx: 0, vz: 0 }); };
+      Object.assign(me, { x: -6, z: 0, vx: 0, vz: 0, hx: 1, hz: 0 });
+      Object.assign(s.ball, { x: 0, z: 0, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: -1, held: -1, to: -1, last: -1, lastTeam: -1, since: 200 });
+      let got = -1, far = 0;
+      for (let t = 0; t < 100; t++) {
+        park();
+        stepMatch(s, { mx: 1, mz: 0, sprint, press: null });
+        if (got < 0 && s.ball.owner === me.i) got = t;
+        if (got >= 0) far = Math.max(far, Math.hypot(s.ball.x - me.x, s.ball.z - me.z));
+      }
+      expect(got).toBeGreaterThanOrEqual(0);
+      expect(s.ball.owner).toBe(me.i);
+      expect(far).toBeLessThan(1.6);
+    }
+  });
+});
+
+describe("off the boards", () => {
+  it("out of the corner with it, he runs on with the ball and never stops to wait for it", () => {
+    for (const [mx, mz] of [[0, -1], [-1, 0], [-0.7, -0.7]]) {
+      const s = createMatch({ home: "A", away: "B", seed: 3, level: 1 }, true);
+      while (s.phase !== Phase.Play) stepMatch(s, null);
+      const me = s.players[s.user];
+      const park = () => { for (const o of s.players) if (o.i !== me.i) Object.assign(o, { x: o.team === 0 ? -14 : -10, z: o.i, vx: 0, vz: 0 }); };
+      Object.assign(me, { x: HALF_L - 0.36, z: HALF_W - 0.36, vx: 0, vz: 0, hx: 0.6, hz: 0.8 });
+      Object.assign(s.ball, { x: HALF_L - 0.14, z: HALF_W - 0.14, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: me.i, held: -1, to: -1, last: me.i, lastTeam: 0, since: 50 });
+      let slowest = 9;
+      for (let t = 0; t < 90; t++) {
+        park();
+        stepMatch(s, { mx, mz, sprint: false, press: null });
+        if (t > 20) slowest = Math.min(slowest, Math.hypot(me.vx, me.vz));
+      }
+      expect(s.ball.owner).toBe(me.i);
+      expect(slowest).toBeGreaterThan(3.5);
+    }
+  });
+});
+
+describe("the keeper's hands", () => {
+  it("punched with it in his hands, he goes down and the ball spills out", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1 }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    const me = s.players[s.user], gk = s.players.find((p) => p.team === 1 && p.gk)!;
+    Object.assign(gk, { x: 14, z: 0, vx: 0, vz: 0, hx: -1, hz: 0, act: Act.None });
+    Object.assign(me, { x: 13, z: 0, vx: 0, vz: 0, hx: 1, hz: 0, act: Act.None });
+    Object.assign(s.ball, { x: 14, z: 0, y: 1, vx: 0, vy: 0, vz: 0, owner: -1, held: gk.i, to: -1 });
+    s.fists[0] = 3;
+    let hit = false;
+    for (let t = 0; t < 40; t++) {
+      stepMatch(s, { mx: 0, mz: 0, sprint: false, press: t === 0 ? { k: "punch" } : null });
+      if (s.ev.some((e) => e.t === "punch" && e.on === gk.i)) hit = true;
+    }
+    expect(hit).toBe(true);
+    expect(s.ball.held).not.toBe(gk.i);
+  });
+});
+
+describe("«пук»", () => {
+  it("leaves a cloud behind him; the man of theirs who runs into it chokes, once", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 4, level: 1 }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    const me = s.players[s.user], o = s.players.find((p) => p.team === 1 && !p.gk)!;
+    Object.assign(me, { x: 0, z: 0, vx: 0, vz: 0, hx: 1, hz: 0, act: Act.None });
+    Object.assign(o, { x: -1.2, z: 0, vx: 0, vz: 0, act: Act.None });
+    const left = s.farts[me.team];
+    let gassed = 0;
+    for (let t = 0; t < 60; t++) {
+      stepMatch(s, { mx: 0, mz: 0, sprint: false, press: t === 0 ? { k: "fart" } : null });
+      gassed += s.ev.filter((e) => e.t === "gassed" && e.on === o.i).length;
+    }
+    expect(s.farts[me.team]).toBe(left - 1);
+    expect(gassed).toBe(1);
   });
 });

@@ -6,12 +6,17 @@ import * as THREE from "three";
 
 import { ballGeometry } from "@/components/freeKick3d/textures";
 import { haptic } from "@/lib/telegram";
-import { Act, BALL_R, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_NINJA, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, HALF_W, How, Kick, Phase, SIDE, TICK, HZ, clamp, clockText, type MatchEvent, type MatchState, type Setup } from "@/lib/pigball/core";
+import { Act, BALL_R, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_NINJA, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, HALF_W, How, Kick, Phase, SIDE, TICK, HZ, clamp, clockText, type MatchEvent, type MatchState, type Player, type Setup } from "@/lib/pigball/core";
 import { aimedMate, attacking, createMatch, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
 
 import { Anim } from "./anim";
 import { jointAt, type Baked } from "./baked";
-import { CHAIN_FLY, CHAIN_PULL, FRIDGE_DOWN, FRIDGE_FALL } from "@/lib/pigball/extras";
+import { CHAIN_FLY, CHAIN_PULL, FRIDGE_DOWN, FRIDGE_FALL, GAS_LEN, batter, gasRadius } from "@/lib/pigball/extras";
+
+/** The dev stand (pigball-dev.html): punches, boots, tomatoes, snowballs and «пук» without end. */
+const UNLIMITED = import.meta.env.DEV && typeof location !== "undefined" && /pigball-dev/.test(location.pathname);
+/** `?bat` on the dev stand: our side swings bats instead of fists. */
+const DEV_BAT = UNLIMITED && /[?&]bat(?:[=&]|$)/.test(location.search);
 import comeHereUrl from "@/assets/pigball-come-here.mp3?url";
 
 /** Ticks after it lands still in slow motion; the last ticks of his time down he's out from under it, dizzy. */
@@ -21,7 +26,7 @@ import * as say from "./commentary";
 import { waveReach } from "@/lib/pigball/traps";
 import type { MatchAssets } from "./assets";
 import { Mischief } from "./mischief";
-import { play, setOinks, startMusic, stopMusic, voice } from "./sfx";
+import { play, setOinks, startMusic, stopMusic, voice, type PigSound } from "./sfx";
 import { BREEDS, PEOPLE, makeSquad, type Breed, type Look, type Squad } from "./squad";
 import { SUN, makeStadium, type Arena, type Stadium } from "./stadium";
 import type { DuelLink } from "./duel";
@@ -33,6 +38,17 @@ const KEEPER_HOME = { shirt: "#8e5cf0", shorts: "#1d2b4a", socks: "#8e5cf0" };
 const KEEPER_AWAY = { shirt: "#ff9f1c", shorts: "#2a2a2a", socks: "#ff9f1c" };
 const PIG = { skin: "#ffb3c6", hair: "#ffa3bb" };
 const BOAR = { skin: "#a06a48", hair: "#3b2414" };
+
+/** Dev stand, `?solo`: their outfield men off the pitch and the clock held — the dribble seen in peace. */
+const SOLO = import.meta.env.DEV && typeof location !== "undefined" && /[?&]solo/.test(location.search);
+function alone(s: MatchState) {
+  for (const p of s.players) {
+    if (p.team === s.players[s.user]?.team || p.gk) continue;
+    Object.assign(p, { x: 40, z: p.i * 3, vx: 0, vz: 0 });
+  }
+  if (s.clock > 30) s.clock = 30;
+}
+
 /** Footballers' skin tones and hair (as in «Ферги Тайм»), mixed by the seed. */
 const SKINS = ["#f1d2bd", "#e6b896", "#c98f68", "#7a4a32", "#f4dcc9", "#9c6646", "#e0ac86"];
 const HAIRS = ["#2b1d14", "#3a2a20", "#14100d", "#6b4a2c", "#a97c42", "#20160f"];
@@ -118,6 +134,8 @@ export type Hud = {
   power: number;
   /** Our man is a ninja: his super («Цепь») is there without the ball too. */
   chain?: boolean;
+  /** Our man swings a bat, not a fist. */
+  bat?: boolean;
   /** Our keeper has it in his hands: a tap on a team-mate throws it to him. */
   keeper: boolean;
   /** Playing by itself: the button it just pressed (lit for a moment). */
@@ -129,9 +147,11 @@ export type Hud = {
   snowballs: number;
   /** Our «Удар с ноги» left (bought). */
   boots: number;
+  /** Our «Пук» left. */
+  farts: number;
 };
 
-export type Flash = "big" | "small" | "trick" | "super" | "cross" | "punch" | "tomato" | "snowball" | "boot";
+export type Flash = "big" | "small" | "trick" | "super" | "cross" | "punch" | "tomato" | "snowball" | "boot" | "fart";
 
 export type GameHooks = {
   onHud: (h: Hud) => void;
@@ -144,7 +164,8 @@ export type GameHooks = {
 
 /** A touch over its real size, to be seen on a phone. */
 const BALL_SHOWN = 1.15;
-const NEAR_LOD = 40;
+// Everyone on our small pitch in full detail (the light model only for a far-off camera).
+const NEAR_LOD = 80;
 /** A replay: the last this many ticks before the goal, played at this pace, after this many ticks of the celebration. */
 const REPLAY_TICKS = 170;
 const REPLAY_RATE = 0.4;
@@ -158,10 +179,18 @@ const DPR_MAX = 2;
 const TRAIL = 12;
 /** Bits of turf a slide throws up (a ring buffer), and their colour on each ground. */
 const SPRAY = 120;
-const SPRAY_COLOUR: Record<Arena, string> = { beach: "#d9b98a", mountains: "#3f7a2e", snow: "#f4f8ff", stadium: "#3d8a3a" };
+const SPRAY_COLOUR: Record<Arena, string> = { beach: "#d9b98a", mountains: "#3f7a2e", snow: "#f4f8ff", stadium: "#3d8a3a", field: "#3d8a3a" };
 const len2 = (x: number, z: number) => Math.sqrt(x * x + z * z);
 
 const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
+const clampN = (v: number, most: number) => Math.max(-most, Math.min(most, v));
+/** The lean (radians): per m/s² across him and along him, per m/s of pace, and its most. */
+const LEAN_TURN = 0.011;
+const LEAN_ROLL_MAX = 0.2;
+const LEAN_GO = 0.006;
+const LEAN_PACE = 0.008;
+const LEAN_FWD_MAX = 0.13;
+const LEAN_BACK_MAX = 0.09;
 const shortest = (from: number, to: number) => {
   let d = (to - from) % (Math.PI * 2);
   if (d > Math.PI) d -= Math.PI * 2;
@@ -175,6 +204,8 @@ export class MatchGame {
   /** Set by the controls: the stick (x right, y up the screen), the sprint. */
   readonly stick = { x: 0, y: 0 };
   sprint = false;
+  /** The sound of a foot on the ball here. */
+  private tap: PigSound = "tapSand";
   /** «Прессинг» held. */
   chase = false;
   paused = false;
@@ -209,6 +240,14 @@ export class MatchGame {
   private readonly squadOf: Squad[] = [];
   private readonly anim: Anim;
   private readonly ball: THREE.Mesh;
+  /** The ball's own size (its mesh scale), and the squash a strike gives it (0 → none). */
+  private ballSize = 1;
+  private squash = 0;
+  /** A strike's feel: the play held a few frames (s), the camera's jolt (m), the burst at the boot. */
+  private hitStop = 0;
+  private shake = 0;
+  private readonly impact: THREE.Mesh;
+  private impactT = 1;
   private readonly ballShadow: THREE.Mesh;
   /** The wave's water over the pitch (the beach). */
   private water: THREE.Mesh | null = null;
@@ -219,6 +258,14 @@ export class MatchGame {
   private hats: (THREE.Group | null)[] = [];
   private readonly baked: Baked;
   private headBone = -1;
+  /** The keeper's palms (left, right), the ball held between them. */
+  private get handBones() {
+    return (this.hands ??= [this.baked.bones.findIndex((n) => /LeftHand$/.test(n)), this.baked.bones.findIndex((n) => /RightHand$/.test(n))]);
+  }
+  private hands: number[] | undefined;
+  private readonly handL = new THREE.Vector3();
+  private readonly handR = new THREE.Vector3();
+  private readonly handTurn = new THREE.Euler();
   private readonly hatAt = new THREE.Vector3();
   private foam: THREE.Mesh | null = null;
   /** «Холодильник»: falls on their keeper and lies on him (shown while `s.fridge`). */
@@ -228,6 +275,12 @@ export class MatchGame {
   /** «Цепь»: links from the ninja's hand to a bronze weight (shown while `s.chain` flies or pulls). */
   private readonly chain: THREE.Mesh;
   private readonly weight: THREE.Mesh;
+  /** «Пук»: a few green puffs per cloud (a pool, one group a cloud). */
+  private readonly clouds: THREE.Group[] = [];
+  /** The batter's bat (one, shown in the hands of whoever swings it now). */
+  private readonly bats: THREE.Mesh[] = [];
+  private readonly batAxis = new THREE.Vector3();
+  private readonly batUp = new THREE.Vector3(0, 1, 0);
   private readonly marker: THREE.Mesh;
   private readonly arrow: THREE.Mesh;
   private readonly aim: THREE.Mesh;
@@ -247,6 +300,12 @@ export class MatchGame {
   private readonly px = new Float32Array(PEOPLE);
   private readonly pz = new Float32Array(PEOPLE);
   private readonly yaw = new Float32Array(PEOPLE);
+  /** His velocity smoothed, and the lean it gives him: into a turn (roll), forward as he speeds
+   * up, back as he brakes (pitch) — radians, from the feet. */
+  private readonly lvx = new Float32Array(PEOPLE);
+  private readonly lvz = new Float32Array(PEOPLE);
+  private readonly roll = new Float32Array(PEOPLE);
+  private readonly pitch = new Float32Array(PEOPLE);
   private readonly pb = new THREE.Vector3();
   private readonly lastBall = new THREE.Vector3();
   private readonly focus = new THREE.Vector3();
@@ -271,7 +330,7 @@ export class MatchGame {
     const breedOf = (i: number): Breed => lineup[i] ?? "pigs";
     this.duel = duel;
     this.me = duel ? duel.side : 0;
-    this.s = createMatch({ ...setup, versus: !!duel, snow: arena === "snow", beach: arena === "beach", breeds: Array.from({ length: PEOPLE }, (_, i) => BREED_CODE[breedOf(i)]) }, !demo);
+    this.s = createMatch({ ...setup, versus: !!duel, snow: arena === "snow", beach: arena === "beach", ground: arena === "stadium" ? "grass" : arena === "snow" ? "snow" : "sand", breeds: Array.from({ length: PEOPLE }, (_, i) => BREED_CODE[breedOf(i)]) }, !demo);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance", stencil: false });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -280,6 +339,7 @@ export class MatchGame {
     this.renderer.setPixelRatio(this.dpr);
 
     // Our side not all piglets: people in the stands.
+    this.tap = arena === "stadium" ? "tapGrass" : arena === "snow" ? "tapSnow" : "tapSand";
     this.stadium = makeStadium(arena, Array.from({ length: SIDE }, (_, i) => breedOf(i)).some((b) => b !== "pigs"));
     this.spray = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), new THREE.MeshLambertMaterial({ color: SPRAY_COLOUR[arena] }), SPRAY);
     this.spray.frustumCulled = false;
@@ -329,8 +389,13 @@ export class MatchGame {
     const geo = ballGeometry();
     geo.computeBoundingSphere();
     this.ball = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
-    this.ball.scale.setScalar((BALL_R * BALL_SHOWN) / geo.boundingSphere!.radius);
+    this.ballSize = (BALL_R * BALL_SHOWN) / geo.boundingSphere!.radius;
+    this.ball.scale.setScalar(this.ballSize);
     this.scene.add(this.ball);
+    // The burst where boot (head) meets ball: a white ring flung out and fading, turned to the camera.
+    this.impact = new THREE.Mesh(new THREE.RingGeometry(0.55, 1, 24), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+    this.impact.visible = false;
+    this.scene.add(this.impact);
     this.ballShadow = new THREE.Mesh(new THREE.CircleGeometry(BALL_R * BALL_SHOWN, 18), new THREE.MeshBasicMaterial({ color: "#1d3a12", transparent: true, opacity: 0.4, depthWrite: false }));
     this.ballShadow.rotation.x = -Math.PI / 2;
     this.scene.add(this.ballShadow);
@@ -372,6 +437,30 @@ export class MatchGame {
     this.weight = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), new THREE.MeshStandardMaterial({ color: "#4a4d52", metalness: 0.85, roughness: 0.4 }));
     this.weight.visible = false;
     this.scene.add(this.chain, this.weight);
+    // The gas: eight clouds at most, each six soft green puffs about its middle.
+    const puffGeo = new THREE.SphereGeometry(1, 12, 8);
+    for (let k = 0; k < 8; k++) {
+      const g = new THREE.Group();
+      for (let q = 0; q < 6; q++) {
+        const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: q % 2 ? "#9bd35a" : "#c3e07a", transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+        const a = (q / 6) * Math.PI * 2 + k;
+        m.position.set(Math.cos(a) * 0.45, 0.35 + (q % 3) * 0.22, Math.sin(a) * 0.45);
+        m.userData.size = 0.55 + ((q * 37 + k * 11) % 10) / 25;
+        g.add(m);
+      }
+      g.visible = false;
+      this.clouds.push(g);
+      this.scene.add(g);
+    }
+    // A wooden bat, 0.95 m (a real one's proportions): a thin grip with a knob, tapering out to the barrel (+y along it).
+    const batGeo = new THREE.LatheGeometry([[0, -0.03], [0.026, -0.03], [0.026, -0.012], [0.016, 0], [0.017, 0.34], [0.032, 0.63], [0.04, 0.88], [0.037, 0.93], [0, 0.95]].map(([x, y]) => new THREE.Vector2(x, y)), 16);
+    const batMat = new THREE.MeshStandardMaterial({ color: "#c98d4b", roughness: 0.55 });
+    for (let k = 0; k < SIDE * 2; k++) {
+      const m = new THREE.Mesh(batGeo, batMat);
+      m.visible = false;
+      this.bats.push(m);
+      this.scene.add(m);
+    }
     this.arrow = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.34, 4), new THREE.MeshBasicMaterial({ color: "#d6ff3f", toneMapped: false }));
     this.arrow.rotation.x = Math.PI;
     this.scene.add(this.arrow);
@@ -475,6 +564,46 @@ export class MatchGame {
     if (fall >= 1) m.position.y = 0.85 * squash;
   }
 
+  /** The clouds: puffed out quick, drifting up and thinning till they're gone. */
+  private placeGas() {
+    const gas = this.s.gas ?? [];
+    for (let k = 0; k < this.clouds.length; k++) {
+      const c = this.clouds[k], g = gas[k];
+      c.visible = !!g;
+      if (!g) continue;
+      const r = gasRadius(g.t), fade = 1 - g.t / GAS_LEN;
+      c.position.set(g.x, g.t * 0.004, g.z);
+      c.rotation.y = g.t * 0.01;
+      for (const m of c.children as THREE.Mesh[]) {
+        m.scale.setScalar(r * 0.55 * (m.userData.size as number));
+        (m.material as THREE.MeshBasicMaterial).opacity = 0.5 * Math.min(1, g.t / 8) * fade;
+      }
+      c.scale.set(r / 1.2, 1, r / 1.2);
+    }
+  }
+
+  /** The batter's bat while he swings: in both hands, the grip at the lower one, on along the line
+   * from it through the upper one (both hands are on the handle all through the swing). */
+  private placeBats(alpha: number) {
+    const s = this.s;
+    for (let k = 0; k < this.bats.length; k++) {
+      const m = this.bats[k], p = s.players[k];
+      const on = !!p && p.act === Act.Punch && batter(s, p) && this.handBones[0] >= 0 && this.handBones[1] >= 0;
+      m.visible = on;
+      if (!on) continue;
+      const turn = this.handTurn.set(this.pitch[k], this.yaw[k], this.roll[k], "YXZ"), size = this.sizeOf[k];
+      const l = jointAt(this.baked, this.anim.pose[k], this.handBones[0], this.handL).multiplyScalar(size).applyEuler(turn);
+      const r = jointAt(this.baked, this.anim.pose[k], this.handBones[1], this.handR).multiplyScalar(size).applyEuler(turn);
+      const ax = this.batAxis.subVectors(r, l);
+      if (ax.lengthSq() < 1e-4) ax.set(p.hx, 0.3, p.hz);
+      ax.normalize();
+      const x = this.px[k] + (p.x - this.px[k]) * alpha, z = this.pz[k] + (p.z - this.pz[k]) * alpha;
+      m.position.set(x + l.x - ax.x * 0.04 * size, l.y - ax.y * 0.04 * size, z + l.z - ax.z * 0.04 * size);
+      m.quaternion.setFromUnitVectors(this.batUp, ax);
+      m.scale.setScalar(size);
+    }
+  }
+
   /** «Цепь»: out from the ninja's hand to the man, then taut while it pulls him in. */
   private placeChain() {
     const c = this.s.chain, m = this.chain;
@@ -525,12 +654,13 @@ export class MatchGame {
 
   private placeHat(i: number, x: number, z: number) {
     const v = jointAt(this.baked, this.anim.pose[i], this.headBone, this.hatAt).multiplyScalar(this.sizeOf[i]);
-    const yaw = this.yaw[i], c = Math.cos(yaw), sn = Math.sin(yaw);
-    // Over the crown: the head joint is at the neck end of the head.
+    // Over the crown: the head joint is at the neck end of the head. Turned and leant as he is.
     const up = (this.cartoonOf[i] ? 0.36 : 0.2) * this.sizeOf[i];
     const h = this.hats[i]!;
-    h.position.set(x + v.x * c + v.z * sn, v.y + up, z - v.x * sn + v.z * c);
-    h.rotation.set(0, yaw, 0);
+    h.rotation.set(this.pitch[i], this.yaw[i], this.roll[i], "YXZ");
+    v.y += up;
+    v.applyEuler(h.rotation);
+    h.position.set(x + v.x, v.y, z + v.z);
   }
 
   dispose() {
@@ -559,11 +689,13 @@ export class MatchGame {
     const dt = Math.min(real, 0.1);
     this.adaptDpr(real);
     if (this.replay && !this.paused) {
-      this.stadium.update(dt);
+      this.stadium.update(dt, this.camera);
       this.stepReplay(dt);
     } else if (!this.paused) {
-      this.stadium.update(dt);
-      this.acc += dt * this.slowmo();
+      this.stadium.update(dt, this.camera);
+      // A strike's hit-stop: the play holds a few frames (never online: the friend's clock runs on).
+      if (this.hitStop > 0) this.hitStop -= dt;
+      else this.acc += dt * this.slowmo();
       let n = 0;
       this.waiting = false;
       while (this.acc >= TICK && n < 6) {
@@ -637,6 +769,13 @@ export class MatchGame {
   /** One tick; false: not this time (a friend's match waits for his input). */
   private tick(): boolean {
     const s = this.s;
+    // The dev stand: everything without end, to try it all (`?bat`: our side swings bats).
+    if (UNLIMITED) {
+      const m = this.me;
+      s.fists[m] = Math.max(s.fists[m], 99); s.ammo[m] = Math.max(s.ammo[m], 99); s.snowballs[m] = Math.max(s.snowballs[m], 99);
+      s.boots[m] = Math.max(s.boots[m], 99); s.farts[m] = Math.max(s.farts[m], 99);
+      if (DEV_BAT) s.bats[m] = true;
+    }
     // A beautiful goal: shown again once the scorer has begun to celebrate.
     if (this.replayFrames && s.phase === Phase.Goal && --this.replayIn <= 0) {
       this.replay = { frames: this.replayFrames, pos: 0 };
@@ -661,6 +800,7 @@ export class MatchGame {
       let inp: Input | null = local();
       if (this.auto) inp = this.autoInput();
       stepMatch(s, inp);
+      if (SOLO) alone(s);
     }
     if (this.auto) this.watchUser();
     if (!this.duel && s.phase === Phase.Play) {
@@ -705,6 +845,24 @@ export class MatchGame {
     if (slot) this.flash = { slot, at: performance.now() };
   }
 
+  /** A strike felt: a header or a hit with pace on it holds the play a few frames (hit-stop), jolts
+   * the camera, squashes the ball and flings a ring off the contact; ours buzz the phone too. A pass
+   * is only a nudge of all that. */
+  private strike(e: Extract<MatchEvent, { t: "kick" }>) {
+    const head = e.kind === Kick.Header || e.how === How.Fish;
+    const big = e.kind === Kick.Shot || e.kind === Kick.Volley || e.kind === Kick.Bicycle || e.kind === Kick.Clear;
+    const k = clamp(e.speed / 28, 0.2, 1) * (head ? 1.25 : big ? 1 : 0.45);
+    if (!this.duel) this.hitStop = Math.max(this.hitStop, head || big ? 0.03 + 0.06 * k : 0.015);
+    this.shake = Math.max(this.shake, 0.03 + 0.14 * k * (head || big ? 1 : 0.3));
+    this.squash = Math.min(1, 0.5 + k * 0.6);
+    const b = this.s.ball;
+    this.impact.position.set(b.x, Math.max(b.y, BALL_R), b.z);
+    this.impactT = 0;
+    (this.impact.material as THREE.MeshBasicMaterial).color.set(head ? "#fff4c2" : "#ffffff");
+    if (head) play("head", Math.min(1.2, 0.6 + k));
+    if (this.s.players[e.p]?.team === this.me && e.p === this.uid) haptic(head || big ? "medium" : "light");
+  }
+
   /** The commentator says it, unless he spoke a moment ago (a goal always). */
   private comment(text: string, always = false) {
     const now = performance.now();
@@ -718,6 +876,7 @@ export class MatchGame {
     switch (e.t) {
       case "kick":
         play(e.speed > 20 ? "hard" : "kick", Math.min(1, e.speed / 20));
+        this.strike(e);
         if (e.how === How.Heel) {
           if (s.players[e.p].team === this.me) this.feats.heel += 1;
           if (e.p === this.uid) this.hooks.onMessage("Пяткой!");
@@ -729,7 +888,7 @@ export class MatchGame {
         if (s.players[e.p].team === this.me) { this.feats.barge += 1; this.hooks.onMessage("Плечом!"); }
         this.comment(say.onBarge());
         break;
-      case "trap": if (e.high) this.anim.chest(e.p); break;
+      case "trap": if (e.high) this.anim.chest(e.p); else if (e.sway) this.anim.sway(e.p, e.sway); break;
       case "fridge":
         if (e.land) {
           play("hard", 1.4); haptic("heavy");
@@ -746,7 +905,10 @@ export class MatchGame {
         this.comment(say.onChain());
         break;
       }
-      case "touch": break;
+      case "touch":
+        this.anim.touch(e.p, s.players[e.p], e);
+        play(this.tap, e.drag ? 0.85 : 1);
+        break;
       case "super":
         play(e.breed === BREED_WOLF ? "zigzag" : "hard", 1); haptic("medium");
         this.hooks.onMessage(e.breed === BREED_PIG ? "ТАРАН!" : e.breed === BREED_MAN ? "СУХОЙ ЛИСТ!" : e.breed === BREED_SHARK ? "ТОРПЕДА!" : e.breed === BREED_BEE ? "ЖАЛО!" : e.breed === BREED_GIRL ? "БАНАН!" : e.breed === BREED_PENALDO ? "НОЖНИЦЫ!" : e.breed === BREED_BLONDE ? "МОЛНИЯ!" : e.breed === BREED_PARA ? "ДЕСАНТ!" : e.breed === BREED_BEAR ? "ХОЛОДИЛЬНИК!" : e.breed === BREED_NINJA ? "ЦЕПЬ!" : "ЗИГЗАГ!", true);
@@ -800,8 +962,18 @@ export class MatchGame {
       case "punch":
         play("boing", 1);
         if (s.players[e.on].team === this.me) haptic("medium");
-        if (e.boot) this.hooks.onMessage(s.players[e.p].team === this.me ? "Удар с ноги! Лежит!" : "С ноги прилетело!", true);
+        if (e.bat) this.hooks.onMessage(s.players[e.p].team === this.me ? "Битой по ногам! Лежит!" : "Битой прилетело!", true);
+        else if (e.boot) this.hooks.onMessage(s.players[e.p].team === this.me ? "Удар с ноги! Лежит!" : "С ноги прилетело!", true);
         else this.hooks.onMessage(s.players[e.p].team === this.me ? "Бац! В звёздочки" : "Тебе прилетело!", true);
+        break;
+      case "fart":
+        play("fart");
+        if (s.players[e.p].team === this.me) { this.flash = { slot: "fart", at: performance.now() }; if (e.p === this.uid) this.hooks.onMessage("Газовая атака!"); }
+        break;
+      case "gassed":
+        play("cough");
+        if (s.players[e.on].team === this.me) haptic("light");
+        this.hooks.onMessage(s.players[e.on].team === this.me ? "Задыхаемся!" : "Попал в облако!");
         break;
       case "tomato": play("kick", 0.3); if (s.players[e.p].team === this.me) this.flash = { slot: e.snow ? "snowball" : "tomato", at: performance.now() }; break;
       case "splat":
@@ -823,18 +995,39 @@ export class MatchGame {
     }
   }
 
+  /** A runner leans: into a turn as far as it pulls him round, forward speeding up (and a little
+   * at pace), back braking. Only on his own legs — a kick, a slide or a fall has its own body. */
+  private lean(i: number, p: Player, dt: number) {
+    if (dt <= 0) return;
+    const ax = (p.vx - this.lvx[i]) * damp(12, dt), az = (p.vz - this.lvz[i]) * damp(12, dt);
+    this.lvx[i] += ax; this.lvz[i] += az;
+    const free = p.act === Act.None;
+    // His acceleration (m/s²) along his facing and to his left.
+    const fx = Math.sin(this.yaw[i]), fz = Math.cos(this.yaw[i]);
+    const gx = ax / dt, gz = az / dt;
+    const ahead = gx * fx + gz * fz, left = gx * fz - gz * fx;
+    const v = Math.sqrt(this.lvx[i] * this.lvx[i] + this.lvz[i] * this.lvz[i]);
+    const wantRoll = free ? -clampN(left * LEAN_TURN, LEAN_ROLL_MAX) : 0;
+    const wantPitch = free ? clampN(ahead * LEAN_GO + v * LEAN_PACE, ahead > 0 ? LEAN_FWD_MAX : LEAN_BACK_MAX) : 0;
+    this.roll[i] += (wantRoll - this.roll[i]) * damp(8, dt);
+    this.pitch[i] += (wantPitch - this.pitch[i]) * damp(8, dt);
+  }
+
   private draw(alpha: number, dt: number) {
     const s = this.s;
     this.updateCamera(dt);
     for (let i = 0; i < PEOPLE; i++) {
       const p = s.players[i];
       const x = this.px[i] + (p.x - this.px[i]) * alpha, z = this.pz[i] + (p.z - this.pz[i]) * alpha;
-      // Turned smoothly and no faster than a man turns: no twitching on the spot.
-      const turn = shortest(this.yaw[i], Math.atan2(p.hx, p.hz)) * damp(9, dt), most = 10 * dt;
+      // Turned smoothly and no faster than a man turns: no twitching on the spot. Into a kick, a
+      // tackle or a slide he whips round, so he faces the ball on the contact.
+      const quick = p.act === Act.Kick || p.act === Act.Tackle || p.act === Act.Slide || p.act === Act.Punch;
+      const turn = shortest(this.yaw[i], Math.atan2(p.hx, p.hz)) * damp(quick ? 20 : 9, dt), most = (quick ? 18 : 10) * dt;
       this.yaw[i] += Math.max(-most, Math.min(most, turn));
+      this.lean(i, p, dt);
       const dx = x - this.camera.position.x, dz = z - this.camera.position.z;
       const flat = this.squashed(i);
-      this.squadOf[i].set(i, x, flat ? -9 : 0, z, this.yaw[i], this.anim.pose[i], dx * dx + dz * dz < NEAR_LOD * NEAR_LOD);
+      this.squadOf[i].set(i, x, flat ? -9 : 0, z, this.yaw[i], this.anim.pose[i], dx * dx + dz * dz < NEAR_LOD * NEAR_LOD, this.roll[i], this.pitch[i]);
       if (this.hats[i]) this.placeHat(i, x, z);
       // Out from under it: dizzy, stars round his head.
       const dizzy = (!flat && s.fridge?.on === i && s.fridge.t >= FRIDGE_FALL) || (s.chain?.on === i && s.chain.t >= CHAIN_FLY + CHAIN_PULL);
@@ -853,9 +1046,20 @@ export class MatchGame {
     }
     this.placeFridge();
     this.placeChain();
+    this.placeBats(alpha);
+    this.placeGas();
     for (const q of this.squads) q.commit();
     const b = s.ball;
-    const bx = this.pb.x + (b.x - this.pb.x) * alpha, by = this.pb.y + (b.y - this.pb.y) * alpha, bz = this.pb.z + (b.z - this.pb.z) * alpha;
+    let bx = this.pb.x + (b.x - this.pb.x) * alpha, by = this.pb.y + (b.y - this.pb.y) * alpha, bz = this.pb.z + (b.z - this.pb.z) * alpha;
+    // In the keeper's hands: between his palms, wherever the clip has them (held, wound up, thrown).
+    if (b.held >= 0 && this.handBones[0] >= 0 && this.handBones[1] >= 0) {
+      const k = b.held, p = s.players[k];
+      const l = jointAt(this.baked, this.anim.pose[k], this.handBones[0], this.handL);
+      const r = jointAt(this.baked, this.anim.pose[k], this.handBones[1], this.handR);
+      const v = l.add(r).multiplyScalar(this.sizeOf[k] / 2);
+      v.applyEuler(this.handTurn.set(this.pitch[k], this.yaw[k], this.roll[k], "YXZ"));
+      bx = this.px[k] + (p.x - this.px[k]) * alpha + v.x; by = v.y; bz = this.pz[k] + (p.z - this.pz[k]) * alpha + v.z;
+    }
     this.placeBall(bx, Math.max(by, BALL_R), bz);
     this.drawTrail(bx, Math.max(by, BALL_R), bz);
     this.drawSpray(dt);
@@ -873,6 +1077,20 @@ export class MatchGame {
     }
     this.lastBall.set(x, y, z);
     this.ball.position.set(x, y, z);
+    // Struck: flattened against the boot for a blink, then round again with a little wobble.
+    if (this.squash > 0) {
+      const k = this.squash, w = 1 + Math.sin((1 - k) * Math.PI * 3) * 0.18 * k;
+      this.ball.scale.set(this.ballSize * w, this.ballSize / w, this.ballSize * w);
+      this.squash = Math.max(0, k - 0.12);
+    } else this.ball.scale.setScalar(this.ballSize);
+    if (this.impactT < 1) {
+      this.impactT = Math.min(1, this.impactT + 0.09);
+      const m = this.impact, t = this.impactT;
+      m.visible = t < 1;
+      m.scale.setScalar(0.25 + t * 0.75);
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - t) * (1 - t);
+      m.quaternion.copy(this.camera.quaternion);
+    }
     this.ballShadow.position.set(x - (SUN.x / SUN.y) * y, 0.02, z - (SUN.z / SUN.y) * y);
     this.ballShadow.scale.setScalar(1 + y * 0.05);
     (this.ballShadow.material as THREE.MeshBasicMaterial).opacity = 0.4 / (1 + y * 0.15);
@@ -959,6 +1177,13 @@ export class MatchGame {
     this.camPos.y = 9.6;
     this.camPos.z += (17 + this.focus.z * 0.45 - this.camPos.z) * damp(2, dt);
     this.camera.position.copy(this.camPos);
+    // A strike's jolt, dying away in a blink.
+    if (this.shake > 0.002) {
+      const t = performance.now() * 0.06;
+      this.camera.position.x += Math.sin(t * 1.7) * this.shake;
+      this.camera.position.y += Math.cos(t * 2.3) * this.shake * 0.7;
+      this.shake *= Math.exp(-dt * 14);
+    } else this.shake = 0;
     this.look.lerp(this.tmp.set(this.focus.x, 0.2, this.focus.z * 0.85 - 3.5), damp(5, dt));
     this.camera.lookAt(this.look);
   }
@@ -975,12 +1200,14 @@ export class MatchGame {
       replay: !!this.replay,
       power: s.power[this.me],
       chain: this.uid >= 0 && s.players[this.uid]?.breed === BREED_NINJA,
+      bat: this.uid >= 0 && !!s.players[this.uid] && batter(s, s.players[this.uid]),
       keeper: b.held >= 0 && s.players[b.held].team === this.me && this.uid >= 0,
       flash: this.flash && performance.now() - this.flash.at < 420 ? this.flash.slot : null,
       fists: s.fists[this.me],
       ammo: s.ammo[this.me],
       snowballs: s.snowballs[this.me],
       boots: s.boots[this.me],
+      farts: s.farts[this.me],
     });
   }
 
