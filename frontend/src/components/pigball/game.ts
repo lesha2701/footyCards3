@@ -672,6 +672,20 @@ export class MatchGame {
     this.mischief.dispose();
     this.spray.geometry.dispose();
     (this.spray.material as THREE.Material).dispose();
+    // Everything else on the scene (ball, rings, trail, clouds, bats, ice, chain, hats…): «Ещё раз»
+    // builds a new renderer on the same canvas, so the GL context lives on and would keep it all.
+    // A shared asset freed here is only uploaded again the next time it is drawn.
+    const geos = new Set<THREE.BufferGeometry>(), mats = new Set<THREE.Material>();
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.geometry) geos.add(m.geometry);
+      if (m.material) for (const x of Array.isArray(m.material) ? m.material : [m.material]) mats.add(x);
+    });
+    for (const g of geos) g.dispose();
+    for (const m of mats) {
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
+      m.dispose();
+    }
     this.renderer.dispose();
   }
 

@@ -141,6 +141,7 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
     }
   };
 
+  const raf = useRef(0);
   const drawCharge = () => {
     const p = held.current;
     const k = p ? Math.min(1, (performance.now() - p.at) / (p.slot === "big" ? CHARGE_MS : LOFT_MS)) : 0;
@@ -148,13 +149,17 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
       bar.current.style.transform = `scaleX(${k})`;
       bar.current.style.background = p?.slot === "small" ? "#7fd3f0" : "#ffd23f";
     }
-    if (p) requestAnimationFrame(drawCharge);
+    if (p) raf.current = requestAnimationFrame(drawCharge);
   };
+  // Unmounted with a button held (the final whistle under the thumb): the charge loop stops too.
+  useEffect(() => () => { held.current = null; cancelAnimationFrame(raf.current); }, []);
 
   const fire = (slot: Slot, heldMs: number) => {
-    const a = now.current.attack && !now.current.keeper;
+    // The game's own state now, not the HUD's (up to a tenth of a second old): won the ball → a shot, not a tackle.
+    const mode = game.mode();
+    const a = mode === "attack";
     haptic("light");
-    if (now.current.keeper) game.act(slot === "big" ? { k: "shot", power: Math.min(1, heldMs / CHARGE_MS) } : { k: "pass" });
+    if (mode === "keeper") game.act(slot === "big" ? { k: "shot", power: Math.min(1, heldMs / CHARGE_MS) } : { k: "pass" });
     else if (slot === "big") game.act(a ? { k: "shot", power: Math.min(1, heldMs / CHARGE_MS) } : { k: "tackle" });
     else if (slot === "small") game.act(a ? { k: "pass", loft: heldMs > LOFT_MS } : { k: "switch" });
     else if (slot === "trick") { if (a) game.act({ k: "feint" }); else game.chase = true; }

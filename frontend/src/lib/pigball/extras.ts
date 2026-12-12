@@ -84,9 +84,12 @@ function loseBall(s: MatchState, p: Player) {
   const b = s.ball;
   // The keeper hit with it in his hands: it spills out of them, a little up and on.
   if (b.held === p.i) {
+    // Upfield, whichever way he faces (never back into his own net), and inside the line.
+    const d = dirOf(p.team);
     b.held = -1; b.owner = -1; b.to = -1;
     b.y = Math.max(b.y, 0.9);
-    b.vx = p.hx * 2.2; b.vz = p.hz * 2.2; b.vy = 2;
+    b.x = clamp(b.x, -HALF_L + 0.6, HALF_L - 0.6);
+    b.vx = d * 2.2; b.vz = p.hz * 1.2; b.vy = 2;
     return;
   }
   if (b.owner !== p.i) return;

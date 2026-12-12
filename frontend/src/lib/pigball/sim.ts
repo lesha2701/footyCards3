@@ -298,6 +298,8 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
 function kickoff(s: MatchState, team: 0 | 1) {
   s.kickoffTeam = team;
   s.phase = Phase.Kickoff;
+  // Nothing in flight or hanging about carries over the goal into the restart.
+  s.tomatoes = []; s.gas = [];
   s.phaseT = 0;
   const b = s.ball;
   Object.assign(b, { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, owner: -1, last: -1, lastTeam: -1, since: 0, held: -1, to: -1, curl: 0, fire: false, how: 0 });
@@ -946,11 +948,14 @@ const dragFix = (t: number) => 1 / (1 - (1 - 0.9985) * t * HZ * 0.5);
 function strike(s: MatchState, p: Player) {
   const b = s.ball, k = p.kick!;
   const held = b.held === p.i;
+  // The keeper has it in his hands: nothing to strike (a header wound up as he claimed it).
+  if (b.held >= 0 && !held) return;
   if (isAir(k.kind)) {
     // Met in the air: at his head, his hip, over him — or it has got past him.
     const [lo, hi] = k.fish ? [FISH_LO, FISH_HI] : k.kind === Kick.Header ? [HEAD_LO, HEAD_HI] : k.kind === Kick.Volley ? [VOLLEY_LO, VOLLEY_HI] : [BIKE_LO, BIKE_HI];
     if (dist(p.x, p.z, b.x, b.z) > AIR_REACH + 0.3 || b.y < lo - 0.4 || b.y > hi + 0.4) return;
   } else if (!held && (toBall(p, b) > REACH + 0.2 || b.y > REACH_Y + 0.3)) return;
+  if (k.sup) s.power[p.team] = 0;
   if (held) {
     b.held = -1; b.x = p.x + p.hx * 0.6; b.z = p.z + p.hz * 0.6;
     // Thrown from the hand, or rolled out.
@@ -1100,7 +1105,7 @@ function superAt(s: MatchState, p: Player): PlannedKick {
   const pace = ram ? RAM_PACE : bolt ? BOLT_PACE : leaf ? SUPER_PACE * 0.75 : para ? SUPER_PACE * PARA_PACE : SUPER_PACE;
   const plan = shotAt(s, p, side * (GOAL_HALF - (p.breed === BREED_WOLF ? 0.9 : 0.5)), pace, h, 0.01);
   plan.sup = true;
-  s.power[p.team] = 0;
+  // The power goes when it's struck (`strike`): a wind-up cut short keeps it.
   return plan;
 }
 

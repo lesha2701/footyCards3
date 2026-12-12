@@ -525,3 +525,17 @@ async def test_the_whole_gang_at_a_fixed_price_and_a_share_of_it(db_session):
     await fergie_service.deliver_breed_stars(db_session, user, "girls")
     left = (await fergie_service.status(db_session, user)).gang_stars
     assert 0 < left < 249
+
+
+@pytest.mark.asyncio
+async def test_the_hours_cap_doesnt_burn_todays_trial(db_session):
+    from app.schemas.game import FergieStartIn
+    user = await _user(db_session)
+    config = await get_config(db_session)
+    config.fergie_hourly_limit = 1
+    await db_session.commit()
+    await _played_out(db_session, user)
+    trial = (await fergie_service.status(db_session, user)).trial_breed
+    with pytest.raises(ConflictError):
+        await fergie_service.start(db_session, user, FergieStartIn(trial=trial))
+    assert (await fergie_service.status(db_session, user)).trial_left

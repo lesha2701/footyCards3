@@ -988,3 +988,29 @@ describe("«пук»", () => {
     expect(gassed).toBe(1);
   });
 });
+
+describe("audit fixes", () => {
+  it("a keeper punched facing his own goal spills it upfield, not into his net", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1 }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    const me = s.players[s.user], gk = s.players.find((p) => p.team === 1 && p.gk)!;
+    Object.assign(gk, { x: 16.5, z: 0, vx: 0, vz: 0, hx: 1, hz: 0, act: Act.None });
+    Object.assign(me, { x: 15.6, z: 0, vx: 0, vz: 0, hx: 1, hz: 0, act: Act.None });
+    Object.assign(s.ball, { x: 16.8, z: 0, y: 1, vx: 0, vy: 0, vz: 0, owner: -1, held: gk.i, to: -1 });
+    s.fists[0] = 3;
+    const goals = s.teams[0].goals;
+    for (let t = 0; t < 120; t++) stepMatch(s, { mx: 0, mz: 0, sprint: false, press: t === 0 ? { k: "punch" } : null });
+    expect(s.teams[0].goals).toBe(goals);
+  });
+  it("tomatoes and gas don't carry over the kick-off", () => {
+    const s = createMatch({ home: "A", away: "B", seed: 5, level: 1 }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    s.gas.push({ x: 0, z: 0, t: 0, team: 0, by: 0, hit: 0 });
+    s.tomatoes.push({ x: 0, y: 1.5, z: 0, vx: 0, vy: 0, vz: 0, team: 0, by: 0 });
+    for (const p of s.players) if (p.gk) Object.assign(p, { x: 0, z: -6 });
+    Object.assign(s.ball, { x: HALF_L - 0.3, z: 0, y: 0.5, vx: 8, vy: 0, vz: 0, owner: -1, held: -1 });
+    for (let t = 0; t < 400 && (s.phase as Phase) !== Phase.Kickoff; t++) stepMatch(s, null);
+    expect(s.phase).toBe(Phase.Kickoff);
+    expect(s.gas.length + s.tomatoes.length).toBe(0);
+  });
+});

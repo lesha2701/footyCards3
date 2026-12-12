@@ -55,8 +55,9 @@ from app.services.club_pass_service import extra_rewarded_attempts
 from app.services.game_config_service import get_config
 from app.services.wallet_service import credit_coins, lock_user_for_update
 
-# lib/match3d MATCH_SECONDS is 200 of game time, which the screen plays at 0.85.
-MIN_SECONDS = 60
+# lib/pigball MATCH_SECONDS is 60, but the start request goes out with the match already running
+# and may land late on a slow network: a little slack under the clock.
+MIN_SECONDS = 50
 
 
 def _now() -> datetime:
@@ -143,13 +144,6 @@ async def start(db: AsyncSession, user: User, body: FergieStartIn | None = None)
     body = body or FergieStartIn()
     locked = await lock_user_for_update(db, user.id)
     p = prog.progress_of(locked)
-    if body.trial:
-        # Today's free paid player: once a day, and only that one.
-        trial, left = prog.trial_breed(p, owned_breeds(locked), _breed_prices(config), config.fergie_trial_matches > 0)
-        if body.trial != trial or not left:
-            raise ConflictError("Пробный матч этим игроком сегодня уже сыгран")
-        prog.use_trial(p)
-        prog.save(locked, p)
     _ensure_daily_reset(db, locked)
     # Walked out of the last one: it stays unplayed (and a bought one goes back).
     stale = (await db.execute(
@@ -174,6 +168,14 @@ async def start(db: AsyncSession, user: User, body: FergieStartIn | None = None)
             raise
         locked.fergie_bonus_matches -= 1
         bonus = True
+    # Today's trial is spent only on a match that starts (not on the hour's cap refusing it above).
+    if body.trial:
+        # Today's free paid player: once a day, and only that one.
+        trial, left = prog.trial_breed(p, owned_breeds(locked), _breed_prices(config), config.fergie_trial_matches > 0)
+        if body.trial != trial or not left:
+            raise ConflictError("Пробный матч этим игроком сегодня уже сыгран")
+        prog.use_trial(p)
+        prog.save(locked, p)
     kicks = max(0, min(locked.fergie_kicks, config.fergie_kicks_per_match))
     locked.fergie_kicks -= kicks
     state: dict = {}

@@ -490,9 +490,10 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
       setStage("play");
       link?.started();
       // The bought kicks come with the server's answer, a moment into the match (with a friend they
-      // came in the setup: both phones must play the same match).
+      // came in the setup: both phones must play the same match). Not `gone`: the stage just flipped
+      // to "play", so this effect's cleanup has already run — the game itself still being ours counts.
       const trial = !link && progress?.trial && mine.includes(progress.trial) ? progress.trial : null;
-      void onKickOff?.({ league: inLeague && !link, trial })?.then((n) => { if (!gone && n > 0 && !link) { granted = n; g.s.boots[0] = n; } });
+      void onKickOff?.({ league: inLeague && !link, trial })?.then((n) => { if (gameRef.current === g && n > 0 && !link) { granted = n; g.s.boots[0] = n; } });
     }).catch(() => { if (!gone) setFailed(true); });
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per match
