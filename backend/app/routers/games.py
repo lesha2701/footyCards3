@@ -47,6 +47,8 @@ from app.schemas.game import (
     FergieStartOut,
     FergieTaskClaimOut,
     FergieStatusOut,
+    PigballLeagueClaimOut,
+    PigballLeagueOut,
     ZverobolFinishOut,
     ArcadeFinishOut,
     ZverobolStartOut,
@@ -469,6 +471,19 @@ async def beach_cup_finish(payload: BeachCupFinishIn, db: AsyncSession = Depends
 @router.get("/fergie-time/status", response_model=FergieStatusOut)
 async def fergie_status(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     return await fergie_service.status(db, user)
+
+
+@router.get("/fergie-time/league", response_model=PigballLeagueOut)
+async def fergie_league(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    from app.services import pigball_league_service
+    return await pigball_league_service.view(db, user)
+
+
+@router.post("/fergie-time/league/claim", response_model=PigballLeagueClaimOut)
+async def fergie_league_claim(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await check_rate_limit(f"pigball_league:{user.id}", max_calls=10, window_seconds=60)
+    from app.services import pigball_league_service
+    return await pigball_league_service.claim(db, user)
 
 
 @router.post("/fergie-time/stars-invoice", response_model=StarsInvoiceCreateOut)

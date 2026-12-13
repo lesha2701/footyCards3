@@ -50,6 +50,7 @@ from app.models.game import GameSession
 from app.models.user import User
 from app.schemas.game import FergieFinishIn, FergieFinishOut, FergieStartIn, FergieStartOut, FergieStatusOut, FergieTaskClaimOut
 from app.services import fergie_progress as prog
+from app.services import pigball_league_service
 from app.services import winter_service
 from app.services.club_pass_service import extra_rewarded_attempts
 from app.services.game_config_service import get_config
@@ -252,6 +253,8 @@ async def finish(db: AsyncSession, user: User, session_id: int, body: FergieFini
             db, locked, reward, TransactionType.game_reward,
             "Награда за Хрюкбол", related_object_type="game_session", related_object_id=session.id,
         )
+    # The weekly league: points for a match played to the end (never for the score).
+    league_points = await pigball_league_service.add_match(db, config, locked)
     # «won» is the only finished status a played match has here: it says the
     # game was played out, not who won it.
     session.status = GameSessionStatus.won
@@ -265,6 +268,7 @@ async def finish(db: AsyncSession, user: User, session_id: int, body: FergieFini
     return FergieFinishOut(
         reward_coins=reward, new_balance=locked.balance, daily_cap_reached=capped, bonus_matches=locked.fergie_bonus_matches,
         kicks=locked.fergie_kicks, league_stage=league_stage, cup=cup, cup_coins=cup_coins if not locked.game_rewards_blocked else 0,
+        league_points=league_points,
     )
 
 

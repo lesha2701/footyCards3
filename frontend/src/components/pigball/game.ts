@@ -198,6 +198,53 @@ const shortest = (from: number, to: number) => {
   return d;
 };
 
+/** A frozen puddle: a ragged rim, deep blue under clear ice, white cracks and a gloss streak,
+ * so the slippery patch reads as ice and not as a pale disc. One per patch (seeded by its index). */
+function iceTexture(seed: number): THREE.CanvasTexture {
+  const S = 256, c = document.createElement("canvas");
+  c.width = c.height = S;
+  const g = c.getContext("2d")!;
+  let r = seed * 9301 + 49297;
+  const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+  const R = S * 0.46, cx = S / 2;
+  const bumps = Array.from({ length: 5 }, () => [1 + Math.floor(rnd() * 5), rnd() * 6.3, 0.02 + rnd() * 0.04]);
+  const edge = (a: number) => R * (1 - bumps.reduce((m, [f, ph, amp]) => m + amp * (1 + Math.sin(a * f + ph)), 0) * 0.5);
+  const outline = (grow: number) => {
+    g.beginPath();
+    for (let i = 0; i <= 96; i++) {
+      const a = (i / 96) * Math.PI * 2, e = edge(a) + grow;
+      if (i) g.lineTo(cx + Math.cos(a) * e, cx + Math.sin(a) * e); else g.moveTo(cx + Math.cos(a) * e, cx + Math.sin(a) * e);
+    }
+    g.closePath();
+  };
+  // A snowy rim, then the ice: dark blue in the middle, paler to the edge.
+  outline(4); g.fillStyle = "rgba(245,250,255,.95)"; g.fill();
+  outline(0);
+  const fill = g.createRadialGradient(cx * 0.9, cx * 0.9, 4, cx, cx, R);
+  fill.addColorStop(0, "#5aa7d9"); fill.addColorStop(0.65, "#8cc8ec"); fill.addColorStop(1, "#cbe9fb");
+  g.fillStyle = fill; g.fill();
+  g.save(); g.clip();
+  // Cracks: a few broken white lines from a point off-centre.
+  g.strokeStyle = "rgba(255,255,255,.75)"; g.lineCap = "round";
+  const ox = cx + (rnd() - 0.5) * R * 0.5, oy = cx + (rnd() - 0.5) * R * 0.5;
+  for (let i = 0; i < 6; i++) {
+    let x = ox, y = oy, a = rnd() * 6.3;
+    g.lineWidth = 1.2 + rnd() * 1.5;
+    g.beginPath(); g.moveTo(x, y);
+    for (let j = 0; j < 5; j++) { a += (rnd() - 0.5) * 0.9; x += Math.cos(a) * R * 0.22; y += Math.sin(a) * R * 0.22; g.lineTo(x, y); }
+    g.stroke();
+  }
+  // A gloss streak across.
+  const gl = g.createLinearGradient(cx - R, cx - R, cx + R, cx + R);
+  gl.addColorStop(0.3, "rgba(255,255,255,0)"); gl.addColorStop(0.42, "rgba(255,255,255,.55)"); gl.addColorStop(0.5, "rgba(255,255,255,0)");
+  g.fillStyle = gl; g.fillRect(0, 0, S, S);
+  g.restore();
+  outline(0); g.lineWidth = 3; g.strokeStyle = "rgba(60,130,190,.55)"; g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class MatchGame {
   /** The match (during a replay, the frame shown). */
   s: MatchState;
@@ -401,8 +448,11 @@ export class MatchGame {
     this.scene.add(this.ballShadow);
     // The traps of the ground: ice patches (the snow), the wave's water (the beach).
     for (let k = 0; k < this.s.ice.length; k += 3) {
-      const ice = new THREE.Mesh(new THREE.CircleGeometry(this.s.ice[k + 2], 40), new THREE.MeshStandardMaterial({ color: "#bfe6ff", roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.72, depthWrite: false }));
+      // A plane a touch wider than the patch: the painted ice has a ragged rim inside it.
+      const d = this.s.ice[k + 2] * 2.15;
+      const ice = new THREE.Mesh(new THREE.PlaneGeometry(d, d), new THREE.MeshStandardMaterial({ map: iceTexture(k), roughness: 0.12, metalness: 0.05, transparent: true, depthWrite: false }));
       ice.rotation.x = -Math.PI / 2;
+      ice.rotation.z = k;
       ice.position.set(this.s.ice[k], 0.012, this.s.ice[k + 1]);
       this.scene.add(ice);
     }

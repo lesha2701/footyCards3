@@ -657,6 +657,45 @@ class FergieFinishOut(BaseModel):
     league_stage: Optional[int] = None
     cup: bool = False
     cup_coins: int = 0
+    # The weekly league's points this match gave.
+    league_points: int = 0
+
+
+class PigballLeagueRowOut(BaseModel):
+    place: int
+    name: str
+    points: int
+    matches: int
+    me: bool = False
+    # "up" — goes up a division as it stands, "down" — down, "" — stays.
+    zone: str = ""
+
+
+class PigballLeagueResultOut(BaseModel):
+    week: str
+    tier: int
+    place: int
+    move: int
+    prize: int
+    points: int
+
+
+class PigballLeagueOut(BaseModel):
+    """The weekly league: his division, this week's group, the last result not claimed yet."""
+    tier: int
+    tiers: list[str]
+    week: str
+    ends_at: datetime
+    points_per_match: int
+    group_size: int
+    prizes: list[int]
+    table: list[PigballLeagueRowOut] = []
+    result: Optional[PigballLeagueResultOut] = None
+
+
+class PigballLeagueClaimOut(BaseModel):
+    reward_coins: int
+    new_balance: int
 
 
 class FergieTaskClaimOut(BaseModel):

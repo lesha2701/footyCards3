@@ -1,7 +1,7 @@
 /** «Хрюкбол» on the screen: the landscape box (a real rotation when the phone
  * can do it, a CSS one when it can't), the loading, the controls and the HUD
  * over the canvas, the final whistle. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { enterImmersive } from "@/lib/immersive";
 
@@ -10,11 +10,11 @@ import { DuelLink, type DuelState } from "./duel";
 import { musicEnabled, setMusicEnabled, startMusic, stopMusic } from "./sfx";
 import Controls from "./Controls";
 import Scoreboard from "./Scoreboard";
-import { HUD_SKIN } from "./hudSkin";
+import { BRAND_DISPLAY, BRAND_FONT, FLOODLIGHT, HUD_SKIN } from "./hudSkin";
 import { AWAY, CHARGE_FULL_MS as CHARGE_MS, HOME, MatchGame, type GameEnd, type Hud } from "./game";
 import { BREEDS, type Breed } from "./squad";
 import { drawShareCard, featsLine, shareCard } from "./shareCard";
-import type { PigTask } from "@/api/games";
+import type { PigLeague, PigTask } from "@/api/games";
 import { ARENAS, saveArena, savedArena, type Arena } from "./stadium";
 import VictoryChoir from "@/components/common/VictoryChoir";
 import { useMatchGuardStore } from "@/store/matchGuardStore";
@@ -74,7 +74,8 @@ const LEVEL_KEY = "pigball.level";
 const savedLevel = (): 0 | 1 | 2 => {
   try {
     const v = localStorage.getItem(LEVEL_KEY);
-    return v === "0" ? 0 : v === "2" ? 2 : 1;
+    // «Лёгкий» is gone: a saved one plays «Обычный».
+    return v === "2" ? 2 : 1;
   } catch { return 1; }
 };
 
@@ -119,9 +120,8 @@ function RewardsLine({ rewards, dark }: { rewards?: Rewards; dark?: boolean }) {
   if (!rewards) return null;
   return (
     <div style={{ marginTop: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, flexWrap: "wrap", fontSize: 11.5, fontWeight: 700 }}>
-      <span style={{ opacity: 0.85 }}>{rewards.text}</span>
       {rewards.buy && (
-        <button type="button" disabled={rewards.busy} onClick={rewards.onBuy} style={{ padding: "6px 10px", borderRadius: 9, border: 0, fontSize: 12, fontWeight: 800, background: dark ? "rgba(255,255,255,.2)" : "#ff5c8a", color: "#fff", opacity: rewards.busy ? 0.6 : 1 }}>
+        <button type="button" disabled={rewards.busy} onClick={rewards.onBuy} style={{ padding: "6px 10px", borderRadius: 9, border: 0, fontSize: 12, fontWeight: 800, background: dark ? "rgba(255,255,255,.2)" : "rgba(62,209,126,.14)", color: dark ? "#fff" : "#3ed17e", boxShadow: dark ? "none" : "inset 0 0 0 1px rgba(62,209,126,.5)", opacity: rewards.busy ? 0.6 : 1 }}>
           {rewards.busy ? "Покупка…" : rewards.buy}
         </button>
       )}
@@ -136,7 +136,7 @@ function LeagueLine({ stage, size, cups, cupCoins, cupPaid }: { stage: number; s
     <div style={{ marginTop: 6 }}>
       <div style={{ display: "flex", gap: 3, justifyContent: "center" }}>
         {Array.from({ length: size }, (_, k) => (
-          <span key={k} title={LEAGUE_RIVALS[k]} style={{ width: 22, height: 22, borderRadius: 6, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 900, background: k < stage ? "#2bb673" : k === stage ? "#ff5c8a" : "rgba(0,0,0,.08)", color: k <= stage ? "#fff" : "#1b2a3a" }}>
+          <span key={k} title={LEAGUE_RIVALS[k]} style={{ width: 22, height: 22, borderRadius: 6, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 900, background: k < stage ? "#2bb673" : k === stage ? UI_GREEN : UI_RAISED, color: k === stage ? UI_BASE : UI_INK }}>
             {k === size - 1 ? "🏆" : k < stage ? "✓" : k + 1}
           </span>
         ))}
@@ -149,20 +149,126 @@ function LeagueLine({ stage, size, cups, cupCoins, cupPaid }: { stage: number; s
   );
 }
 
+// The start screen in the app's own look (tailwind `bg-*`, `ink-*`, `accent`, `floodlight`): dark
+// surfaces, chalk ink, the pitch green for what is chosen.
+const UI_BASE = "#07090a", UI_SURFACE = "#10140f", UI_RAISED = "#1a2119", UI_INK = "#f3f6f2", UI_MIST = "#8a968e", UI_GREEN = "#3ed17e", UI_LINE = "rgba(255,255,255,.08)";
+/** The start screen is laid out at this size and scaled to whatever landscape box it gets. */
+const INTRO_W = 780, INTRO_H = 360;
+const ICON_BTN: CSSProperties = { width: 46, height: 46, flex: "none", borderRadius: 14, border: `1px solid ${UI_LINE}`, background: UI_SURFACE, color: UI_INK, fontSize: 19, fontWeight: 800 };
+/** The shop stands out: warm gold among the dark buttons. */
+const SHOP_BTN: CSSProperties = { ...ICON_BTN, border: 0, background: "linear-gradient(180deg, #ffd23f, #ff9f1a)", boxShadow: "0 4px 14px rgba(255,170,30,.35)", fontSize: 21 };
+const CARD: CSSProperties = { padding: "12px 14px", borderRadius: 18, background: UI_SURFACE, border: `1px solid ${UI_LINE}`, boxShadow: "0 12px 30px rgba(0,0,0,.45)", textAlign: "center", minWidth: 0 };
+const ARROW: CSSProperties = { width: 34, height: 34, borderRadius: 17, border: 0, background: "rgba(7,9,10,.45)", color: "#fff", fontSize: 22, fontWeight: 700, lineHeight: 1 };
+const PLAY: CSSProperties = { padding: "12px 10px", borderRadius: 14, border: 0, fontSize: 16, letterSpacing: 1, textTransform: "uppercase", fontFamily: "'Benzin', 'Manrope', system-ui, sans-serif", background: "linear-gradient(90deg, #22d3c4 0%, #3ed17e 55%, #c6e63a 100%)", color: "#07090a", boxShadow: "0 8px 24px rgba(62,209,126,.3)" };
+const SECOND: CSSProperties = { padding: "8px 8px", borderRadius: 12, border: "1px solid rgba(255,255,255,.08)", fontSize: 12.5, fontWeight: 700, background: "#1a2119", color: "#f3f6f2", whiteSpace: "nowrap" };
+const CARD_TITLE: CSSProperties = { fontSize: 10.5, fontWeight: 800, letterSpacing: 1.2, textTransform: "uppercase", color: UI_MIST, textAlign: "left" };
+
+/** A sheet over the start screen (help, the shop): a white card with a title and «Готово». */
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <div onClick={onClose} style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 10, background: "rgba(0,0,0,.6)", color: UI_INK, fontFamily: BRAND_FONT }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 640, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", padding: "12px 14px", borderRadius: 18, background: UI_SURFACE, border: `1px solid ${UI_LINE}`, boxShadow: "0 12px 34px rgba(0,0,0,.5)" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+          <b style={{ fontSize: 15 }}>{title}</b>
+          <button type="button" onClick={onClose} style={{ padding: "5px 12px", borderRadius: 9, border: 0, background: UI_RAISED, color: UI_INK, fontWeight: 700 }}>Готово</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function ShopItem({ icon, title, note, price, busy, onBuy, tint }: { icon: string; title: string; note: string; price: string | null; busy: boolean; onBuy?: () => void; tint: string }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px", borderRadius: 12, background: UI_RAISED }}>
+      <span style={{ fontSize: 24 }}>{icon}</span>
+      <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
+        <div style={{ fontSize: 12.5, fontWeight: 900 }}>{title}</div>
+        <div style={{ fontSize: 10.5, color: UI_MIST }}>{note}</div>
+      </div>
+      {price && (
+        <button type="button" disabled={busy || !onBuy} onClick={onBuy} style={{ padding: "6px 10px", borderRadius: 10, border: 0, fontSize: 12, fontWeight: 900, background: tint, color: "#fff", opacity: busy || !onBuy ? 0.55 : 1, whiteSpace: "nowrap" }}>
+          {busy ? "…" : price}
+        </button>
+      )}
+    </div>
+  );
+}
+
+const TIER_ICON = ["🥉", "🥈", "🥇", "💠", "💎"];
+const TIER_TINT = ["#c98d4b", "#9aa7b5", "#e3b21a", "#3fb6c9", "#7b6cff"];
+
+function timeLeft(iso: string): string {
+  const ms = Math.max(0, new Date(iso).getTime() - Date.now());
+  const h = Math.floor(ms / 3_600_000), d = Math.floor(h / 24);
+  return d > 0 ? `${d} д ${h % 24} ч` : `${h} ч ${Math.floor((ms % 3_600_000) / 60_000)} мин`;
+}
+
+/** «Лиги недели»: his division, this week's group with the zones up and down, last week's result. */
+function WeeklyPanel({ weekly, onClose }: { weekly: NonNullable<ProgressHooks["weekly"]>; onClose: () => void }) {
+  const lg = weekly.league, res = lg.result;
+  const tierName = (t: number) => `${TIER_ICON[t]} ${lg.tiers[t]}`;
+  return (
+    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 10, background: "rgba(0,0,0,.6)", color: UI_INK, fontFamily: BRAND_FONT }}>
+      <div style={{ width: "100%", maxWidth: 680, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", padding: "10px 12px", borderRadius: 18, background: UI_SURFACE, border: `1px solid ${UI_LINE}`, boxShadow: "0 12px 34px rgba(0,0,0,.5)" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <b style={{ fontSize: 15 }}>Лига недели: <span style={{ color: TIER_TINT[lg.tier] }}>{tierName(lg.tier)}</span></b>
+          <button type="button" onClick={onClose} style={{ padding: "5px 12px", borderRadius: 9, border: 0, background: UI_RAISED, color: UI_INK, fontWeight: 700 }}>Готово</button>
+        </div>
+        <div style={{ display: "flex", gap: 4, margin: "6px 0", flexWrap: "wrap" }}>
+          {lg.tiers.map((_, t) => (
+            <span key={t} style={{ padding: "2px 8px", borderRadius: 999, fontSize: 11, fontWeight: 800, background: t === lg.tier ? TIER_TINT[t] : UI_RAISED, color: t === lg.tier ? "#fff" : UI_INK, opacity: t === lg.tier ? 1 : 0.7 }}>{tierName(t)}</span>
+          ))}
+        </div>
+        {res && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px", borderRadius: 11, background: res.move > 0 ? "rgba(62,209,126,.14)" : res.move < 0 ? "rgba(255,90,90,.12)" : "rgba(198,230,58,.1)", fontSize: 12, marginBottom: 6 }}>
+            <div style={{ flex: 1 }}>
+              <b>Итоги прошлой недели: {res.place}-е место</b> · {res.points} очков
+              <br />{res.move > 0 ? `⬆️ Повышение: ${tierName(res.tier + 1)}!` : res.move < 0 ? `⬇️ Вылет: ${tierName(res.tier - 1)}` : `Остаёшься: ${tierName(res.tier)}`}
+            </div>
+            <button type="button" disabled={weekly.claiming} onClick={weekly.onClaim} style={{ padding: "6px 10px", borderRadius: 9, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 900, fontSize: 12, opacity: weekly.claiming ? 0.6 : 1, whiteSpace: "nowrap" }}>
+              {res.prize > 0 ? `Забрать +${res.prize} 🪙` : "Понятно"}
+            </button>
+          </div>
+        )}
+        <div style={{ fontSize: 11.5, opacity: 0.8, marginBottom: 6, lineHeight: 1.35 }}>
+          Каждый матч до конца — +{lg.points_per_match} очков. До конца недели {timeLeft(lg.ends_at)}. Лучшие в группе поднимаются в лигу выше, последние вылетают ниже.
+          {" "}Призы: {lg.prizes.map((p, i) => `${i + 1}-е — ${p}`).join(", ")} 🪙
+        </div>
+        {lg.table.length === 0 ? (
+          <div style={{ padding: 14, borderRadius: 11, background: UI_RAISED, fontSize: 12.5, fontWeight: 700 }}>Сыграй матч до конца — и попадёшь в группу этой недели (до {lg.group_size} игроков).</div>
+        ) : (
+          <div style={{ display: "grid", gap: 2 }}>
+            {lg.table.map((r) => (
+              <div key={r.place} style={{ display: "grid", gridTemplateColumns: "26px 1fr auto auto", gap: 8, alignItems: "center", padding: "4px 8px", borderRadius: 8, fontSize: 12,
+                background: r.me ? "rgba(62,209,126,.22)" : r.zone === "up" ? "rgba(62,209,126,.08)" : r.zone === "down" ? "rgba(255,90,90,.1)" : UI_RAISED, fontWeight: r.me ? 900 : 600 }}>
+                <span style={{ fontVariantNumeric: "tabular-nums" }}>{r.zone === "up" ? "⬆" : r.zone === "down" ? "⬇" : ""}{r.place}</span>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{r.name}{r.me ? " (ты)" : ""}</span>
+                <span style={{ opacity: 0.6, fontSize: 11 }}>{r.matches} м.</span>
+                <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: 900 }}>{r.points}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const FEAT_NAMES: [string, string][] = [["bicycle", "🚲 Через себя"], ["fish", "🐟 Рыбкой"], ["rainbow", "🌈 Радуга"], ["heel", "👠 Пяткой"], ["barge", "💪 Плечом"]];
 
 /** «Задания»: a task a player («Забей N голов суперударом …»), and the counters of the feats. */
 function TasksPanel({ progress, onClose }: { progress: ProgressHooks; onClose: () => void }) {
   return (
-    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 10, background: "rgba(8,20,40,.55)", color: "#1b2a3a" }}>
-      <div style={{ width: "100%", maxWidth: 680, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", padding: "10px 12px", borderRadius: 16, background: "#fff", boxShadow: "0 8px 30px rgba(0,0,0,.35)" }}>
+    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 10, background: "rgba(0,0,0,.6)", color: UI_INK, fontFamily: BRAND_FONT }}>
+      <div style={{ width: "100%", maxWidth: 680, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", padding: "10px 12px", borderRadius: 18, background: UI_SURFACE, border: `1px solid ${UI_LINE}`, boxShadow: "0 12px 34px rgba(0,0,0,.5)" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <b style={{ fontSize: 15 }}>🎯 Задания и рекорды</b>
-          <button type="button" onClick={onClose} style={{ padding: "4px 12px", borderRadius: 9, border: 0, background: "rgba(0,0,0,.08)", fontWeight: 800 }}>Готово</button>
+          <button type="button" onClick={onClose} style={{ padding: "5px 12px", borderRadius: 9, border: 0, background: UI_RAISED, color: UI_INK, fontWeight: 700 }}>Готово</button>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 5, margin: "6px 0" }}>
           {FEAT_NAMES.map(([k, name]) => (
-            <span key={k} style={{ padding: "3px 8px", borderRadius: 999, background: "rgba(0,0,0,.06)", fontSize: 11, fontWeight: 800 }}>{name}: {progress.feats[k] ?? 0}</span>
+            <span key={k} style={{ padding: "3px 8px", borderRadius: 999, background: UI_RAISED, fontSize: 11, fontWeight: 800 }}>{name}: {progress.feats[k] ?? 0}</span>
           ))}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 6 }}>
@@ -170,12 +276,12 @@ function TasksPanel({ progress, onClose }: { progress: ProgressHooks; onClose: (
             const b = t.breed as Breed;
             const share = Math.min(1, t.goals / t.target);
             return (
-              <div key={t.breed} style={{ padding: "6px 8px", borderRadius: 11, background: t.claimable ? "#fff6cf" : "rgba(0,0,0,.04)", fontSize: 11.5 }}>
+              <div key={t.breed} style={{ padding: "6px 8px", borderRadius: 11, background: t.claimable ? "rgba(198,230,58,.12)" : UI_RAISED, fontSize: 11.5 }}>
                 <div style={{ fontWeight: 800 }}>{ICON[b] ?? "⚽"} «{t.super}» {t.done ? "✅" : `· ступень ${t.tier}/${t.tiers}`}</div>
                 <div style={{ opacity: 0.8 }}>{t.done ? `Все ступени пройдены · голов: ${t.goals}` : `Забей ${t.target} голов суперударом «${t.super}»`}</div>
                 {!t.done && (
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3 }}>
-                    <div style={{ flex: 1, height: 6, borderRadius: 3, background: "rgba(0,0,0,.1)", overflow: "hidden" }}>
+                    <div style={{ flex: 1, height: 6, borderRadius: 3, background: "rgba(255,255,255,.1)", overflow: "hidden" }}>
                       <div style={{ width: `${share * 100}%`, height: "100%", background: t.claimable ? "#ffb800" : "#1fb6d6" }} />
                     </div>
                     <span style={{ fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{Math.min(t.goals, t.target)}/{t.target}</span>
@@ -253,16 +359,6 @@ function Final({ end, pigs, reward, rewards, streak, onAgain, onExit, onShare }:
 export type Kicks = { have: number; perMatch: number; buy: string | null; onBuy: () => void; busy: boolean };
 
 /** «Удар с ноги» in the «Купить» row: how many there are, and one more for Stars. */
-function KicksChip({ kicks }: { kicks?: Kicks }) {
-  if (!kicks || (!kicks.buy && kicks.have === 0)) return null;
-  const have = kicks.have > 0 ? ` · у тебя ${kicks.have}` : "";
-  return kicks.buy ? (
-    <button type="button" disabled={kicks.busy} onClick={kicks.onBuy} title={`В матч берётся до ${kicks.perMatch}`} style={{ padding: "3px 8px", borderRadius: 9, border: 0, fontSize: 11, fontWeight: 900, background: "#ff7a00", color: "#fff", opacity: kicks.busy ? 0.6 : 1 }}>
-      {kicks.busy ? "Покупка…" : `🦵 Удар с ноги ${kicks.buy}${have}`}
-    </button>
-  ) : <span style={{ fontSize: 11, fontWeight: 800 }}>🦵 ×{kicks.have}</span>;
-}
-
 /** `onKickOff` may resolve to the bought kicks the server gave this match; `onFullTime` gets how many were used
  * and what the phone saw (not in a match with a friend's league: nothing). */
 type Props = { onExit: () => void; demo?: boolean; auto?: boolean; flat?: boolean; onGame?: (g: MatchGame) => void;
@@ -292,11 +388,13 @@ export type ProgressHooks = {
   gang: { stars: number; onBuy: () => void } | null;
   /** The New Year hats: owned, or on sale for Stars, or neither (null). */
   hats: { owned: boolean; stars: number; onBuy: () => void } | null;
+  /** The weekly league of players (null: still loading or off). */
+  weekly?: { league: PigLeague; onClaim: () => void; claiming: boolean } | null;
 };
 
 /** The league's rivals, one a stage, sharper and sharper. */
 const LEAGUE_RIVALS = ["Дворовые хрюши", "Бородавочники", "Хряки из Хрюкино", "Пятачок-Сити", "Кабаны-гвардейцы", "Королевские вепри", "Легенды Хрюкбола"];
-const leagueLevel = (stage: number): 0 | 1 | 2 => (stage < 2 ? 0 : stage < 5 ? 1 : 2);
+const leagueLevel = (stage: number): 0 | 1 | 2 => (stage < 5 ? 1 : 2);
 const leagueAnger = (stage: number) => Math.max(0, stage - 4) * 2;
 
 /** What the page gives for a match with a friend (the server side: `pigball_duel_service.py`). */
@@ -368,6 +466,10 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
   // «Лига»: the next league match instead of a friendly; «Задания» open over the intro.
   const [league, setLeague] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
+  const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
+  // Anything to sell on the start screen: the 🛒 button opens it all in one sheet.
+  const shopping = !!((lockedBreeds && Object.keys(lockedBreeds).length > 0) || progress?.gang || progress?.hats || (kicks && (kicks.buy || kicks.have > 0)));
   const inLeague = league && !!progress;
   const lgStage = progress?.league.stage ?? 0;
   const [hatsOn, setHatsOn] = useState(() => { try { return localStorage.getItem(HATS_KEY) !== "off"; } catch { return true; } });
@@ -390,6 +492,16 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
   // A paid ground picked before and not owned (or not known yet): the beach.
   const played: Arena = locked?.[arena] !== undefined ? "beach" : arena;
   const place = ARENAS.find((a) => a.id === played) ?? ARENAS[0];
+  // The start screen's ‹ ›: an open ground is picked at once, a paid one only shown (with its price).
+  const [viewing, setViewing] = useState<Arena | null>(null);
+  const shown = ARENAS.find((a) => a.id === (viewing ?? played)) ?? place;
+  const shownLock = locked?.[shown.id];
+  const browse = (step: 1 | -1) => {
+    const k = ARENAS.findIndex((a) => a.id === shown.id);
+    const next = ARENAS[(k + step + ARENAS.length) % ARENAS.length].id;
+    if (locked?.[next] !== undefined) setViewing(next);
+    else { setViewing(null); pickArena(next); }
+  };
   const streakRef = useRef(streak);
   streakRef.current = streak;
   const pickLevel = (v: 0 | 1 | 2) => {
@@ -631,117 +743,142 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
         )}
 
         {stage === "intro" && (
-          // Landscape: two columns (the match and the start on the left, who plays and where on
-          // the right), the controls folded away; scrolls if a screen is shorter still.
-          <div style={{ position: "absolute", inset: 0, display: "flex", padding: 8, background: place.bg, color: "#1b2a3a", overflowY: "auto" }}>
-            <div style={{ margin: "auto", width: "100%", maxWidth: 760, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.15fr)", gap: 12, alignItems: "start", textAlign: "center", padding: "10px 12px", borderRadius: 18, background: "rgba(255,255,255,.78)", boxShadow: "0 6px 24px rgba(0,0,0,.18)" }}>
-              <div>
-                {progress && (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 4, marginBottom: 6 }}>
-                    {([["⚽ Матч", !league, () => setLeague(false)], [`🏆 Лига ${lgStage + 1}/${progress.league.size}`, league, () => setLeague(true)], [`🎯 Задания${progress.tasks.some((t) => t.claimable) ? " •" : ""}`, false, () => setTasksOpen(true)]] as const).map(([label, on, go]) => (
-                      <button key={label} type="button" onClick={go} style={{ padding: "5px 4px", borderRadius: 9, border: 0, fontSize: 11.5, fontWeight: 800, background: on ? "#1b2a3a" : "rgba(0,0,0,.08)", color: on ? "#fff" : "#1b2a3a", whiteSpace: "nowrap" }}>{label}</button>
-                    ))}
-                  </div>
-                )}
-                <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.7 }}>{SETUP.homeIcon} {SETUP.home} — {SETUP.away} {SETUP.awayIcon} · 4 на 4 · 1 минута</div>
-                <div style={{ fontSize: 22, fontWeight: 900, margin: "1px 0" }}>Хрюкбол</div>
-                <button type="button" onClick={() => setHelp((v) => !v)} style={{ marginTop: 4, padding: "3px 10px", borderRadius: 8, border: 0, background: "rgba(0,0,0,.07)", color: "#1b2a3a", fontSize: 11.5, fontWeight: 700 }}>
-                  {help ? "Скрыть управление" : "Как играть? ▾"}
-                </button>
-                {help && (
-                  <div style={{ fontSize: 11, lineHeight: 1.35, marginTop: 4, opacity: 0.85, textAlign: "left" }}>
-                    {"Суперудары: 🐷 «Таран» · ⚽ «Сухой лист» · 🐺 «Зигзаг» · 🦈 «Торпеда» · 🐝 «Жало» · 🌴 «Банан» · 🐐 «Ножницы» · 👱‍♀️ «Молния» · 🪂 «Десант» · 🐻‍❄️ «Холодильник» (падает на вратаря: 2 секунды пустые ворота — добей сам или отдай пас) · 🥷 «Цепь» (с мячом — выдёргивает вратаря из ворот, без мяча — тянет к себе соперника с мячом; вратарь или соперник секунду оглушён). "}
-                    {KEYBOARD
-                      ? "Стрелки — бег (Shift — рывок). С мячом: D — удар (подержи — сильнее), S — пас, A — навес, Q — финт, W — супер, когда накопится. Пас летит к тебе — жми D заранее: удар с лёта. Без мяча: D — отбор (издали — подкат), S — сменить игрока, A — прессинг (держи — игрок сам бежит к мячу и отбирает), E — в морду 👊, R — помидор 🍅 (их мало), T — снежок ❄️ (на снегу), F — удар с ноги 🦵 (покупается). Сбей курицу — подзарядишь супер, а краба обходи. Отпустил стрелки — игрок сам бежит к мячу. Мяч у вратаря: D — выбить, S — бросить."
-                      : "Слева — джойстик (до упора — рывок). С мячом: «Удар» (подержи — сильнее), «Пас», «Навес», «Финт», «Супер» — когда накопится. Пас летит к тебе — жми «Удар» заранее: с лёта или головой. Без мяча: «Отбор» (издали — подкат), «Сменить», «Прессинг» (держи — игрок сам бежит к мячу и отбирает), 👊 — в морду, 🍅 — помидор (их мало), ❄️ — снежок (на снегу), 🦵 — удар с ноги (покупается). Сбей курицу — подзарядишь супер, а краба обходи. Мяч у вратаря — нажми на игрока, и вратарь бросит ему."}
-                  </div>
-                )}
-                {inLeague && progress ? (
-                  <LeagueLine {...progress.league} />
-                ) : (
-                  <>
-                    <Streak n={streak} pigs={breed === "pigs"} />
-                    <div style={{ display: "flex", gap: 6, justifyContent: "center", marginTop: 6 }}>
-                      {LEVELS.map((name, i) => (
-                        <button key={name} type="button" onClick={() => pickLevel(i as 0 | 1 | 2)} style={{ padding: "6px 10px", borderRadius: 10, border: 0, fontSize: 12, fontWeight: 700, background: level === i ? "#ff5c8a" : "rgba(0,0,0,.08)", color: level === i ? "#fff" : "#1b2a3a" }}>{name}</button>
-                      ))}
-                    </div>
-                  </>
-                )}
-                <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 8 }}>
-                  <button type="button" onClick={onExit} style={{ padding: "9px 16px", borderRadius: 10, border: 0, background: "rgba(0,0,0,.08)", color: "#1b2a3a", fontWeight: 700 }}>Назад</button>
-                  <button type="button" onClick={start} style={{ padding: "9px 22px", borderRadius: 10, border: 0, background: "#ffd23f", color: "#3a2200", fontWeight: 800 }}>{place.go}</button>
-                  {duel && !inLeague && <button type="button" onClick={() => void hostDuel()} style={{ padding: "9px 12px", borderRadius: 10, border: 0, background: "#1fb6d6", color: "#fff", fontWeight: 800 }}>👥 С другом</button>}
-                </div>
-                {duelError && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: "#c2410c" }}>{duelError}</div>}
-                <RewardsLine rewards={rewards} />
-                {reward && <div style={{ marginTop: 6, fontSize: 12, fontWeight: 800, color: "#c2410c" }}>{reward}</div>}
+          // Landscape: a bar on top (back, the name, the modes, help, the shop), then two cards —
+          // the match (its mode, the big start) and the squad (who plays, where). Help and the
+          // shop open over it, so nothing piles up on the screen itself.
+          <div style={{ position: "absolute", inset: 0, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", background: `radial-gradient(90% 70% at 50% 0%, rgba(62,209,126,.12), rgba(7,9,10,0) 60%), linear-gradient(180deg, rgba(7,9,10,.86), rgba(7,9,10,.94)), ${place.bg}`, color: UI_INK, fontFamily: BRAND_FONT }}>
+          {/* Laid out once at INTRO_W × INTRO_H and scaled to the screen: it always fits, never scrolls. */}
+          <div style={{ width: INTRO_W, height: INTRO_H, flex: "none", transform: `scale(${Math.min(box.w / INTRO_W, box.h / INTRO_H, 1.35)})`, display: "flex", flexDirection: "column", gap: 10, padding: "10px 12px", boxSizing: "border-box" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button type="button" onClick={onExit} aria-label="Назад" style={ICON_BTN}>←</button>
+              <div style={{ marginRight: "auto", display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={{ fontSize: 22 }}>🐷</span>
+                <span style={{ fontFamily: BRAND_DISPLAY, fontSize: 19, letterSpacing: 1, textTransform: "uppercase", background: FLOODLIGHT, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>Хрюкбол</span>
               </div>
-              <div>
-                {/* Man by man, ours and theirs: a tap changes who he is (and his super strike). */}
+              {progress && (
+                <div style={{ display: "flex", gap: 3, padding: 4, borderRadius: 15, background: UI_SURFACE, border: `1px solid ${UI_LINE}` }}>
+                  {([["⚽", "Матч", !league, () => setLeague(false), false], ["🏆", `Кубок ${lgStage + 1}/${progress.league.size}`, league, () => setLeague(true), false],
+                    ...(progress.weekly ? [[TIER_ICON[progress.weekly.league.tier], "Лига", false, () => setWeeklyOpen(true), !!progress.weekly.league.result] as const] : []),
+                    ["🎯", "Задания", false, () => setTasksOpen(true), progress.tasks.some((t) => t.claimable)]] as const).map(([icon, label, on, go, dot]) => (
+                    <button key={label} type="button" onClick={go} style={{ position: "relative", padding: "9px 12px", borderRadius: 11, border: 0, fontSize: 14, fontWeight: 800, whiteSpace: "nowrap", background: on ? UI_GREEN : "transparent", color: on ? UI_BASE : UI_INK }}>
+                      {icon} {label}
+                      {dot && <span style={{ position: "absolute", top: 2, right: 2, width: 9, height: 9, borderRadius: 5, background: "#ffd23f", boxShadow: `0 0 0 2px ${UI_SURFACE}` }} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {shopping && <button type="button" onClick={() => setShopOpen(true)} aria-label="Магазин" style={SHOP_BTN}>🛒</button>}
+              <button type="button" onClick={() => setHelp(true)} aria-label="Как играть" style={ICON_BTN}>?</button>
+            </div>
+
+            <div style={{ margin: "auto 0", width: "100%", display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10, alignItems: "stretch" }}>
+              {/* The ground and the start: the ground shown in its own colours, ‹ › to go through them. */}
+              <div style={{ ...CARD, padding: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+                <div style={{ position: "relative", flex: 1, minHeight: 150, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 8px", background: `linear-gradient(180deg, rgba(7,9,10,0) 40%, rgba(7,9,10,.75)), ${shown.bg}` }}>
+                  <button type="button" onClick={() => browse(-1)} aria-label="Прошлое поле" style={ARROW}>‹</button>
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, textShadow: "0 2px 8px rgba(0,0,0,.5)" }}>
+                    <span style={{ fontSize: 46, lineHeight: 1, filter: shownLock !== undefined ? "grayscale(.6)" : "none" }}>{shown.icon}</span>
+                    <span style={{ fontFamily: BRAND_DISPLAY, fontSize: 15, letterSpacing: 1, textTransform: "uppercase", color: "#fff" }}>{shown.name}</span>
+                    <span style={{ display: "flex", gap: 4, marginTop: 4 }}>
+                      {ARENAS.map((a) => <span key={a.id} style={{ width: a.id === shown.id ? 14 : 6, height: 6, borderRadius: 3, background: a.id === shown.id ? UI_GREEN : "rgba(255,255,255,.5)", transition: "width .2s" }} />)}
+                    </span>
+                  </div>
+                  <button type="button" onClick={() => browse(1)} aria-label="Следующее поле" style={ARROW}>›</button>
+                </div>
+                <div style={{ padding: "10px 12px 12px", display: "flex", flexDirection: "column", gap: 6 }}>
+                  {shownLock !== undefined ? (
+                    <button type="button" disabled={arenaBusy} onClick={() => pickArena(shown.id)} style={{ ...PLAY, background: "linear-gradient(90deg, #ffb020, #ff7a00)", opacity: arenaBusy ? 0.6 : 1 }}>
+                      {arenaBusy ? "Покупка…" : shownLock ? `🔓 Открыть · ${shownLock} ⭐` : "🔒 Скоро"}
+                    </button>
+                  ) : (
+                    <button type="button" onClick={start} style={PLAY}>▶ Играть</button>
+                  )}
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {duel && !inLeague && (
+                      <button type="button" onClick={() => void hostDuel()} style={{ ...SECOND, flex: 1 }}>👥 С другом</button>
+                    )}
+                    {rewards?.buy && (
+                      <button type="button" disabled={rewards.busy} onClick={rewards.onBuy} style={{ ...SECOND, flex: 1, color: UI_GREEN, opacity: rewards.busy ? 0.6 : 1 }}>{rewards.busy ? "Покупка…" : rewards.buy}</button>
+                    )}
+                  </div>
+                  {duelError && <div style={{ fontSize: 12, fontWeight: 700, color: "#ff8a5c" }}>{duelError}</div>}
+                  {reward && <div style={{ fontSize: 12, fontWeight: 700, color: "#c6e63a" }}>{reward}</div>}
+                </div>
+              </div>
+
+              {/* Who plays, and how hard it is. */}
+              <div style={{ ...CARD, display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 6 }}>
+                  <div style={CARD_TITLE}>Состав</div>
+                  <div style={{ fontSize: 10, color: UI_MIST, fontWeight: 600 }}>нажми на игрока — сменить</div>
+                </div>
                 {([["Мы", mine, cycleMan, false], ["Они", theirs, cycleRival, !rivals]] as const).map(([side, list, cycle, drawn]) => (
-                  <div key={side} style={{ display: "grid", gridTemplateColumns: "34px repeat(4, 1fr) 34px", gap: 4, marginTop: side === "Мы" ? 0 : 5, alignItems: "center" }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 800, textAlign: "left" }}>{side}</span>
+                  <div key={side} style={{ display: "grid", gridTemplateColumns: "28px repeat(4, 1fr) 34px", gap: 5, alignItems: "center" }}>
+                    <span style={{ fontSize: 11, fontWeight: 800, textAlign: "left", color: UI_MIST }}>{side}</span>
                     {list.map((b, k) => (
-                      <button key={ROLES[k]} type="button" onClick={() => cycle(k)} title={ROLES[k]} style={{ padding: "2px 0", borderRadius: 9, border: "2px solid transparent", background: "rgba(255,255,255,.75)", opacity: drawn ? 0.6 : 1, color: "#1b2a3a", display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.1 }}>
-                        <span style={{ fontSize: 17 }}>{ICON[b]}</span>
-                        <span style={{ fontSize: 9.5, fontWeight: 700 }}>{ROLES[k]}</span>
+                      <button key={ROLES[k]} type="button" onClick={() => cycle(k)} title={`${ROLES[k]}: ${NAME[b] ?? ""}`} style={{ padding: "5px 0", borderRadius: 12, border: 0, background: side === "Мы" ? "rgba(62,209,126,.1)" : UI_RAISED, opacity: drawn ? 0.55 : 1, color: UI_INK, display: "flex", flexDirection: "column", alignItems: "center", lineHeight: 1.1, boxShadow: side === "Мы" ? "inset 0 0 0 1px rgba(62,209,126,.3)" : `inset 0 0 0 1px ${UI_LINE}` }}>
+                        <span style={{ fontSize: 22 }}>{ICON[b]}</span>
+                        <span style={{ fontSize: 9, fontWeight: 700, color: UI_MIST }}>{ROLES[k]}</span>
                       </button>
                     ))}
                     {side === "Они" ? (
-                      <button type="button" onClick={() => pickRivals(null)} title="Случайно" style={{ height: 34, borderRadius: 9, border: drawn ? "2px solid #ff5c8a" : "2px solid transparent", background: drawn ? "#fff" : "rgba(0,0,0,.08)", fontSize: 16 }}>🎲</button>
+                      <button type="button" onClick={() => pickRivals(null)} title="Соперник случайный" style={{ height: 40, borderRadius: 12, border: 0, background: drawn ? UI_GREEN : UI_RAISED, fontSize: 16 }}>🎲</button>
                     ) : <span />}
                   </div>
                 ))}
                 {progress?.trial && (
-                  <div style={{ marginTop: 5, fontSize: 11, fontWeight: 800, color: "#7a3cff" }}>
-                    🎁 Сегодня бесплатно: {ICON[progress.trial]} {NAME[progress.trial]} — один матч. Поставь в состав и играй!
+                  <div style={{ padding: "5px 8px", borderRadius: 10, background: "rgba(198,230,58,.1)", fontSize: 11, fontWeight: 700, color: "#c6e63a", textAlign: "left" }}>
+                    🎁 Сегодня бесплатно: {ICON[progress.trial]} {NAME[progress.trial]} — один матч
                   </div>
                 )}
-                {((lockedBreeds && Object.keys(lockedBreeds).length > 0) || progress?.gang || progress?.hats || kicks) && (
-                  <div style={{ display: "flex", gap: 4, marginTop: 5, alignItems: "center", flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 11, fontWeight: 800 }}>Купить:</span>
-                    <KicksChip kicks={kicks} />
-                    {progress?.gang && (
-                      <button type="button" disabled={breedBusy} onClick={progress.gang.onBuy} style={{ padding: "3px 8px", borderRadius: 9, border: 0, fontSize: 11, fontWeight: 900, background: "linear-gradient(90deg, #ff5c8a, #7a3cff)", color: "#fff", opacity: breedBusy ? 0.6 : 1 }}>
-                        🎉 Вся банда {progress.gang.stars} ⭐
-                      </button>
-                    )}
-                    {(Object.entries(lockedBreeds ?? {}) as [Breed, number][]).map(([b, stars]) => (
-                      <button key={b} type="button" disabled={breedBusy || !stars} onClick={() => onBuyBreed?.(b)} style={{ padding: "3px 7px", borderRadius: 9, border: 0, fontSize: 11, fontWeight: 800, background: "#7a3cff", color: "#fff", opacity: breedBusy ? 0.6 : 1 }}>
-                        {ICON[b]} {NAME[b]} {stars ? `${stars} ⭐` : "🔒"}
-                      </button>
-                    ))}
-                    {progress?.hats && !progress.hats.owned && (
-                      <button type="button" disabled={breedBusy} onClick={progress.hats.onBuy} style={{ padding: "3px 7px", borderRadius: 9, border: 0, fontSize: 11, fontWeight: 800, background: "#d61f2c", color: "#fff", opacity: breedBusy ? 0.6 : 1 }}>
-                        🎅 Колпаки {progress.hats.stars} ⭐
-                      </button>
-                    )}
-                    {progress?.hats?.owned && (
-                      <button type="button" onClick={toggleHats} style={{ padding: "3px 7px", borderRadius: 9, border: 0, fontSize: 11, fontWeight: 800, background: hatsOn ? "#d61f2c" : "rgba(0,0,0,.1)", color: hatsOn ? "#fff" : "#1b2a3a" }}>
-                        🎅 Колпаки: {hatsOn ? "вкл" : "выкл"}
-                      </button>
-                    )}
-                  </div>
-                )}
-                <div style={{ fontSize: 10.5, marginTop: 3, opacity: 0.75 }}>Нажми на игрока — сменить, 🎲 — соперник случайный</div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 6 }}>
-                  {ARENAS.map((a) => (
-                    <button key={a.id} type="button" disabled={locked?.[a.id] !== undefined && arenaBusy} onClick={() => pickArena(a.id)} style={{ position: "relative", padding: "4px 4px", borderRadius: 10, border: played === a.id ? "2px solid #ff5c8a" : "2px solid transparent", fontSize: 12, fontWeight: 700, background: played === a.id ? "#fff" : "rgba(0,0,0,.08)", color: "#1b2a3a", display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
-                      <span style={{ fontSize: 18, lineHeight: 1, opacity: locked?.[a.id] !== undefined ? 0.55 : 1 }}>{a.icon}</span>{a.name}
-                      {locked?.[a.id] !== undefined && (
-                        <span style={{ fontSize: 10.5, fontWeight: 800, color: "#fff", background: "#ff9f1c", borderRadius: 6, padding: "1px 5px" }}>
-                          {arenaBusy ? "Покупка…" : locked[a.id] ? `🔒 ${locked[a.id]} ⭐` : "🔒"}
-                        </span>
-                      )}
-                    </button>
-                  ))}
+                <div style={{ marginTop: "auto" }}>
+                  {inLeague && progress ? (
+                    <LeagueLine {...progress.league} />
+                  ) : (
+                    <>
+                      <div style={{ ...CARD_TITLE, marginBottom: 5 }}>Соперник</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 3, padding: 3, borderRadius: 12, background: UI_RAISED }}>
+                        {([1, 2] as const).map((i) => (
+                          <button key={i} type="button" onClick={() => pickLevel(i)} style={{ padding: "7px 4px", borderRadius: 9, border: 0, fontSize: 12.5, fontWeight: 800, background: level === i ? UI_GREEN : "transparent", color: level === i ? UI_BASE : UI_INK }}>{LEVELS[i]}</button>
+                        ))}
+                      </div>
+                      <Streak n={streak} pigs={breed === "pigs"} />
+                    </>
+                  )}
                 </div>
               </div>
             </div>
           </div>
+          </div>
+        )}
+        {stage === "intro" && help && (
+          <Sheet title="Как играть" onClose={() => setHelp(false)}>
+            <div style={{ fontSize: 12, lineHeight: 1.45, textAlign: "left" }}>
+              <p style={{ margin: "0 0 6px" }}>{KEYBOARD
+                ? "Стрелки — бег (Shift — рывок). С мячом: D — удар (подержи — сильнее), S — пас, A — навес, Q — финт, W — супер, когда накопится. Пас летит к тебе — жми D заранее: удар с лёта. Без мяча: D — отбор (издали — подкат), S — сменить игрока, A — прессинг, E — в морду 👊, R — помидор 🍅, T — снежок ❄️, F — удар с ноги 🦵. Мяч у вратаря: D — выбить, S — бросить."
+                : "Слева — джойстик (до упора — рывок). С мячом: «Удар» (подержи — сильнее), «Пас», «Навес», «Финт», «Супер» — когда накопится. Пас летит к тебе — жми «Удар» заранее: с лёта или головой. Без мяча: «Отбор» (издали — подкат), «Сменить», «Прессинг» (держи — игрок сам бежит к мячу), 👊 — в морду, 🍅 — помидор, ❄️ — снежок, 🦵 — удар с ноги. Мяч у вратаря — нажми на игрока, и вратарь бросит ему."}</p>
+              <p style={{ margin: "0 0 6px" }}>Сбей курицу — подзарядишь супер, а краба обходи.</p>
+              <p style={{ margin: 0 }}><b>Суперудары:</b> 🐷 «Таран» · ⚽ «Сухой лист» · 🐺 «Зигзаг» · 🦈 «Торпеда» · 🐝 «Жало» · 🌴 «Банан» · 🐐 «Ножницы» · 👱‍♀️ «Молния» · 🪂 «Десант» · 🐻‍❄️ «Холодильник» (падает на вратаря: 2 секунды пустые ворота) · 🥷 «Цепь» (выдёргивает вратаря или тянет к себе соперника с мячом).</p>
+            </div>
+          </Sheet>
+        )}
+        {stage === "intro" && shopOpen && shopping && (
+          <Sheet title="🛒 Магазин" onClose={() => setShopOpen(false)}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 6 }}>
+              {kicks && (kicks.buy || kicks.have > 0) && (
+                <ShopItem icon="🦵" title="Удар с ноги" note={`В матч берётся до ${kicks.perMatch}${kicks.have > 0 ? ` · у тебя ${kicks.have}` : ""}`} price={kicks.buy} busy={kicks.busy} onBuy={kicks.buy ? kicks.onBuy : undefined} tint="#ff7a00" />
+              )}
+              {progress?.gang && <ShopItem icon="🎉" title="Вся банда" note="Все платные игроки сразу" price={`${progress.gang.stars} ⭐`} busy={!!breedBusy} onBuy={progress.gang.onBuy} tint="#7a3cff" />}
+              {(Object.entries(lockedBreeds ?? {}) as [Breed, number][]).map(([b, stars]) => (
+                <ShopItem key={b} icon={ICON[b]} title={NAME[b] ?? b} note="Игрок навсегда" price={stars ? `${stars} ⭐` : "🔒"} busy={!!breedBusy} onBuy={stars ? () => onBuyBreed?.(b) : undefined} tint="#7a3cff" />
+              ))}
+              {progress?.hats && !progress.hats.owned && <ShopItem icon="🎅" title="Новогодние колпаки" note="Твоя команда выйдет в колпаках" price={`${progress.hats.stars} ⭐`} busy={!!breedBusy} onBuy={progress.hats.onBuy} tint="#d61f2c" />}
+              {progress?.hats?.owned && <ShopItem icon="🎅" title="Колпаки" note={hatsOn ? "Надеты" : "Сняты"} price={hatsOn ? "Снять" : "Надеть"} busy={false} onBuy={toggleHats} tint={hatsOn ? "#d61f2c" : "#64748b"} />}
+            </div>
+          </Sheet>
         )}
         {stage === "intro" && tasksOpen && progress && <TasksPanel progress={progress} onClose={() => setTasksOpen(false)} />}
+        {stage === "intro" && weeklyOpen && progress?.weekly && <WeeklyPanel weekly={progress.weekly} onClose={() => setWeeklyOpen(false)} />}
         {stage === "loading" && (
           <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, background: "#0b2a3a" }}>
             {failed ? (

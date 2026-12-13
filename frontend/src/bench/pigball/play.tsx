@@ -47,7 +47,21 @@ const progress = q.has("progress") ? {
   trial: "penaldo" as const,
   gang: { stars: 319, onBuy: () => alert("Вся банда") },
   hats: { owned: q.has("hats"), stars: 49, onBuy: () => alert("Колпаки") },
+  // The weekly league: Серебро, a group of 12, last week's result waiting.
+  weekly: {
+    league: {
+      tier: 1, tiers: ["Бронза", "Серебро", "Золото", "Платина", "Алмаз"], week: "2026-W50",
+      ends_at: new Date(Date.now() + 2 * 86_400_000 + 5 * 3_600_000).toISOString(), points_per_match: 10, group_size: 20,
+      prizes: [225, 135, 67],
+      table: ["Хрюндель", "Вася Пятачок", "Хрюша", "Кабанчик_07", "Lena", "Миша Ш.", "Борис", "Pork King", "Светка", "Аня", "Дед Хряк", "Новичок"].map((name, i) => ({
+        place: i + 1, name, points: [180, 150, 140, 120, 110, 90, 80, 60, 50, 30, 20, 10][i], matches: [18, 15, 14, 12, 11, 9, 8, 6, 5, 3, 2, 1][i],
+        me: name === "Хрюша", zone: (i < 2 ? "up" : i >= 10 ? "down" : "") as "up" | "down" | "",
+      })),
+      result: q.has("result") ? { week: "2026-W49", tier: 0, place: 1, move: 1, prize: 150, points: 210 } : null,
+    },
+    onClaim: () => alert("Забрать приз лиги"), claiming: false,
+  },
 } : undefined;
 createRoot(document.getElementById("root")!).render(<PigballGame arena={arena} breed={breed} demo={demo} auto={auto} flat={flat} lockedBreeds={shop ? { wolves: 9, girls: 99, penaldo: 199, blondes: 49, paras: 99, bears: 149, ninjas: 149 } : undefined} onBuyBreed={(b) => alert(`Покупка: ${b}`)} onExit={() => location.reload()} duel={duel} progress={progress}
       kicks={progress ? { have: 2, perMatch: 3, buy: "+1 за 25 ⭐", onBuy: () => alert("Удар с ноги"), busy: false } : undefined}
-      rewards={progress ? { text: "Награда за победу: 30 монет", buy: "×2 на день за 50 ⭐", onBuy: () => undefined, busy: false } : undefined} onGame={(g) => { (window as unknown as { __g: unknown }).__g = g; }} />);
+      rewards={progress ? { text: "", buy: "+1 попытка за 25 ⭐", onBuy: () => undefined, busy: false } : undefined} onGame={(g) => { (window as unknown as { __g: unknown }).__g = g; }} />);

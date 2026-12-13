@@ -449,6 +449,13 @@ class GameConfig(TimestampMixin, Base):
     fergie_task_coins: Mapped[int] = mapped_column(Integer, default=50, nullable=False)
     # Free matches a day with a paid player one doesn't own (0 = off).
     fergie_trial_matches: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # Weekly leagues of players (pigball_league_service): points a match played to the end, players
+    # in a group, the % of a group that goes up / down, the prize of the first place in «Бронза»
+    # (the second 60 %, the third 30 %; each division up pays half as much again).
+    fergie_league_points: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    fergie_league_group_size: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
+    fergie_league_move_pct: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
+    fergie_league_prize_coins: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
     # «Замес» (zames_service): the brawl runs on the phone; a finished run pays
     # a base fee plus a fee per cleared wave (waves capped by zames_max_waves).
     zames_base_coins: Mapped[int] = mapped_column(Integer, default=40, nullable=False)

@@ -686,6 +686,10 @@ class GameConfigOut(BaseModel):
     fergie_cup_coins: int = 300
     fergie_task_coins: int = 50
     fergie_trial_matches: int = 1
+    fergie_league_points: int = 10
+    fergie_league_group_size: int = 20
+    fergie_league_move_pct: int = 20
+    fergie_league_prize_coins: int = 300
     fergie_kicks_per_match: int = 2
     zames_base_coins: int = 40
     zames_wave_coins: int = 20
@@ -1695,6 +1699,10 @@ class GameConfigUpdate(BaseModel):
     fergie_cup_coins: Optional[int] = Field(default=None, ge=0)
     fergie_task_coins: Optional[int] = Field(default=None, ge=0)
     fergie_trial_matches: Optional[int] = Field(default=None, ge=0, le=1)
+    fergie_league_points: Optional[int] = Field(default=None, ge=0, le=1000)
+    fergie_league_group_size: Optional[int] = Field(default=None, ge=5, le=100)
+    fergie_league_move_pct: Optional[int] = Field(default=None, ge=0, le=45)
+    fergie_league_prize_coins: Optional[int] = Field(default=None, ge=0, le=100000)
     fergie_kicks_per_match: Optional[int] = Field(default=None, ge=0, le=10)
     zames_base_coins: Optional[int] = Field(default=None, ge=0)
     zames_wave_coins: Optional[int] = Field(default=None, ge=0)

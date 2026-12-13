@@ -130,7 +130,8 @@ const SKY: Record<Arena, [number, string][]> = {
   beach: [[0, "#3d7fd1"], [0.3, "#7fb3ea"], [0.47, "#cfe2f3"], [0.5, "#f1ece0"], [0.53, "#9aa79a"], [1, "#56604f"]],
   mountains: [[0, "#2f6fc4"], [0.32, "#79b0e8"], [0.48, "#d8e9f7"], [0.5, "#e9f0f2"], [0.53, "#7d8f7a"], [1, "#4a5a44"]],
   snow: [[0, "#8fa9c6"], [0.35, "#c3d4e6"], [0.49, "#eef3f9"], [0.5, "#f6f9fd"], [1, "#dfe7f1"]],
-  stadium: [[0, "#2d64b8"], [0.32, "#78aee6"], [0.48, "#d6e6f5"], [0.5, "#bfc5c9"], [1, "#5a5f63"]],
+  // No pale band at the horizon: the stands close it, and the bit of sky over the roof stays blue.
+  stadium: [[0, "#2d64b8"], [0.32, "#5f98d8"], [0.48, "#87aedb"], [0.5, "#3a4048"], [1, "#2a2e33"]],
   // No ground below the horizon here: wherever the asset's trees leave a gap it is sky, light down to the haze.
   field: [[0, "#3f86d8"], [0.3, "#86bdee"], [0.46, "#d4e8f7"], [0.5, "#e6f1fa"], [0.56, "#d4e8f7"], [1, "#b4d2ee"]],
 };
@@ -585,19 +586,23 @@ function snowfall(group: THREE.Group, own: Own) {
     depthWrite: false,
     vertexShader: `uniform float uTime;
 attribute float aSeed;
+varying float vFade;
 void main() {
   vec3 p = position;
   p.y = mod(p.y - uTime * (.8 + aSeed * .7), 16.);
   p.x += sin(uTime * .7 + aSeed * 20.) * .7;
   p.z += cos(uTime * .5 + aSeed * 13.) * .45;
   vec4 mv = modelViewMatrix * vec4(p, 1.);
-  gl_PointSize = (2.5 + aSeed * 3.) * 42. / -mv.z;
+  // Capped: a flake passing the lens must not swell into a white disc.
+  gl_PointSize = min((2.5 + aSeed * 3.) * 42. / -mv.z, 7.);
+  vFade = smoothstep(2., 6., -mv.z);
   gl_Position = projectionMatrix * mv;
 }`,
-    fragmentShader: `void main() {
+    fragmentShader: `varying float vFade;
+void main() {
   float d = length(gl_PointCoord - .5);
   if (d > .5) discard;
-  gl_FragColor = vec4(1., 1., 1., (1. - d * 2.) * .9);
+  gl_FragColor = vec4(1., 1., 1., (1. - d * 2.) * .9 * vFade);
 }`,
   }));
   const pts = new THREE.Points(geo, mat);
@@ -751,6 +756,35 @@ function boardTexture(arena: Arena) {
 
 type Crowd = { update: (dt: number) => void; cheer: (team: 0 | 1) => void };
 
+/** The upper tier's fans, painted: rows of seats with round heads and shirts in both teams'
+ * colours (pink and yellow, blue, a few in black), 4 m of deck per tile. */
+function paintedCrowd(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 128;
+  const x = c.getContext("2d")!;
+  const r = rng(31);
+  x.fillStyle = "#565b63";
+  x.fillRect(0, 0, 256, 128);
+  const shirts = ["#ff5c8a", "#ffd23f", "#1fb6d6", "#ff5c8a", "#ffd23f", "#222831", "#ffffff"];
+  const heads = ["#f4b3a8", "#e09a8a", "#8a5a3c", "#f4b3a8"];
+  const ROW = 16;
+  for (let y = 0; y < 128; y += ROW) {
+    x.fillStyle = y % (ROW * 2) ? "#4b5058" : "#61666e";
+    x.fillRect(0, y + ROW - 4, 256, 4);
+    for (let px = 3 + (y / ROW % 2) * 5; px < 256; px += 10) {
+      if (r() < 0.08) continue;
+      x.fillStyle = shirts[Math.floor(r() * shirts.length)];
+      x.beginPath(); x.roundRect(px - 3.5, y + 6, 7, 7, 2); x.fill();
+      x.fillStyle = heads[Math.floor(r() * heads.length)];
+      x.beginPath(); x.arc(px, y + 4, 2.6, 0, Math.PI * 2); x.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
 /** Stands behind the far boards and both ends, a crowd of piglets and boars
  * in them (each team's fans jump when it scores), LED ribbons on the stand
  * fronts, floodlight masts in the corners. */
@@ -798,6 +832,52 @@ function stands(group: THREE.Group, own: Own, people: boolean): Crowd {
   stand(true, -HALF_W - 2.4, -endFront - R * STEP, endFront + R * STEP, -1);
   stand(false, endFront, -HALF_W - 2.4, HALF_W + 4, 1);
   stand(false, -endFront, -HALF_W - 2.4, HALF_W + 4, -1);
+
+  // The upper tier and the roof all round the three stands: a raked deck of painted fans rising
+  // from the back walls and a dark canopy over it, so behind the stands there is the stadium
+  // itself, not the bare sky (and the corners close, no gaps between the blocks).
+  const top = WALL + R * RISE + 1.4, deep = R * STEP + 0.3;
+  const farBack = -HALF_W - 2.4 - deep, endBack = endFront + deep;
+  const UP = 7.5, OUT = 9, ROOF = 1.2;
+  const crowdTex = own(paintedCrowd());
+  crowdTex.wrapS = crowdTex.wrapT = THREE.RepeatWrapping;
+  const deckMat = own(new THREE.MeshLambertMaterial({ map: crowdTex, side: THREE.DoubleSide }));
+  const roofMat = own(new THREE.MeshLambertMaterial({ color: "#2b3038", side: THREE.DoubleSide }));
+  const edgeMat = own(new THREE.MeshBasicMaterial({ color: "#e6ebf2", toneMapped: false }));
+  const quad = (pts: number[][], u: number, v: number, mat: THREE.Material) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute([...pts[0], ...pts[1], ...pts[2], ...pts[0], ...pts[2], ...pts[3]], 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, u, 0, u, v, 0, 0, u, v, 0, v], 2));
+    g.computeVertexNormals();
+    group.add(new THREE.Mesh(own(g), mat));
+  };
+  // The far side, along x (its ends run on into the corners), and the two ends, along z.
+  const xA = -endBack - OUT, xB = endBack + OUT, zA = farBack - OUT, zB = HALF_W + 4;
+  const tiles = (len: number) => Math.round(len / 4);
+  quad([[xA, top, farBack], [xB, top, farBack], [xB, top + UP, farBack - OUT], [xA, top + UP, farBack - OUT]], tiles(xB - xA), 2, deckMat);
+  for (const sx of [-1, 1]) {
+    const b = sx * endBack, o = sx * (endBack + OUT);
+    quad([[b, top, zB], [b, top, zA], [o, top + UP, zA], [o, top + UP, zB]], tiles(zB - zA), 2, deckMat);
+  }
+  // The canopy: a band over the top of the deck reaching in a little, its front edge lit.
+  const roofY = top + UP + ROOF;
+  quad([[xA, roofY, farBack - OUT - 0.5], [xB, roofY, farBack - OUT - 0.5], [xB, roofY, farBack - OUT * 0.45], [xA, roofY, farBack - OUT * 0.45]], 1, 1, roofMat);
+  const edge = new THREE.Mesh(own(new THREE.BoxGeometry(xB - xA, 0.25, 0.25)), edgeMat);
+  edge.position.set(0, roofY - 0.1, farBack - OUT * 0.45);
+  group.add(edge);
+  for (const sx of [-1, 1]) {
+    const o = sx * (endBack + OUT + 0.5), i = sx * (endBack + OUT * 0.55);
+    quad([[o, roofY, zB], [o, roofY, zA], [i, roofY, zA], [i, roofY, zB]], 1, 1, roofMat);
+    const e = new THREE.Mesh(own(new THREE.BoxGeometry(0.25, 0.25, zB - zA)), edgeMat);
+    e.position.set(i, roofY - 0.1, (zA + zB) / 2);
+    group.add(e);
+  }
+  // Under the canopy, behind the last painted row: a dark wall up to the roof.
+  quad([[xA, top + UP, farBack - OUT], [xB, top + UP, farBack - OUT], [xB, roofY, farBack - OUT], [xA, roofY, farBack - OUT]], 1, 1, roofMat);
+  for (const sx of [-1, 1]) {
+    const o = sx * (endBack + OUT);
+    quad([[o, top + UP, zB], [o, top + UP, zA], [o, roofY, zA], [o, roofY, zB]], 1, 1, roofMat);
+  }
 
   // The fans, little figures: dark legs, a shirt with arms (down, or up when their team
   // scores), the head of a piglet (pink) or a boar (brown) with ears and a snout.

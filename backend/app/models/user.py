@@ -199,6 +199,8 @@ class User(TimestampMixin, Base):
     # «Хрюкбол» progress (fergie_progress.py): super goals by player, feats, tasks claimed,
     # the league stage and cups, the day of the last trial match, skins bought.
     fergie_progress: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    # «Хрюкбол» weekly leagues (pigball_league_service): the division, 0 «Бронза» … 4 «Алмаз».
+    pigball_division: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # «Замес» (zames_service)
     zames_rewarded_attempts_today: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     zames_attempts_reset_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

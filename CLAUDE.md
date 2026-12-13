@@ -95,7 +95,11 @@ Main features:
   instanced baked clips in `components/pigball` (the pigs are built onto the footballer
   model in `pig.ts`), sounds and music synthesised in `sfx.ts`; `fergie_service.py` records a
   match played to the end and pays a flat fee (the server can't see the score, so nothing
-  may depend on it). The 11-a-side «Ферги Тайм» (`lib/match3d`, `components/match3d`) is
+  may depend on it); weekly leagues of players (`pigball_league_service.py`, tables
+  `pigball_league_groups` / `_members`, `users.pigball_division`): five divisions, groups of
+  `fergie_league_group_size` by ISO week, `fergie_league_points` per match played to the end (not
+  per win), settled lazily by the first member back — top/bottom `fergie_league_move_pct` % up/down,
+  the first three's prize paid only on the owner's own claim. The 11-a-side «Ферги Тайм» (`lib/match3d`, `components/match3d`) is
   unlinked; its code stays for the arena's set-piece scene, the full game is in the branch
   `archive/fergie-time-2026-12-04`;
 - «Аркада 4 на 4» (`/play/arcade` in «Играть», `arcade_service.py` — «Зверобол»'s twin: a flat

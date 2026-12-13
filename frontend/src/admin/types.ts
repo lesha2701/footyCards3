@@ -656,6 +656,10 @@ export interface GameConfig {
   fergie_task_coins: number;
   fergie_trial_matches: number;
   fergie_kicks_per_match: number;
+  fergie_league_points: number;
+  fergie_league_group_size: number;
+  fergie_league_move_pct: number;
+  fergie_league_prize_coins: number;
   zverobol_match_coins: number;
   zverobol_daily_limit: number;
   zverobol_hourly_limit: number;

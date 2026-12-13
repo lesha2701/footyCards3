@@ -1323,6 +1323,10 @@ export default function AdminGamesPage() {
               {field("fergie_task_coins", "Задание на персонажа: монет за ступень (2-я ×2, 3-я ×3)")}
               {field("fergie_trial_matches", "Пробный матч платным игроком в день (0 — выкл., 1 — вкл.)")}
               {field("fergie_kicks_per_match", "Ударов с ноги в один матч, не больше")}
+              {field("fergie_league_points", "Лиги недели: очков за матч, сыгранный до конца (0 — лиги выкл.)")}
+              {field("fergie_league_group_size", "Лиги недели: игроков в группе")}
+              {field("fergie_league_move_pct", "Лиги недели: % группы вверх и столько же вниз")}
+              {field("fergie_league_prize_coins", "Лиги недели: приз 1-го места в «Бронзе», монет (2-е 60 %, 3-е 30 %; каждая лига выше ×1,5)")}
             </div>
           </AdminSection>
           <AdminSection title="Зверобол" group="Игры и режимы">

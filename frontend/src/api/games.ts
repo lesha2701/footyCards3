@@ -431,6 +431,8 @@ export type FergieFinish = {
   reward_coins: number; new_balance: number; daily_cap_reached: boolean; bonus_matches: number; kicks?: number;
   /** A league match: the stage now (0 again after the cup), the cup won now and its coins. */
   league_stage?: number | null; cup?: boolean; cup_coins?: number;
+  /** The weekly league's points this match gave. */
+  league_points?: number;
 };
 
 /** A task «Забей N голов суперударом …» of one player (fergie_progress.tasks). */
@@ -655,5 +657,23 @@ export async function claimFutDraftReward(sessionId: number): Promise<FutDraftCl
 
 export async function fetchFutDraftLeaderboard(): Promise<FutDraftLeaderboardEntry[]> {
   const { data } = await api.get<FutDraftLeaderboardEntry[]>("/games/fut-draft/leaderboard");
+  return data;
+}
+
+/** «Хрюкбол»: the weekly league of players (pigball_league_service). */
+export type PigLeagueRow = { place: number; name: string; points: number; matches: number; me: boolean; zone: "up" | "down" | "" };
+export type PigLeague = {
+  tier: number; tiers: string[]; week: string; ends_at: string; points_per_match: number; group_size: number;
+  prizes: number[]; table: PigLeagueRow[];
+  result: { week: string; tier: number; place: number; move: number; prize: number; points: number } | null;
+};
+
+export async function fetchPigLeague(): Promise<PigLeague> {
+  const { data } = await api.get<PigLeague>("/games/fergie-time/league");
+  return data;
+}
+
+export async function claimPigLeague(): Promise<{ reward_coins: number; new_balance: number }> {
+  const { data } = await api.post<{ reward_coins: number; new_balance: number }>("/games/fergie-time/league/claim");
   return data;
 }

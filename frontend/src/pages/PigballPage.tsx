@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { fetchMyProfile } from "@/api/profile";
-import { claimPigballTask, createFergieArenaInvoice, createFergieBreedInvoice, createFergieSkinInvoice, createPigballDuel, joinPigballDuel, createFergieKickInvoice, createFergieStarsInvoice, fetchFergieStatus, finishFergieTime, startFergieTime, type FergieStatus } from "@/api/games";
+import { claimPigLeague, claimPigballTask, fetchPigLeague, createFergieArenaInvoice, createFergieBreedInvoice, createFergieSkinInvoice, createPigballDuel, joinPigballDuel, createFergieKickInvoice, createFergieStarsInvoice, fetchFergieStatus, finishFergieTime, startFergieTime, type FergieStatus } from "@/api/games";
 import PigballGame, { type DuelHooks, type KickOff, type MatchReport, type ProgressHooks, type Rewards } from "@/components/pigball/PigballGame";
 import type { Breed } from "@/components/pigball/squad";
 import type { Arena } from "@/components/pigball/stadium";
@@ -12,6 +12,7 @@ import { openTelegramLink } from "@/lib/telegram";
 import { useAuthStore } from "@/store/authStore";
 
 const STATUS_KEY = ["pigball-status"];
+const LEAGUE_KEY = ["pigball-league"];
 
 /** «Хрюкбол»: beach football four a side, in landscape. It took «Ферги
  * Тайм»'s place and its server side (`/games/fergie-time`): the server records
@@ -28,7 +29,23 @@ export default function PigballPage() {
   const [buying, setBuying] = useState(false);
   const status = useQuery({ queryKey: STATUS_KEY, queryFn: fetchFergieStatus });
 
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: STATUS_KEY });
+  const weeklyQ = useQuery({ queryKey: LEAGUE_KEY, queryFn: fetchPigLeague });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: STATUS_KEY });
+    void queryClient.invalidateQueries({ queryKey: LEAGUE_KEY });
+  };
+  const [claimingWeekly, setClaimingWeekly] = useState(false);
+  const claimWeekly = async () => {
+    setClaimingWeekly(true);
+    try {
+      const out = await claimPigLeague();
+      updateBalance(out.new_balance);
+      if (out.reward_coins > 0) setReward(`🏅 Приз лиги: +${out.reward_coins} монет`);
+    } catch { /* nothing to take: the view refreshes */ } finally {
+      setClaimingWeekly(false);
+      refresh();
+    }
+  };
 
   const league = useRef(false);
   const kickOff = (o: KickOff) => {
@@ -52,10 +69,11 @@ export default function PigballPage() {
         const done = await finishFergieTime(id, kicksUsed, report);
         updateBalance(done.new_balance);
         const coins = done.reward_coins > 0 ? `+${done.reward_coins} монет` : done.daily_cap_reached ? "Наградные матчи на сегодня закончились" : null;
+        const weekly = done.league_points ? `🏅 +${done.league_points} очков лиги недели` : null;
         let lg: string | null = null;
-        if (done.cup) lg = done.cup_coins ? `🏆 Кубок лиги! +${done.cup_coins} монет` : "🏆 Кубок лиги! (награда за кубок на этой неделе уже была)";
-        else if (league.current && done.league_stage != null) lg = report?.won ? `Лига: победа! Дальше матч ${done.league_stage + 1}` : "Лига: соперник прошёл дальше — попробуй ещё раз";
-        setReward([lg, coins].filter(Boolean).join(" · ") || null);
+        if (done.cup) lg = done.cup_coins ? `🏆 Кубок! +${done.cup_coins} монет` : "🏆 Кубок! (награда за кубок на этой неделе уже была)";
+        else if (league.current && done.league_stage != null) lg = report?.won ? `Кубок: победа! Дальше матч ${done.league_stage + 1}` : "Кубок: соперник прошёл дальше — попробуй ещё раз";
+        setReward([lg, coins, weekly].filter(Boolean).join(" · ") || null);
       } catch {
         setReward("Награду за матч получить не удалось");
         return;
@@ -170,6 +188,7 @@ export default function PigballPage() {
   const progress: ProgressHooks | undefined = st?.league && st.tasks ? {
     league: { stage: st.league.stage, size: st.league.size, cups: st.league.cups, cupCoins: st.cup_coins ?? 0, cupPaid: st.league.cup_paid_this_week },
     tasks: st.tasks, feats: st.feats ?? {}, onClaim: (b) => void claim(b), claiming,
+    weekly: weeklyQ.data && weeklyQ.data.points_per_match > 0 ? { league: weeklyQ.data, onClaim: () => void claimWeekly(), claiming: claimingWeekly } : null,
     trial: st.trial_left && st.trial_breed ? (st.trial_breed as Breed) : null,
     gang: st.gang_stars ? { stars: st.gang_stars, onBuy: () => void buyGang() } : null,
     hats: (st.skins ?? []).includes("xmas") ? { owned: true, stars: 0, onBuy: () => undefined }
@@ -206,5 +225,5 @@ function rewardsOf(st: FergieStatus, onBuy: () => void, busy: boolean): Rewards 
   if (st.daily_left === 0) text = `Наградные на сегодня закончились${bought}`;
   else if (st.hourly_left === 0) text = `Наградные в этот час закончились — ещё через ${Math.ceil(st.retry_after_seconds / 60)} мин${bought}`;
   else text = `Наградных матчей: ${st.daily_left} из ${st.daily_limit} сегодня (${st.hourly_left} в этот час) · ${st.match_coins} монет${bought}`;
-  return { text, buy: st.extra_stars > 0 ? `+1 матч за ${st.extra_stars} ⭐` : null, onBuy, busy };
+  return { text, buy: st.extra_stars > 0 ? `+1 попытка за ${st.extra_stars} ⭐` : null, onBuy, busy };
 }
