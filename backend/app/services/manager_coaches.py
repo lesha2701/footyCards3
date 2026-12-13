@@ -109,6 +109,24 @@ def pct_of(row: ManagerCoach, config) -> int:
     return int(min(cap, finance._num(_at(_list(config, "coach_star_pct"), stars(row.reputation) - 1, 0))))
 
 
+def _bought(row: ManagerCoach) -> int:
+    """The licence he paid Stars for. `stats` keeps it, but every signing and
+    season used to wipe `stats` whole, so it is also read back from the
+    purchase line in his history (the only trace those wipes left)."""
+    best = int((row.stats or {}).get("licence_bought", 0))
+    for line in row.history or []:
+        for i, code in enumerate(LICENCES):
+            if line == f"🎫 Лицензия {code} куплена":
+                best = max(best, i)
+    return best
+
+
+def _fresh_stats(row: ManagerCoach, fresh: dict) -> dict:
+    """New per-contract/per-season counters that keep what he bought."""
+    bought = _bought(row)
+    return {**({"licence_bought": bought} if bought else {}), **fresh}
+
+
 def licence(row: ManagerCoach, config) -> int:
     """A user's licence 0..3 (C, B, A, Pro): earned by seasons coached and
     reputation, or bought for Stars (`stats["licence_bought"]`, the higher
@@ -120,7 +138,7 @@ def licence(row: ManagerCoach, config) -> int:
     for i in range(len(LICENCES)):
         if row.seasons >= int(_at(seasons, i, 0)) and row.reputation >= int(_at(reps, i, 0)):
             best = i
-    return min(len(LICENCES) - 1, max(best, int((row.stats or {}).get("licence_bought", 0))))
+    return min(len(LICENCES) - 1, max(best, _bought(row)))
 
 
 def licence_rules(row: ManagerCoach, config) -> list[dict]:
@@ -174,7 +192,7 @@ async def licence_deliver_stars(db: AsyncSession, user: User, invoice, config) -
     level = int(code.split(":", 1)[1])
     row = await career_of(db, user.id, lock=True)
     if row is not None:
-        row.stats = {**(row.stats or {}), "licence_bought": max(level, int((row.stats or {}).get("licence_bought", 0)))}
+        row.stats = {**(row.stats or {}), "licence_bought": max(level, _bought(row))}
         flag_modified(row, "stats")
         row.history = [*(row.history or []), f"🎫 Лицензия {LICENCES[level]} куплена"][-30:]
         flag_modified(row, "history")
@@ -452,7 +470,8 @@ async def sign(db: AsyncSession, club: ManagerClub, row: ManagerCoach, terms: di
     row.seasons_left = seasons
     row.terms = {k: int(terms[k]) for k in ("title_bonus", "release", "budget", "goal") if int(terms.get(k) or 0) > 0}
     row.orders = {}
-    row.stats = {}
+    row.stats = _fresh_stats(row, {})
+    flag_modified(row, "stats")
     row.seeking = False
     row.hired_at = now
     flag_modified(row, "terms")
@@ -529,7 +548,7 @@ async def season_start(db: AsyncSession, club: ManagerClub, key: str, config) ->
     row.club_id, row.wage, row.seasons_left = club.id, wage, 0
     row.terms = {"auto": True}
     row.hired_at = datetime.now(timezone.utc)
-    row.stats = {"key": key, "rounds": 0, "set": 0, "owed": 0}
+    row.stats = _fresh_stats(row, {"key": key, "rounds": 0, "set": 0, "owed": 0})
     db.add(row)
     if wage:
         await finance.book(db, club, "coach_wages", -wage, key, note=row.name)
@@ -575,7 +594,7 @@ async def _season_row(db: AsyncSession, club: ManagerClub, key: str, config) -> 
     if cost:
         await finance.book(db, club, "coach_wages", -cost, key, note=row.name)
     row.seasons_left -= 1
-    row.stats = {"key": key, "rounds": 0, "set": 0, "owed": int(row.wage) if row.kind == "user" else 0}
+    row.stats = _fresh_stats(row, {"key": key, "rounds": 0, "set": 0, "owed": int(row.wage) if row.kind == "user" else 0})
     flag_modified(row, "stats")
     return []
 

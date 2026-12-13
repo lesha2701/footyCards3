@@ -410,6 +410,16 @@ async def test_a_user_coach_buys_his_next_licence_and_may_coach_his_own_division
     view = (await client.get(f"{API}/manager/coach/career", headers=coach_headers)).json()
     assert view["career"]["licence"] == "B" and view["licence_rules"][2]["stars"]
 
+    # Signing with a club and a new season reset his counters, never the licence.
+    await coaches.sign(db_session, club, row, {"wage": 100, "seasons": 2}, config)
+    await db_session.commit()
+    row = await coaches.career_of(db_session, coach_uid)
+    assert coaches.LICENCES[coaches.licence(row, config)] == "B"
+    # One already wiped by the old code comes back from the purchase line.
+    row.stats = {"key": "x", "rounds": 0}
+    await db_session.commit()
+    assert coaches.LICENCES[coaches.licence(row, config)] == "B"
+
 
 async def test_a_signed_coach_is_not_poached_mid_season_or_right_after_signing(client, db_session, bot_token):
     from datetime import datetime, timedelta, timezone
