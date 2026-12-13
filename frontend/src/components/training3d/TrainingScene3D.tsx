@@ -20,10 +20,8 @@ import { netImpact } from "@/lib/freeKick3d/fx";
 import { playFreeKickSfx } from "@/lib/freeKick3d/sfx";
 import {
   BALL_RADIUS,
-  quantizeSwipe,
   sampleAt,
   simulateShot,
-  swipeToKick,
   KEEPER_LINE_Z,
   type ShotSetup,
   type ShotTrajectory,
@@ -61,6 +59,8 @@ import {
   type DribbleAttempt,
   type Through,
   stickToVelocity,
+  dribbleShotAim,
+  clampPassAim,
   type Gate,
   passAt,
   passAttempts,
@@ -70,7 +70,7 @@ import {
   saveMade,
   saveTrajectory,
   shotAttempts,
-  swipeToPass,
+  passPlayed,
   tackleAttempts,
   tackleWindow,
   tackleWins,
@@ -121,6 +121,13 @@ export type Input3D = {
   act?: { kind: Act; power: number } | null;
   /** The goal kick: the landing spot dragged and, once he kicks, the power. */
   gk?: { aim: { x: number; z: number }; fire: number | null };
+  /** The mini-goal pass: the spot on the grass and, once he passes, the power. */
+  pass?: { aim: { x: number; z: number }; fire: number | null };
+  /** A slalom button held down (its power so far): the shot's ring on the goal. */
+  charge?: { kind: Act; power: number } | null;
+  /** The mini-goal pass: the finger on the screen (−1…1 both ways, y up),
+   * put on the grass under it by the scene. */
+  passPointer?: { x: number; y: number } | null;
 };
 export type Act = "shot" | "cross" | "pass";
 /** What the page tells the player to do now. */
@@ -140,6 +147,8 @@ type Props = {
   onClock?: (left: number | null) => void;
   onPrompt: (p: Prompt) => void;
   onResult: (hit: boolean, text: string) => void;
+  /** A slalom gate passed outside the cones: the run goes on, less XP. */
+  onGateMiss?: () => void;
   onFinish: () => void;
 };
 
@@ -240,7 +249,8 @@ type St = {
   /** The camera's heading on the grass (unit): swipes are read in its frame. */
   camF: { x: number; z: number };
   gate: number;
-  missed: number | null;
+  /** Gates he went past outside the cones (he runs on; each costs XP). */
+  missed: number[];
   shown: number;
   lostAt: number | null;
   bounce: { x: number; z: number; vx: number; vz: number } | null;
@@ -264,7 +274,7 @@ type St = {
 const fresh = (): St => ({
   i: 0, t: 0, phase: "intro", since: 0, hit: null, doneAt: 0, finished: false,
   traj: null, after: null, launchAt: 0,
-  z: 0, x: 0, vx: 0, vz: 0, keeper: null, otherY: 0, keeperClip: "", cross: null, through: null, from: { x: 0, z: 0 }, unlocked: false, act: null, shotSetup: null, mateFrom: null, meet: null, finishTo: null, mateClip: "", runOn: null, strikeFrom: null, strikeAt: null, camF: { x: 0, z: -1 }, gate: 0, missed: null, shown: -1, lostAt: null, bounce: null,
+  z: 0, x: 0, vx: 0, vz: 0, keeper: null, otherY: 0, keeperClip: "", cross: null, through: null, from: { x: 0, z: 0 }, unlocked: false, act: null, shotSetup: null, mateFrom: null, meet: null, finishTo: null, mateClip: "", runOn: null, strikeFrom: null, strikeAt: null, camF: { x: 0, z: -1 }, gate: 0, missed: [], shown: -1, lostAt: null, bounce: null,
   pass: null, tackleAt: null, side: 1, won: null, dive: null, diveAt: null, saved: null,
   ball: new THREE.Vector3(0, BALL_RADIUS, 20), prevBall: new THREE.Vector3(0, BALL_RADIUS, 20),
   me: { x: 0, z: 20, yaw: Math.PI }, other: { x: 0, z: 60, yaw: Math.PI },
@@ -336,7 +346,7 @@ const smooth = (k: number) => {
 };
 
 function Drill({
-  drill, situation, seed, zonePct, input, ball: ballCode, onReady, onPrompt, onResult, onFinish, onClock, quality, assets,
+  drill, situation, seed, zonePct, input, ball: ballCode, onReady, onPrompt, onResult, onGateMiss, onFinish, onClock, quality, assets,
 }: Props & { quality: Quality; assets: MatchAssets }) {
   const moves = assets.moves;
   const pace = assets.paces.run;
@@ -369,10 +379,12 @@ function Drill({
   // The first frame can come before the effect that sets up attempt 0.
   const started = useRef(false);
   const [attempt, setAttempt] = useState(0);
+  // «Удар по мишеням»: the empty goal of the attempt (the crosshair's preview).
+  const shotSetup = useMemo(() => emptyGoalSetup(plans.shot[attempt]?.ball ?? { x: 0, z: 17 }), [plans, attempt]);
   // The target's flash: the verdict of the attempt.
   const [flash, setFlash] = useState<{ hit: boolean | null }>({ hit: null });
-  const cb = useRef({ onPrompt, onResult, onFinish, onClock });
-  cb.current = { onPrompt, onResult, onFinish, onClock };
+  const cb = useRef({ onPrompt, onResult, onGateMiss, onFinish, onClock });
+  cb.current = { onPrompt, onResult, onGateMiss, onFinish, onClock };
 
   const enter = (phase: Phase, prompt?: Prompt) => {
     const s = st.current;
@@ -419,6 +431,8 @@ function Drill({
       s.ball.set(a.ball.x, BALL_RADIUS, a.ball.z);
       placeForStrike(a.ball, yawTo(-a.ball.x, -a.ball.z), "shot_r");
       poser.play(ME, "idle", { loop: true });
+      // The crosshair starts in the middle of the goal: he moves it onto the ring.
+      input.current.fk = { aim: { x: 0, y: 1.2 }, style: "drive", foot: "right", part: "inside", fire: null };
       enter("aim", "aim");
     } else if (drill === "dribble") {
       const a = plans.dribble[i];
@@ -443,6 +457,9 @@ function Drill({
       s.ball.set(a.from.x, BALL_RADIUS, a.from.z);
       placeForStrike(a.from, Math.PI, "pass_r");
       poser.play(ME, "idle", { loop: true });
+      // The target starts straight ahead, between the goals.
+      input.current.pass = { aim: { x: a.from.x, z: 12 }, fire: null };
+      input.current.passPointer = null;
       enter("aim", "pass");
     } else if (drill === "tackle") {
       s.me = { x: 0, z: DEFENDER_Z, yaw: 0 };
@@ -509,21 +526,6 @@ function Drill({
     input.current.swipe = null;
     if (!g || g.startedAt < st.current.since) return null;
     return g;
-  };
-
-  /** The free kick's swipe as a strike from the ball into the empty goal. */
-  const strike = (b: { x: number; z: number }, g: Gesture) => {
-    if (!g.shot) return;
-    const s = st.current;
-    const setup = emptyGoalSetup(b);
-    const traj = simulateShot(setup, swipeToKick(setup, quantizeSwipe(g.shot)));
-    s.traj = traj;
-    s.after = simulateAftermath(setup, traj);
-    placeForStrike(b, yawTo(-b.x, -b.z), "shot_r");
-    poser.play(ME, "shot_r", { fade: 0.1 });
-    s.launchAt = s.t + moves.strikes.shot_r.contact;
-    enter("kick");
-    cb.current.onPrompt("watch");
   };
 
   /** The ball of a strike in flight (and after it), ft s after the contact. */
@@ -641,6 +643,10 @@ function Drill({
 
   /** A button pressed past the gates: the strike, cross or pass on the run,
    * where the stick points (or straight on), as hard as it was held. */
+  /** With no stick: the corner the keeper leaves open, the ring, the middle. */
+  const shotFallbackX = (a: DribbleAttempt) =>
+    a.finish === "keeper" ? -(Math.sign(st.current.other.x) || 1) * 2.6 : a.ring ? a.ring.x : 0;
+
   const fire = (a: DribbleAttempt, kind: Act, power: number) => {
     const s = st.current;
     const stick = input.current.stick ? stickToVelocity(input.current.stick.dx, input.current.stick.dy) : null;
@@ -663,9 +669,9 @@ function Drill({
     cb.current.onClock?.(null);
     const p = Math.max(0, Math.min(1, power));
     if (kind === "shot") {
-      // Where the line of the stick meets the goal line; the harder, the higher.
-      const across = dir.z < -0.05 ? b.x + dir.x * (b.z / -dir.z) : b.x + Math.sign(dir.x || 1) * 12;
-      const aim = { x: Math.max(-12, Math.min(12, across)), y: 0.2 + 2.9 * p ** 1.4 };
+      // As in «1 на 1»: the stick's lean across, the hold how high — the
+      // ring shown on the goal while the button was down.
+      const aim = dribbleShotAim(input.current.stick, p, shotFallbackX(a));
       const setup = a.finish === "keeper" ? oneOnOneSetup(b, s.i) : emptyGoalSetup(b);
       s.shotSetup = setup;
       const kick = solveKick({ x: b.x, y: BALL_RADIUS, z: b.z }, aim, "drive", p);
@@ -771,9 +777,10 @@ function Drill({
         if (c === "through") {
           s.gate += 1;
         } else if (c === "missed") {
-          s.missed = s.gate;
-          lose("Мимо ворот");
-          return;
+          // Past it outside the cones: it goes red, he runs on, it costs XP.
+          s.missed = [...s.missed, s.gate];
+          s.gate += 1;
+          cb.current.onGateMiss?.();
         }
       }
       // The sleds: one that reaches the ball or him takes it.
@@ -907,8 +914,11 @@ function Drill({
     const s = st.current;
     const a = plans.pass[s.i];
     if (s.phase === "aim") {
-      const g = take();
-      const p = g ? swipeToPass(g.dx, g.dy, g.durationMs) : null;
+      input.current.swipe = null;
+      const aim = input.current.pass;
+      if (aim) placeForStrike(a.from, yawTo(aim.aim.x - a.from.x, aim.aim.z - a.from.z), "pass_r");
+      const p = aim && aim.fire !== null ? passPlayed(a.from, aim.aim, aim.fire, sweetZone(s.i, zonePct)) : null;
+      if (aim) aim.fire = null;
       if (p) {
         const goalIdx = passGoal(a.from, p.dir, p.speed, a.goals);
         const dist = goalIdx >= 0 ? Math.hypot(a.goals[goalIdx].x - a.from.x, a.goals[goalIdx].z - a.from.z) + 0.6 : Infinity;
@@ -1140,7 +1150,9 @@ function Drill({
         s.diveAt = s.t;
         const d = s.dive;
         // He faces +z: his left is +x.
-        if (Math.abs(d.x) > 1.1) poser.play(ME, d.x > 0 ? "gk_dive_left" : "gk_dive_right", { fade: 0.06, rate: 1.25 });
+        // Low to the side: down to the grass (the block); high: the full dive.
+        if (Math.abs(d.x) > 1.1 && d.y < 1) poser.play(ME, d.x > 0 ? "gk_block_l" : "gk_block_r", { fade: 0.06, rate: 1.3 });
+        else if (Math.abs(d.x) > 1.1) poser.play(ME, d.x > 0 ? "gk_dive_left" : "gk_dive_right", { fade: 0.06, rate: 1.25 });
         else poser.play(ME, d.y > 1.35 ? "gk_catch_high" : "gk_catch_low", { fade: 0.08, rate: 1.3 });
       }
     } else if (s.phase === "aim" && s.t < kickAt - 0.35) {
@@ -1205,8 +1217,21 @@ function Drill({
     if (drill === "shot") {
       const a = plans.shot[s.i];
       if (s.phase === "aim") {
-        const g = take();
-        if (g) strike(a.ball, g);
+        // Aimed like the free kick: the crosshair, then the power marker.
+        input.current.swipe = null;
+        const fk = input.current.fk;
+        if (fk && fk.fire !== null) {
+          const setup = emptyGoalSetup(a.ball);
+          const traj = simulateShot(setup, playedKick(setup, fk.aim, fk.style, fk.fire, sweetZone(s.i, zonePct)));
+          fk.fire = null;
+          s.traj = traj;
+          s.after = simulateAftermath(setup, traj);
+          placeForStrike(a.ball, yawTo(-a.ball.x, -a.ball.z), "shot_r");
+          poser.play(ME, "shot_r", { fade: 0.1 });
+          s.launchAt = s.t + moves.strikes.shot_r.contact;
+          enter("kick");
+          cb.current.onPrompt("watch");
+        }
       } else if (s.phase !== "intro") {
         stepStrike((traj) => {
           const hit = ringHit(traj, a.ring);
@@ -1238,7 +1263,12 @@ function Drill({
       {keeperSquad && <primitive object={keeperSquad.group} />}
       <Ball st={st} skin={ballCode} quality={quality} />
       <TurfBurst st={st} />
-      {drill === "shot" && <TargetRing ring={plans.shot[attempt].ring} hit={flash.hit} />}
+      {drill === "shot" && (
+        <>
+          <TargetRing ring={plans.shot[attempt].ring} hit={flash.hit} />
+          <AimMarker input={input} st={st} setup={shotSetup} zone={sweetZone(attempt, zonePct)} />
+        </>
+      )}
       {drill === "dribble" && (
         <>
           {dribble.gates.map((g, i) => (
@@ -1249,6 +1279,9 @@ function Drill({
             <Sled key={`${attempt}-s${i}`} d={d} st={st} />
           ))}
           {dribble.ring && <TargetRing ring={dribble.ring} hit={flash.hit} />}
+          {dribble.finish !== "cross" && dribble.finish !== "through" && (
+            <ShotChargeMark input={input} st={st} fallbackX={() => shotFallbackX(dribble)} />
+          )}
           {dribble.target && !dribble.mate && <CrossSpot spot={dribble.target} hit={flash.hit} />}
           {dribble.gap && <ThroughGap gap={dribble.gap} hit={flash.hit} />}
         </>
@@ -1265,7 +1298,12 @@ function Drill({
           <AimMarker input={input} st={st} setup={plans.freekick[attempt]} zone={sweetZone(attempt, zonePct)} />
         </>
       )}
-      {drill === "pass" && <MiniGoals goals={plans.pass[attempt].goals} lit={plans.pass[attempt].lit} hit={flash.hit} />}
+      {drill === "pass" && (
+        <>
+          <MiniGoals goals={plans.pass[attempt].goals} lit={plans.pass[attempt].lit} hit={flash.hit} />
+          <PassAim input={input} st={st} from={plans.pass[attempt].from} />
+        </>
+      )}
       {drill === "tackle" && <TackleRing st={st} attempt={plans.tackle[attempt]} />}
       <CameraRig st={st} drill={drill} plans={plans} input={input} />
     </>
@@ -1457,9 +1495,9 @@ function SlalomGate({ st, gate, index }: { st: MutableRefObject<St>; gate: Gate;
   const marker = useRef<THREE.Group>(null);
   useFrame((state) => {
     const s = st.current;
-    const next = s.gate === index && s.missed === null;
+    const next = s.gate === index;
     const passed = s.gate > index;
-    const missed = s.missed === index;
+    const missed = s.missed.includes(index);
     if (line.current) {
       line.current.color.set(missed ? "#f87171" : passed ? "#ffffff" : next ? LIME : "#ffffff");
       line.current.opacity = missed ? 0.8 : passed ? 0.18 : next ? 0.85 : 0.3;
@@ -1506,7 +1544,7 @@ function ShotLine({ z, x, st, gates }: { z: number; x: number; st: MutableRefObj
   const mat = useRef<THREE.MeshBasicMaterial>(null);
   useFrame(() => {
     if (!mat.current) return;
-    const open = st.current.gate >= gates && st.current.missed === null;
+    const open = st.current.gate >= gates;
     mat.current.opacity = open ? 0.75 : 0.15;
   });
   return (
@@ -1581,6 +1619,97 @@ function GoalKickAim({ input, st, from }: { input: MutableRefObject<Input3D>; st
       <group ref={ring}>
         <mesh rotation-x={-Math.PI / 2}>
           <ringGeometry args={[0.55, 0.8, 40]} />
+          <meshBasicMaterial color="#ffffff" transparent opacity={0.95} depthWrite={false} toneMapped={false} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/** The slalom's shot while «Удар» is held (as in «Атака 1 на 1»): a ring on
+ * the goal where it will cross — across by the stick, up with the hold. */
+function ShotChargeMark({ input, st, fallbackX }: { input: MutableRefObject<Input3D>; st: MutableRefObject<St>; fallbackX: () => number }) {
+  const mark = useRef<THREE.Group>(null);
+  const fade = useRef(0);
+  useFrame((_, delta) => {
+    const g = mark.current;
+    if (!g) return;
+    const c = input.current.charge;
+    const on = !!c && c.kind === "shot" && st.current.phase === "run";
+    fade.current = THREE.MathUtils.damp(fade.current, on ? 1 : 0, 14, delta);
+    g.visible = fade.current > 0.02;
+    for (const m of g.children) ((m as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = fade.current;
+    if (!on) return;
+    const aim = dribbleShotAim(input.current.stick ?? null, c!.power, fallbackX());
+    // Over the bar: it sits on the bar and goes red.
+    const over = aim.y > 2.44;
+    const y = Math.min(2.5, aim.y);
+    g.position.set(THREE.MathUtils.damp(g.position.x, aim.x, 18, delta), THREE.MathUtils.damp(g.position.y, y, 18, delta), 0.05);
+    ((g.children[1] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set(over ? "#f87171" : LIME);
+  });
+  return (
+    <group ref={mark} visible={false} renderOrder={5}>
+      <mesh renderOrder={5}>
+        <ringGeometry args={[0.3, 0.52, 40]} />
+        <meshBasicMaterial color="#0b1830" transparent opacity={0} depthTest={false} toneMapped={false} />
+      </mesh>
+      <mesh renderOrder={6}>
+        <ringGeometry args={[0.34, 0.47, 40]} />
+        <meshBasicMaterial color={LIME} transparent opacity={0} depthTest={false} toneMapped={false} />
+      </mesh>
+      <mesh renderOrder={6}>
+        <circleGeometry args={[0.09, 20]} />
+        <meshBasicMaterial color="#ffffff" transparent opacity={0} depthTest={false} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/** The mini-goal pass's aim: a line along the grass from the ball to the
+ * spot the finger holds, a ring there. */
+function PassAim({ input, st, from }: { input: MutableRefObject<Input3D>; st: MutableRefObject<St>; from: { x: number; z: number } }) {
+  const group = useRef<THREE.Group>(null);
+  const line = useRef<THREE.Group>(null);
+  const ring = useRef<THREE.Group>(null);
+  const tmp = useMemo(() => ({ ray: new THREE.Raycaster(), ndc: new THREE.Vector2(), ground: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit: new THREE.Vector3() }), []);
+  useFrame((state) => {
+    const p = input.current.pass;
+    const show = st.current.phase === "aim" && !!p;
+    // The target is the grass right under the finger.
+    const f = input.current.passPointer;
+    if (p && show && f && p.fire === null) {
+      tmp.ndc.set(f.x, f.y);
+      tmp.ray.setFromCamera(tmp.ndc, state.camera);
+      if (tmp.ray.ray.intersectPlane(tmp.ground, tmp.hit)) p.aim = clampPassAim({ x: tmp.hit.x, z: tmp.hit.z });
+    }
+    if (group.current) group.current.visible = show;
+    if (!p || !show) return;
+    const dx = p.aim.x - from.x;
+    const dz = p.aim.z - from.z;
+    const len = Math.hypot(dx, dz) || 1;
+    if (line.current) {
+      // The strip lies along z; the group turns it to the target.
+      line.current.position.set(from.x + dx / 2, 0.02, from.z + dz / 2);
+      line.current.rotation.set(0, Math.atan2(dx, dz), 0);
+      line.current.scale.set(1, 1, len);
+    }
+    if (ring.current) {
+      ring.current.position.set(p.aim.x, 0.03, p.aim.z);
+      const k = 1 + Math.sin(state.clock.getElapsedTime() * 5) * 0.08;
+      ring.current.scale.set(k, k, k);
+    }
+  });
+  return (
+    <group ref={group}>
+      <group ref={line}>
+        <mesh rotation-x={-Math.PI / 2}>
+          <planeGeometry args={[0.16, 1]} />
+          <meshBasicMaterial color={LIME} transparent opacity={0.8} depthWrite={false} toneMapped={false} />
+        </mesh>
+      </group>
+      <group ref={ring}>
+        <mesh rotation-x={-Math.PI / 2}>
+          <ringGeometry args={[0.35, 0.52, 40]} />
           <meshBasicMaterial color="#ffffff" transparent opacity={0.95} depthWrite={false} toneMapped={false} />
         </mesh>
       </group>
@@ -1933,16 +2062,16 @@ function CameraRig({
         // High behind him, the next gates ahead in view.
         // On the wing: from outside him, the box and the mate's run in view.
         if (a.mate) {
-          // On the wing: behind him on the line to the box, high — him
-          // low in the frame, the box and the mate's run ahead.
-          const box = { x: -1, z: 12 };
-          const lx = s.x + (box.x - s.x) * 0.62;
-          const lz = s.z + (box.z - s.z) * 0.62;
-          const dx = lx - s.x;
-          const dz = lz - s.z;
-          const n = Math.hypot(dx, dz) || 1;
-          want.set(s.x - (dx / n) * 8, 9.5, s.z - (dz / n) * 8);
-          look.set(lx, 0, lz);
+          // On the wing: on him — behind and a bit outside, the cones he
+          // weaves through ahead, the box opening up inside as he nears it.
+          const side = s.x >= 0 ? 1 : -1;
+          want.set(s.x + side * 3, 6, s.z + 8);
+          look.set(s.x - side * 1.5, 0.2, s.z - 7);
+        } else if (s.unlocked && s.lostAt === null) {
+          // Past the gates, the shot on: the goal in frame — the ring the
+          // held «Удар» puts on it must be seen.
+          want.set(s.x * 0.75, 4.4, s.z + 7.5);
+          look.set(s.x * 0.35, 1.0, s.z * 0.3);
         } else {
           want.set(s.x * 0.85, 5.2, s.z + 8);
           look.set(s.x * 0.85, 0.2, s.z - 6.5);
@@ -1958,8 +2087,10 @@ function CameraRig({
         look.set(s.from.x + dx * 0.6, 0.3, s.from.z + dz * 0.6);
       }
     } else if (drill === "pass") {
-      want.set(-1, 8, 33);
-      look.set(0, 0, 12);
+      // A narrow phone: further back and higher, the side goals in frame.
+      const narrow = Math.max(0, Math.min(1, (1 - aspect) / 0.55));
+      want.set(-1, 8.5 + narrow * 4, 33 + narrow * 7);
+      look.set(0, 0, 10);
     } else if (drill === "tackle") {
       // Behind the runner, the defender facing us with the goal behind him.
       const z = Math.max(s.other.z, DEFENDER_Z + 4);

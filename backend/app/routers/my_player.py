@@ -138,7 +138,7 @@ async def finish_training(
     payload: MyPlayerTrainingFinishIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ):
     await check_rate_limit(f"my_player_training:{user.id}", max_calls=10, window_seconds=60)
-    return await my_player_service.training_finish(db, user, payload.hits, view=payload.view)
+    return await my_player_service.training_finish(db, user, payload.hits, view=payload.view, gates_missed=payload.gates_missed)
 
 
 @router.post("/cosmetics/buy", response_model=MyPlayerViewOut)

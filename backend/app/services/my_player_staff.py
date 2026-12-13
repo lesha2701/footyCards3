@@ -91,6 +91,8 @@ DEFAULTS: dict[str, int] = {
     "intense_risk_pct": 12, "micro_injury_fresh": 20,
     # A training played in 2D (chosen in the settings or no WebGL): XP % of a 3D run.
     "training_2d_xp_pct": 70,
+    # A slalom gate missed (he runs on): XP off the run, never below the base.
+    "gate_miss_xp": 5,
     # «Пик формы»: daily trainings in a row → + rating in matches while the streak holds.
     "peak_days": 5, "peak_rating": 1,
 }

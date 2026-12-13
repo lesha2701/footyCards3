@@ -7,7 +7,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type
 import ErrorBoundary from "@/components/common/ErrorBoundary";
 import { swipeFromPoints, type SwipePoint } from "@/lib/freeKick3d/swipe";
 import { haptic } from "@/lib/telegram";
-import { ATTEMPTS, DRIBBLE_DRILLS, isDribbleDrill, type Drill3D, type TrainingDrill } from "@/lib/training3d/drills";
+import { clampPassAim, ATTEMPTS, DRIBBLE_DRILLS, isDribbleDrill, type Drill3D, type TrainingDrill } from "@/lib/training3d/drills";
 import { clampLanding } from "@/lib/training3d/goalKick";
 import {
   aimOnSwitch,
@@ -44,15 +44,15 @@ const STYLES: { code: KickHeight; label: string }[] = [
 ];
 
 const PROMPTS: Record<Prompt, string> = {
-  aim: "Свайп от мяча вверх — бей в светящуюся мишень",
+  aim: "Веди пальцем — наведи прицел на мишень, бей в зелёной зоне",
   drive: "Держи палец и веди игрока — через все ворота по порядку",
   cross: "Навес! Свайп к светящемуся кругу — сила свайпа = дальность",
   through: "Пас низом между манекенами — на ход в светящуюся зону",
   freekick: "Веди пальцем — двигай прицел, выбери удар и бей в зелёной зоне",
   goalkick: "Веди пальцем — куда выбить, и бей в зелёной зоне",
-  pass: "Свайп в сторону светящихся мини-ворот",
+  pass: "Веди пальцем — наведи на светящиеся ворота, пасуй в зелёной зоне",
   tackle: "Когда круг загорится — свайп в сторону мяча",
-  save: "Свайп туда, куда летит мяч",
+  save: "Прыгай свайпом: вбок — в нижний угол, вбок и вверх — в верхний",
   watch: "",
 };
 
@@ -62,7 +62,8 @@ interface Props {
   zonePct?: number;
   intensityLabel?: string;
   ball?: string | null;
-  onFinish: (results: boolean[]) => void;
+  /** The attempts, and how many slalom gates he went past outside the cones. */
+  onFinish: (results: boolean[], gatesMissed: number) => void;
   onClose: () => void;
   /** The scene failed (no WebGL, a crash): play the 2D drill instead. */
   onFallback: () => void;
@@ -90,7 +91,11 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
   const aimingFk = drill === "freekick" && prompt === "freekick";
   // The goal kick shares the free kick's power marker and «Бей».
   const aimingGk = drill === "goalkick" && prompt === "goalkick";
-  const aimingPower = aimingFk || aimingGk;
+  // «Удар по мишеням» (the crosshair on the goal) and the mini-goal pass
+  // (a spot on the grass): the same marker and «Бей».
+  const aimingShot = drill === "shot" && prompt === "aim";
+  const aimingPass = drill === "pass" && prompt === "pass";
+  const aimingPower = aimingFk || aimingGk || aimingShot || aimingPass;
   useEffect(() => {
     if (!aimingPower) return;
     setStruck(null);
@@ -132,17 +137,18 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
     if (input.current.fk) input.current.fk.foot = f;
   };
   const strikeFk = () => {
-    const fk = aimingGk ? input.current.gk : input.current.fk;
+    const fk = aimingGk ? input.current.gk : aimingPass ? input.current.pass : input.current.fk;
     if (!fk || struck !== null) return;
     fk.fire = power;
     setStruck(power);
     haptic("medium");
   };
   const [results, setResults] = useState<boolean[]>([]);
-  const [flash, setFlash] = useState<{ key: number; hit: boolean; text: string } | null>(null);
+  const [flash, setFlash] = useState<{ key: number; hit: boolean; text: string; small?: boolean } | null>(null);
   // A fresh draw each time (`?seed=` pins one: the lab's demos).
   const seed = useMemo(() => Number(new URLSearchParams(window.location.search).get("seed")) || Math.floor(Math.random() * 2 ** 31), []);
   const done = useRef<boolean[]>([]);
+  const gatesMissed = useRef(0);
 
   // The slalom past its gates: the buttons fire on the run.
   const finishing = drill === "dribble" && (prompt === "aim" || prompt === "cross" || prompt === "through");
@@ -161,9 +167,20 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
     setResults(done.current);
     setFlash({ key: done.current.length, hit, text });
   }, []);
-  const onEnd = useCallback(() => onFinish(done.current), [onFinish]);
+  const onGateMiss = useCallback(() => {
+    haptic("light");
+    gatesMissed.current += 1;
+    setFlash({ key: 100 + gatesMissed.current, hit: false, text: "Мимо ворот — меньше опыта", small: true });
+  }, []);
+  const onEnd = useCallback(() => onFinish(done.current, gatesMissed.current), [onFinish]);
 
+  /** The finger in the scene's screen coordinates (−1…1, y up). */
+  const pointAt = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    input.current.passPointer = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -(((e.clientY - r.top) / r.height) * 2 - 1) };
+  };
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (aimingPass && struck === null) pointAt(e);
     try {
       (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     } catch {
@@ -201,8 +218,13 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
       gk.aim = clampLanding({ x: gk.aim.x - ((e.clientX - prev.x) / h) * 30, z: gk.aim.z - ((e.clientY - prev.y) / h) * 40 });
       return;
     }
+    // The pass: the target is the grass under the finger (the scene puts it there).
+    if (aimingPass && struck === null) {
+      pointAt(e);
+      return;
+    }
     const fk = input.current.fk;
-    if (aimingFk && fk && struck === null) {
+    if ((aimingFk || aimingShot) && fk && struck === null) {
       const h = e.currentTarget.getBoundingClientRect().height || window.innerHeight;
       fk.aim = clampAim({ x: fk.aim.x + ((e.clientX - prev.x) / h) * 9, y: fk.aim.y - ((e.clientY - prev.y) / h) * 6 }, fk.style);
       return;
@@ -235,19 +257,17 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
   };
 
   // ---- The keyboard (playing on a computer) ------------------------------
-  // Arrows / WASD: the stick, the crosshair, the side. Space: strike
-  // (held = power where power is the hold). J / K / L: shot, cross, pass on
-  // the run. Q W E / A S D: the keeper's dive.
+  // EA FC's classic keyboard: arrows — move / aim; D — shot, S — pass,
+  // A — cross (lob), W — through ball; held = power. Space / Enter strike too.
+  // The keeper's dive (no EA key for it): Q W E / A S D or the arrows.
   const keys = useRef(new Set<string>());
-  const charge = useRef<{ from: number; aim: number } | null>(null);
-  const kbAim = useRef(0);
-  const kb = useRef({ drill, prompt, finishing, aimingFk, aimingGk, struck, strikeFk });
-  kb.current = { drill, prompt, finishing, aimingFk, aimingGk, struck, strikeFk };
+  const kb = useRef({ drill, prompt, finishing, aimingFk, aimingGk, aimingShot, aimingPass, struck, strikeFk });
+  kb.current = { drill, prompt, finishing, aimingFk, aimingGk, aimingShot, aimingPass, struck, strikeFk };
   useEffect(() => {
     const dir = () => {
       const k = keys.current;
-      const x = (k.has("ArrowRight") || k.has("KeyD") ? 1 : 0) - (k.has("ArrowLeft") || k.has("KeyA") ? 1 : 0);
-      const y = (k.has("ArrowDown") || k.has("KeyS") ? 1 : 0) - (k.has("ArrowUp") || k.has("KeyW") ? 1 : 0);
+      const x = (k.has("ArrowRight") ? 1 : 0) - (k.has("ArrowLeft") ? 1 : 0);
+      const y = (k.has("ArrowDown") ? 1 : 0) - (k.has("ArrowUp") ? 1 : 0);
       return { x, y };
     };
     const swipe = (dx: number, dy: number, ms: number) => {
@@ -260,35 +280,32 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
       KeyQ: [-0.3, -0.2], KeyW: [0, -0.2], ArrowUp: [0, -0.2], KeyE: [0.3, -0.2],
       KeyA: [-0.3, 0.08], ArrowLeft: [-0.3, 0.08], KeyD: [0.3, 0.08], ArrowRight: [0.3, 0.08], KeyS: [0, 0.1], ArrowDown: [0, 0.1],
     };
-    const MOVE = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD"]);
+    const MOVE = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+
     const onDown = (e: KeyboardEvent) => {
       const c = kb.current;
       if (MOVE.has(e.code) || e.code === "Space") e.preventDefault();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.repeat) return;
       keys.current.add(e.code);
       if (c.drill === "save" && DIVES[e.code]) {
         swipe(DIVES[e.code][0], DIVES[e.code][1], 160);
         return;
       }
-      if (c.drill === "tackle" && (e.code === "ArrowLeft" || e.code === "KeyA" || e.code === "ArrowRight" || e.code === "KeyD")) {
-        swipe(e.code === "ArrowLeft" || e.code === "KeyA" ? -0.1 : 0.1, 0, 120);
+      if (c.drill === "tackle" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) {
+        swipe(e.code === "ArrowLeft" ? -0.1 : 0.1, 0, 120);
         return;
       }
-      if ((c.aimingFk || c.aimingGk) && (e.code === "Space" || e.code === "Enter") && c.struck === null) {
+      // Free kick / target shot: D (shot); goal kick: A (lob); pass: S — or Space / Enter.
+      const fkKey = c.aimingGk ? "KeyA" : c.aimingPass ? "KeyS" : "KeyD";
+      if ((c.aimingFk || c.aimingGk || c.aimingShot || c.aimingPass) && (e.code === "Space" || e.code === "Enter" || e.code === fkKey) && c.struck === null) {
         c.strikeFk();
         return;
       }
-      if ((c.drill === "shot" || c.drill === "pass") && e.code === "Space") charge.current = { from: performance.now(), aim: kbAim.current };
     };
     const onUp = (e: KeyboardEvent) => {
       keys.current.delete(e.code);
-      const c = kb.current;
-      if ((c.drill === "shot" || c.drill === "pass") && e.code === "Space" && charge.current) {
-        const p = Math.min(1, (performance.now() - charge.current.from) / 900);
-        charge.current = null;
-        // A straight flick up the screen, aimed by ← →, harder with the hold.
-        swipe(kbAim.current * 0.12, -(0.14 + 0.2 * p), 380 - 240 * p);
-      }
+
     };
     let raf = 0;
     let last = performance.now();
@@ -303,9 +320,11 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
       if (d.x || d.y) {
         const fk = input.current.fk;
         const gk = input.current.gk;
-        if (c.aimingFk && fk && c.struck === null) fk.aim = clampAim({ x: fk.aim.x + d.x * 3 * dt, y: fk.aim.y - d.y * 2 * dt }, fk.style);
+        const pa = input.current.pass;
+        if (c.aimingPass && pa && c.struck === null) input.current.passPointer = null;
+        if (c.aimingPass && pa && c.struck === null) pa.aim = clampPassAim({ x: pa.aim.x + d.x * 6 * dt, z: pa.aim.z + d.y * 7 * dt });
+        if ((c.aimingFk || c.aimingShot) && fk && c.struck === null) fk.aim = clampAim({ x: fk.aim.x + d.x * 3 * dt, y: fk.aim.y - d.y * 2 * dt }, fk.style);
         if (c.aimingGk && gk && c.struck === null) gk.aim = clampLanding({ x: gk.aim.x - d.x * 14 * dt, z: gk.aim.z - d.y * 18 * dt });
-        if (c.drill === "shot" || c.drill === "pass") kbAim.current = Math.max(-1, Math.min(1, kbAim.current + d.x * 1.6 * dt));
       }
       raf = requestAnimationFrame(tick);
     };
@@ -329,11 +348,11 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
   }, []);
   const desktop = useMemo(() => typeof window !== "undefined" && window.matchMedia?.("(pointer: fine)").matches, []);
   const KEY_HINTS: Record<Drill3D, string> = {
-    dribble: "Клавиатура: стрелки / WASD — вести, J или Пробел — удар, K — навес, L — пас (держи — сильнее)",
-    freekick: "Клавиатура: стрелки — прицел, Пробел — удар",
-    goalkick: "Клавиатура: стрелки — куда выбить, Пробел — удар",
-    shot: "Клавиатура: ← → — прицел, держи и отпусти Пробел — удар",
-    pass: "Клавиатура: ← → — прицел, держи и отпусти Пробел — пас",
+    dribble: "Клавиатура как в EA FC: стрелки — вести, D — удар, S — пас, W — пас в разрез, A — навес (держи — сильнее)",
+    freekick: "Клавиатура как в EA FC: стрелки — прицел, D — удар",
+    goalkick: "Клавиатура как в EA FC: стрелки — куда выбить, A — выбить",
+    shot: "Клавиатура как в EA FC: стрелки — прицел, D — удар (в зелёной зоне)",
+    pass: "Клавиатура как в EA FC: стрелки — куда, S — пас (в зелёной зоне)",
     tackle: "Клавиатура: ← / → — подкат в эту сторону",
     save: "Клавиатура: Q W E — верх, A S D — низ (или стрелки) — прыжок",
   };
@@ -354,6 +373,7 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
             onClock={setClock}
             onPrompt={setPrompt}
             onResult={onResult}
+            onGateMiss={onGateMiss}
             onFinish={onEnd}
           />
         </Suspense>
@@ -414,7 +434,11 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
           live={finishing}
           want={prompt === "cross" ? "cross" : prompt === "through" ? "pass" : "shot"}
           onFire={(kind, power) => {
+            input.current.charge = null;
             input.current.act = { kind, power };
+          }}
+          onCharge={(c) => {
+            input.current.charge = c;
           }}
         />
       )}
@@ -452,10 +476,10 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
             exit={{ opacity: 0, y: -20 }}
             transition={{ type: "spring", stiffness: 380, damping: 20 }}
             onAnimationComplete={() => setTimeout(() => setFlash((f) => (f?.key === flash.key ? null : f)), 900)}
-            className="pointer-events-none absolute inset-x-0 top-[30%] flex justify-center"
+            className={`pointer-events-none absolute inset-x-0 flex justify-center ${flash.small ? "top-[58%]" : "top-[30%]"}`}
           >
             <span
-              className={`rounded-2xl px-6 py-3 font-display text-3xl font-bold shadow-2xl ${
+              className={`rounded-2xl font-display font-bold shadow-2xl ${flash.small ? "px-4 py-2 text-base" : "px-6 py-3 text-3xl"} ${
                 flash.hit ? "bg-accent-lime text-bg-base" : "bg-black/60 text-white"
               }`}
             >
@@ -482,7 +506,8 @@ export default function Training3D({ drill: asked, name, zonePct = 0, intensityL
         {aimingPower && ready && (
           <FreeKickPower power={struck ?? power} zone={sweetZone(results.length, zonePct)} struck={struck !== null} onStrike={strikeFk} />
         )}
-        {shownPrompt && ready && !aimingPower && (
+        {shownPrompt && ready && (!aimingPower || aimingShot || aimingPass) && (
+          // The aim drills keep their one line of help above the marker.
           <p className="mx-auto max-w-xs rounded-2xl bg-black/40 px-4 py-2 text-sm font-semibold text-white backdrop-blur" data-testid="training-3d-prompt">
             {shownPrompt}
           </p>
@@ -642,20 +667,32 @@ function FreeKickPower({
 /** The slalom's buttons on the right: hold to charge (the ring fills),
  * release to play it. Locked until the gates and sleds are behind him; the
  * one the situation wants glows. */
-function ActionButtons({ live, want, onFire }: { live: boolean; want: Act; onFire: (kind: Act, power: number) => void }) {
+function ActionButtons({
+  live,
+  want,
+  onFire,
+  onCharge,
+}: {
+  live: boolean;
+  want: Act;
+  onFire: (kind: Act, power: number) => void;
+  /** The button held down and its power so far (the shot's ring on the goal). */
+  onCharge?: (c: { kind: Act; power: number } | null) => void;
+}) {
   const [held, setHeld] = useState<{ kind: Act; from: number } | null>(null);
   const [power, setPower] = useState(0);
-  // The keyboard: J or Space — shot, K — cross, L — pass; held = power.
+  // The keyboard as in EA FC: D — shot, S — pass, W — through ball,
+  // A — cross; Space shoots too; held = power.
   const live$ = useRef(live);
   live$.current = live;
   const fire$ = useRef(onFire);
   fire$.current = onFire;
   const kbHeld = useRef<{ kind: Act; from: number; code: string } | null>(null);
   useEffect(() => {
-    const KEYS: Record<string, Act> = { KeyJ: "shot", Space: "shot", KeyK: "cross", KeyL: "pass" };
+    const KEYS: Record<string, Act> = { KeyD: "shot", Space: "shot", KeyS: "pass", KeyW: "pass", KeyA: "cross" };
     const down = (e: KeyboardEvent) => {
       const kind = KEYS[e.code];
-      if (!kind || e.repeat || !live$.current || kbHeld.current) return;
+      if (!kind || e.repeat || e.ctrlKey || e.metaKey || e.altKey || !live$.current || kbHeld.current) return;
       kbHeld.current = { kind, from: performance.now(), code: e.code };
       setPower(0);
       setHeld({ kind, from: kbHeld.current.from });
@@ -685,6 +722,11 @@ function ActionButtons({ live, want, onFire }: { live: boolean; want: Act; onFir
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [held]);
+  const charge$ = useRef(onCharge);
+  charge$.current = onCharge;
+  useEffect(() => {
+    charge$.current?.(held ? { kind: held.kind, power } : null);
+  }, [held, power]);
   const press = (kind: Act) => (e: ReactPointerEvent) => {
     e.stopPropagation();
     if (!live) return;

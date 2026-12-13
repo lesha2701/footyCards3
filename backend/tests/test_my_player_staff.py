@@ -214,3 +214,30 @@ async def test_training_in_2d_pays_less_and_is_counted(client, db_session, bot_t
     mp = (await db_session.execute(select(MyPlayer).where(MyPlayer.user_id == uid))).scalar_one()
     await db_session.refresh(mp)
     assert (mp.trainings_3d, mp.trainings_2d) == (1, 2)
+
+
+async def test_missed_slalom_gates_cost_xp_but_not_the_base(client, db_session, bot_token):
+    uid, headers = await _login(client, db_session, bot_token, 880010)
+    await _create(client, headers)
+    config = await get_config(db_session)
+    per = my_player_staff.DEFAULTS["gate_miss_xp"]
+    mp = (await db_session.execute(select(MyPlayer).where(MyPlayer.user_id == uid))).scalar_one()
+    mp.extra_training_credits = 5
+    await db_session.commit()
+
+    async def run(hits, missed):
+        user = await db_session.get(User, uid)
+        start = datetime.now(timezone.utc)
+        await my_player_service.training_start(db_session, user, now=start)
+        user = await db_session.get(User, uid)
+        return await my_player_service.training_finish(
+            db_session, user, hits, now=start + timedelta(seconds=10), rng=random.Random(1), gates_missed=missed,
+        )
+
+    full = config.my_player_training_xp_base + 3 * config.my_player_training_xp_per_hit
+    view = await run(3, 2)
+    assert view["training_xp"] == full - 2 * per and view["training_report"]["gates_missed"] == 2
+    view = await run(0, 9)
+    assert view["training_xp"] == config.my_player_training_xp_base
+    bad = await client.post(f"{API}/my-player/training/finish", headers=headers, json={"hits": 1, "gates_missed": 10})
+    assert bad.status_code == 422

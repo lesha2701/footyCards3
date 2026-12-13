@@ -195,7 +195,7 @@ export function dribbleAttempts(seed: number, zonePct = 0, only?: Finish): Dribb
   const order = only ? [only, only, only] : [...FINISHES].sort(() => rnd() - 0.5).slice(0, 3);
   return order.map((finish, i): DribbleAttempt => {
     const half = [1.15, 1.0, 0.9][i] * widen;
-    const count = [3, 4, 4][i];
+    const count = 3;
     const time = [0, -0.7, -1.4][i];
     if (finish === "cross") {
       const finishZ = 12.5;
@@ -377,6 +377,18 @@ export function stickToVelocity(dx: number, dy: number): { vx: number; vz: numbe
   return { vx: (dx / len) * k, vz: (dy / len) * k };
 }
 
+/** Where a slalom's shot crosses the goal line, as in «Атака 1 на 1»: the
+ * stick's lean left / right puts it across (its direction only, not how far
+ * it is pushed), the shot button held longer lifts it (past ~0.83 — over the
+ * bar); no stick — the spot the situation is about (`fallbackX`). */
+export const DRIBBLE_AIM_POST = 3.2;
+export function dribbleShotAim(stick: { dx: number; dy: number } | null, power: number, fallbackX: number): { x: number; y: number } {
+  const len = stick ? Math.hypot(stick.dx, stick.dy) : 0;
+  const x = stick && len > STICK_DEAD ? clamp((stick.dx / len) * 1.4, -1, 1) * DRIBBLE_AIM_POST : fallbackX;
+  const p = clamp(power, 0, 1);
+  return { x, y: 0.2 + 2.9 * p ** 1.4 };
+}
+
 /** The ball going from `a` to `b` over the gate's line: through it, past it
  * outside the cones, or not over the line (null). */
 export function gateCrossing(a: { x: number; z: number }, b: { x: number; z: number }, gate: Gate): "through" | "missed" | null {
@@ -402,11 +414,11 @@ export const PASS_MAX_SPEED = 21;
 export function passAttempts(seed: number, zonePct = 0): PassAttempt[] {
   const rnd = mulberry32(seed ^ 0x51ed270b);
   const widen = 1 + zonePct / 100;
-  // Left, middle, right — further and narrower each attempt.
+  // Left, middle, right — further and narrower each attempt (12–17 m).
   const base: MiniGoal[] = [
-    { x: -4.2, z: 12.5, half: 0.95 },
-    { x: 0.3, z: 10, half: 0.85 },
-    { x: 4.3, z: 13, half: 0.95 },
+    { x: -5.2, z: 9.5, half: 0.95 },
+    { x: 0.3, z: 7, half: 0.85 },
+    { x: 5.3, z: 10, half: 0.95 },
   ];
   const order = [0, 1, 2].sort(() => rnd() - 0.5);
   return [0, 1, 2].map((i) => {
@@ -431,6 +443,40 @@ export function passAt(from: { x: number; z: number }, dir: { x: number; z: numb
   const k = Math.min(t, stop);
   const d = speed * k - 0.5 * PASS_DECEL * k * k;
   return { x: from.x + dir.x * d, z: from.z + dir.z * d, moving: t < stop, travelled: d };
+}
+
+/** Where a finger may put the pass's target on the grass. */
+export function clampPassAim(p: { x: number; z: number }): { x: number; z: number } {
+  return { x: clamp(p.x, -11, 11), z: clamp(p.z, 1, 19) };
+}
+
+/** The pass as played (the goal kick's way): aimed at a spot on the grass,
+ * struck when the swinging power marker is in the green zone. In the zone's
+ * middle it rolls straight through the spot (a metre on, into the goal);
+ * towards the zone's edges a little short / long and a touch off line,
+ * outside it well short (too soft) or long and off line (too hard). */
+export function passPlayed(
+  from: { x: number; z: number },
+  aim: { x: number; z: number },
+  power: number,
+  zone: { from: number; to: number },
+): { dir: { x: number; z: number }; speed: number } {
+  const dx = aim.x - from.x;
+  const dz = aim.z - from.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  const off = power > zone.to ? power - zone.to : power < zone.from ? power - zone.from : 0;
+  const mid = (zone.from + zone.to) / 2;
+  const dev = clamp((power - mid) / ((zone.to - zone.from) / 2 || 1), -1, 1);
+  // Off line: to a right-footer's right (screen right, +x as he faces −z).
+  const angle = off === 0 ? Math.abs(dev) * 0.03 : 0.06 + Math.abs(off) * 0.7;
+  const reach = off === 0 ? dist + 1.2 + dev * 0.9 : off < 0 ? dist * Math.max(0.35, 0.8 + off * 2) : dist + 3 + off * 25;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const ux = dx / dist;
+  const uz = dz / dist;
+  const dir = { x: ux * c - uz * s, z: uz * c + ux * s };
+  const speed = clamp(Math.sqrt(2 * PASS_DECEL * reach), 1, PASS_MAX_SPEED);
+  return { dir, speed };
 }
 
 /** Which mini goal (index) the pass rolls into, or −1. The mouth faces the
@@ -537,7 +583,8 @@ export type SaveAttempt = { ball: { x: number; z: number }; target: { x: number;
 
 export function saveAttempts(seed: number): SaveAttempt[] {
   const rnd = mulberry32(seed ^ 0x3c6ef372);
-  return [0.95, 0.82, 0.7].map((flight) => {
+  // The flight time: a touch longer than a real penalty so a phone can react.
+  return [1.05, 0.95, 0.85].map((flight) => {
     const side = rnd() < 0.5 ? -1 : 1;
     const high = rnd() < 0.5;
     return {
@@ -566,19 +613,28 @@ export const saveTrajectory = (a: SaveAttempt) => {
   return simulateShot(setup, kick);
 };
 
-/** Where the dive goes on the goal plane: the camera is behind the coach
- * looking at the goal (−z), so screen right is +x; up is higher. */
+/** Where the dive goes: one of six zones of the goal, read from the swipe's
+ * direction only (its length doesn't matter). The camera is behind the coach
+ * looking at the goal (−z), so screen right is +x. Sideways or down = the low
+ * corner (a keeper goes down to the grass), clearly up = the top one; a
+ * mostly vertical swipe stays in the middle. */
+export const DIVE_SIDE_X = 2.35;
+export const DIVE_LOW_Y = 0.45;
+export const DIVE_HIGH_Y = 1.75;
 export function diveFromSwipe(dx: number, dy: number): { x: number; y: number } {
+  const len = Math.hypot(dx, dy) || 1;
+  const high = -dy / len > 0.38;
+  const side = Math.abs(dx) / len < 0.35 ? 0 : Math.sign(dx);
   return {
-    x: clamp(dx * 11, -GOAL_HALF_WIDTH + 0.3, GOAL_HALF_WIDTH - 0.3),
-    y: clamp(1.05 - dy * 6, 0.25, GOAL_HEIGHT - 0.1),
+    x: clamp(side * DIVE_SIDE_X, -GOAL_HALF_WIDTH + 0.3, GOAL_HALF_WIDTH - 0.3),
+    y: clamp(high ? DIVE_HIGH_Y : DIVE_LOW_Y, 0.25, GOAL_HEIGHT - 0.1),
   };
 }
 
 /** Saved: he went in time (enough before the ball got there) and his hands
  * reach where it crossed. */
 export const DIVE_REACH = 1.25;
-export const DIVE_LEAD = 0.22;
+export const DIVE_LEAD = 0.12;
 export function saveMade(traj: ShotTrajectory, dive: { x: number; y: number }, at: number, zonePct = 0): boolean {
   if (at > traj.end.t - DIVE_LEAD) return false;
   const p = traj.end.position;

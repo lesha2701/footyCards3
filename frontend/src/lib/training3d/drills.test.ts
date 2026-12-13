@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { playedKick, sweetZone } from "./freeKick";
+
 import { quantizeSwipe, simulateShot, swipeToKick } from "@/lib/freeKick3d/trajectory";
 
 import {
@@ -20,6 +22,9 @@ import {
   saveTrajectory,
   shotAttempts,
   swipeToPass,
+  passPlayed,
+  dribbleShotAim,
+  clampPassAim,
   tackleAttempts,
   tackleWindow,
   tackleWins,
@@ -172,7 +177,19 @@ describe("training 3D drills", () => {
     // Swipe right and up on screen: the top right corner (+x).
     const d = diveFromSwipe(0.3, -0.2);
     expect(d.x).toBeGreaterThan(2);
-    expect(d.y).toBeGreaterThan(1.8);
+    expect(d.y).toBeGreaterThan(1.5);
+    // Flat sideways or down: the low corner; the length doesn't matter.
+    expect(diveFromSwipe(-0.05, 0).y).toBeLessThan(0.6);
+    expect(diveFromSwipe(-0.4, 0.1)).toEqual(diveFromSwipe(-0.05, 0.0125));
+    // Every low and every high shot is saved by the swipe to its corner in time.
+    for (let seed = 1; seed < 40; seed++) {
+      for (const at of saveAttempts(seed)) {
+        const tr = saveTrajectory(at);
+        const end = tr.end.position;
+        const sw = diveFromSwipe(Math.sign(end.x) * 0.3, at.target.y > 1.2 ? -0.25 : 0.02);
+        expect(saveMade(tr, sw, 0.3)).toBe(true);
+      }
+    }
   });
 });
 
@@ -184,5 +201,46 @@ describe("dribbling drills", () => {
       expect(a.map((x) => x.finish)).toEqual([finish, finish, finish]);
       expect(a[2].seconds).toBeLessThan(a[0].seconds);
     }
+  });
+});
+
+describe("pass aimed like the goal kick", () => {
+  const zone = { from: 0.7, to: 0.9 };
+  it("rolls into the goal aimed at with the marker in the zone, short when soft, off when hard", () => {
+    for (const a of passAttempts(5)) {
+      const g = a.goals[a.lit];
+      const ok = passPlayed(a.from, { x: g.x, z: g.z }, 0.8, zone);
+      expect(passGoal(a.from, ok.dir, ok.speed, a.goals)).toBe(a.lit);
+      const soft = passPlayed(a.from, { x: g.x, z: g.z }, 0.3, zone);
+      expect(passGoal(a.from, soft.dir, soft.speed, a.goals)).toBe(-1);
+      const hard = passPlayed(a.from, { x: g.x, z: g.z }, 1, zone);
+      expect(passGoal(a.from, hard.dir, hard.speed, a.goals)).not.toBe(a.lit);
+    }
+  });
+  it("keeps the target on the grass in front of him", () => {
+    expect(clampPassAim({ x: 40, z: 40 })).toEqual({ x: 11, z: 19 });
+  });
+});
+
+describe("target shot aimed like the free kick", () => {
+  it("hits the ring aimed at with the marker in the zone's middle, misses well outside it", () => {
+    const zone = sweetZone(0);
+    for (const a of shotAttempts(9)) {
+      const setup = emptyGoalSetup(a.ball);
+      const aim = { x: a.ring.x, y: a.ring.y };
+      expect(ringHit(simulateShot(setup, playedKick(setup, aim, "drive", (zone.from + zone.to) / 2, zone)), a.ring)).toBe(true);
+      expect(ringHit(simulateShot(setup, playedKick(setup, aim, "drive", 0.2, zone)), a.ring)).toBe(false);
+    }
+  });
+});
+
+describe("slalom shot aimed as in «1 на 1»", () => {
+  it("the stick's lean puts it across, the hold lifts it, no stick — the fallback", () => {
+    expect(dribbleShotAim({ dx: 0.08, dy: -0.01 }, 0.3, 0).x).toBeCloseTo(3.2);
+    expect(dribbleShotAim({ dx: -0.02, dy: -0.002 }, 0.3, 0).x).toBeCloseTo(-3.2);
+    expect(dribbleShotAim({ dx: 0, dy: -0.1 }, 0.3, 0).x).toBe(0);
+    expect(dribbleShotAim(null, 0.3, 1.7).x).toBe(1.7);
+    expect(dribbleShotAim(null, 0.2, 0).y).toBeLessThan(dribbleShotAim(null, 0.7, 0).y);
+    expect(dribbleShotAim(null, 1, 0).y).toBeGreaterThan(2.44);
   });
 });

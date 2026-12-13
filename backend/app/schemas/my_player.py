@@ -60,6 +60,8 @@ class MyPlayerTrainingFinishIn(BaseModel):
     hits: int = Field(ge=0, le=3)
     # "2d" when the run fell back to 2D on the way (a 3D crash).
     view: Optional[str] = None
+    # Slalom gates passed outside the cones (3 attempts × 3 gates): less XP.
+    gates_missed: int = Field(default=0, ge=0, le=9)
 
 
 class MyPlayerTrainingStartIn(BaseModel):

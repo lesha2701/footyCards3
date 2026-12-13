@@ -1143,7 +1143,7 @@ async def _streak_skill(db: AsyncSession, mp: MyPlayer, day: date) -> Optional[s
 
 async def training_finish(
     db: AsyncSession, user: User, hits: int, now: Optional[datetime] = None, rng: Optional[random.Random] = None,
-    view: Optional[str] = None,
+    view: Optional[str] = None, gates_missed: int = 0,
 ) -> dict:
     """Credits the training XP (base + per hit): the free run once per local
     day, then one bought extra-training credit per run. The run must have
@@ -1181,6 +1181,9 @@ async def training_finish(
     intensity = my_player_staff.routine_of(mp).get("intensity")
     intensity = intensity if intensity in my_player_staff.INTENSITIES else "normal"
     raw = config.my_player_training_xp_base + (config.my_player_training_xp_per_hit + staff["technique_hit_xp"]) * hits
+    # Slalom gates missed: XP off the hits part, never below the base.
+    if gates_missed > 0:
+        raw = max(min(raw, config.my_player_training_xp_base), raw - min(9, gates_missed) * cfg["gate_miss_xp"])
     raw = raw * {"recovery": cfg["recovery_xp_pct"], "intense": cfg["intense_xp_pct"]}.get(intensity, 100) // 100
     # 2D (set at the start, or fallen back to on the way) pays less.
     run_view = "2d" if view == "2d" or my_player_staff.routine_of(mp).get("view") == "2d" else "3d"
@@ -1236,7 +1239,7 @@ async def training_finish(
     view["training_xp"] = xp
     view["streak_reward"] = streak_reward
     view["training_report"] = {
-        "intensity": intensity, "view": run_view, "hits": hits, "xp": xp, "fresh_before": fresh_before,
+        "intensity": intensity, "view": run_view, "hits": hits, "gates_missed": gates_missed, "xp": xp, "fresh_before": fresh_before,
         "fresh_after": fresh_after, "micro_injury": micro,
         "streak": current_streak(mp, today), "peak": view["staff"]["peak"] if view.get("staff") else None,
     }

@@ -151,14 +151,14 @@ export default function TrainingGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const finish = async (all: boolean[]) => {
+  const finish = async (all: boolean[], gatesMissed = 0) => {
     setPhase("sending");
     // The server wants a plausible duration; three attempts normally take longer.
     const wait = 4500 - (Date.now() - startedAt.current);
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     try {
       // Fell back to 2D on the way: it counts (and pays) as 2D.
-      const next = await finishMyPlayerTraining(all.filter(Boolean).length, in3d ? undefined : "2d");
+      const next = await finishMyPlayerTraining(all.filter(Boolean).length, in3d ? undefined : "2d", gatesMissed);
       hapticNotify("success");
       setView(next);
       setPhase("done");
@@ -200,10 +200,10 @@ export default function TrainingGame({
           zonePct={zonePct}
           intensityLabel={INTENSITY_LABEL[intensity]}
           ball={ball}
-          onFinish={(all) => {
+          onFinish={(all, gatesMissed) => {
             const run = all.slice(0, shots);
             setResults(run);
-            void finish(run);
+            void finish(run, gatesMissed);
           }}
           onClose={onClose}
           onFallback={() => setIn3d(false)}

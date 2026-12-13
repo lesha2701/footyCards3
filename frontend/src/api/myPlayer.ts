@@ -428,8 +428,10 @@ export async function staffMassage(): Promise<MyPlayerView> {
   return data;
 }
 
-export async function finishMyPlayerTraining(hits: number, view?: MyPlayerTrainingView): Promise<MyPlayerView> {
-  const { data } = await api.post<MyPlayerView>("/my-player/training/finish", { hits, view });
+export async function finishMyPlayerTraining(
+  hits: number, view?: MyPlayerTrainingView, gatesMissed = 0,
+): Promise<MyPlayerView> {
+  const { data } = await api.post<MyPlayerView>("/my-player/training/finish", { hits, view, gates_missed: gatesMissed });
   return data;
 }
 
