@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { ballGeometry } from "@/components/freeKick3d/textures";
 import { haptic } from "@/lib/telegram";
 import { Act, BALL_R, GOAL_H, GOAL_HALF, dirOf, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_NINJA, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, HALF_W, How, Kick, Phase, SIDE, TICK, HZ, clamp, clockText, type MatchEvent, type MatchState, type Player, type Setup } from "@/lib/pigball/core";
-import { aimedMate, attacking, createMatch, doubleGoals, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
+import { aimedMate, attacking, createMatch, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
 
 import { Anim } from "./anim";
 import { jointAt, type Baked } from "./baked";
@@ -132,8 +132,6 @@ export type Hud = {
   replay?: boolean;
   /** Our super strike's charge, 0..1. */
   power: number;
-  /** «Золотой мяч»: the last seconds of normal time, a goal counts twice. */
-  double?: boolean;
   /** This match's little task, and whether it's done. */
   task?: { text: string; done: boolean } | null;
   /** Our man is a ninja: his super («Цепь») is there without the ball too. */
@@ -180,14 +178,13 @@ const AIM_RANGE = 20;
 const LINE_SLOW = 2.2;
 
 /** A little task for the match (`need` times): done, the super charges full. */
-type MatchTask = { k: "head" | "far" | "combo" | "tackle" | "barge" | "double" | "super"; text: string; need: number };
+type MatchTask = { k: "head" | "far" | "combo" | "tackle" | "barge" | "super"; text: string; need: number };
 const TASKS: MatchTask[] = [
   { k: "head", text: "Забей головой", need: 1 },
   { k: "far", text: "Забей издалека (12+ м)", need: 1 },
   { k: "combo", text: "Забей после финта или в одно касание", need: 1 },
   { k: "tackle", text: "Отбери мяч", need: 3 },
   { k: "barge", text: "Снеси соперника плечом", need: 1 },
-  { k: "double", text: "Забей в последние 10 секунд", need: 1 },
   { k: "super", text: "Забей суперударом", need: 1 },
 ];
 /** The commentator keeps quiet this long (ms) after a line. */
@@ -323,7 +320,6 @@ export class MatchGame {
   /** For the tasks: where our last shot was struck from (m from their line), the man whose combo it was. */
   private shotFrom = 0;
   private comboBy = -1;
-  private doubleSaid = false;
   private impactT = 1;
   private readonly ballShadow: THREE.Mesh;
   /** The wave's water over the pitch (the beach). */
@@ -932,10 +928,6 @@ export class MatchGame {
       if (this.hist.length > REPLAY_TICKS) this.hist.shift();
     }
     for (const e of s.ev) this.onEvent(e);
-    if (!this.doubleSaid && s.phase === Phase.Play && doubleGoals(s)) {
-      this.doubleSaid = true;
-      this.hooks.onMessage("Последние 10 секунд — гол за два!", true);
-    }
     for (let i = 0; i < PEOPLE; i++) this.anim.update(i, s.players[i], s, TICK);
     if (s.phase === Phase.FullTime && !this.ended && s.phaseT > 150) {
       this.ended = true;
@@ -1095,13 +1087,12 @@ export class MatchGame {
         this.stadium.cheer(e.team);
         if (ours) haptic("heavy");
         const how = e.how === How.Fish ? " Рыбкой!" : e.kind === Kick.Header ? " Головой!" : e.kind === Kick.Bicycle ? " Через себя!" : e.kind === Kick.Volley ? " С лёта!" : "";
-        this.hooks.onMessage((e.golden ? "Золотой гол!" : e.pts > 1 ? "ГОЛ ×2!" : "ГОЛ!") + how, true, true);
+        this.hooks.onMessage((e.golden ? "Золотой гол!" : "ГОЛ!") + how, true, true);
         this.shake = Math.max(this.shake, 0.4);
         if (ours) {
           if (e.kind === Kick.Header || e.how === How.Fish) this.taskHit("head");
           if (this.shotFrom >= 12 && !e.sup) this.taskHit("far");
           if (this.comboBy >= 0 && this.comboBy === e.p) this.taskHit("combo");
-          if (e.pts > 1) this.taskHit("double");
           if (e.sup) this.taskHit("super");
         }
         this.comboBy = -1; this.shotFrom = 0;
@@ -1370,7 +1361,6 @@ export class MatchGame {
       ended: s.phase === Phase.FullTime,
       replay: !!this.replay,
       power: s.power[this.me],
-      double: s.phase === Phase.Play && doubleGoals(s),
       task: this.task ? { text: this.task.text, done: this.taskDone } : null,
       chain: this.uid >= 0 && s.players[this.uid]?.breed === BREED_NINJA,
       bat: this.uid >= 0 && !!s.players[this.uid] && batter(s, s.players[this.uid]),

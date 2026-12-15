@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Act, BALL_R, GOAL_H, GROUND_ROLL, Kick, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, MATCH_SECONDS, NET_DEPTH, Phase, stepBall, type Ground, type MatchEvent, type MatchState } from "./core";
+import { Act, BALL_R, GOAL_H, GROUND_ROLL, Kick, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, stepBall, type Ground, type MatchEvent, type MatchState } from "./core";
 import { createMatch, stepMatch, type Input, type Press } from "./sim";
 import { CHAIN_FLY, CHAIN_PULL, FRIDGE_FALL } from "./extras";
 
@@ -562,21 +562,6 @@ describe("pigball match", () => {
     for (let i = 0; i < 40 && !combo; i++) { stepMatch(s, press(null)); combo = s.ev.find((e) => e.t === "combo"); }
     expect(combo).toMatchObject({ t: "combo", p: me.i, k: "feint" });
     expect(s.power[0]).toBeGreaterThan(0.15);
-  });
-
-  it("«Золотой мяч»: a goal in the last ten seconds counts twice, one earlier once", () => {
-    const score = (clock: number) => {
-      const s = live();
-      s.clock = clock;
-      // Their keeper out of the way: the point is the count, not the save.
-      Object.assign(s.players.find((q) => q.gk && q.team === 1)!, { x: HALF_L - 3, z: -6, vx: 0, vz: 0 });
-      Object.assign(s.ball, { x: HALF_L - 0.3, z: 0, y: BALL_R, owner: -1, held: -1, vx: 10, vz: 0, vy: 0 });
-      let goal: MatchEvent | undefined;
-      for (let i = 0; i < 20 && !goal; i++) { stepMatch(s, press(null)); goal = s.ev.find((e) => e.t === "goal"); }
-      return { goal, goals: s.teams[0].goals };
-    };
-    expect(score(MATCH_SECONDS - 5)).toMatchObject({ goal: { pts: 2 }, goals: 2 });
-    expect(score(20)).toMatchObject({ goal: { pts: 1 }, goals: 1 });
   });
 
   it("two of them racing for a loose ball side by side: now and then one is shouldered off his feet", () => {

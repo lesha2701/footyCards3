@@ -455,13 +455,6 @@ export function stepMatch(s: MatchState, input: Input | null, input1: Input | nu
   if (g !== 0) scoreGoal(s, g > 0 ? 0 : 1);
 }
 
-/** «Золотой мяч»: in the last seconds of normal time a goal counts twice (not in the golden-goal
- * extra time, which one goal ends anyway). */
-export const DOUBLE_LAST = 10;
-export function doubleGoals(s: MatchState): boolean {
-  return !s.golden && s.clock >= MATCH_SECONDS - DOUBLE_LAST && s.clock < MATCH_SECONDS;
-}
-
 function fullTime(s: MatchState) {
   s.phase = Phase.FullTime;
   s.phaseT = 0;
@@ -470,8 +463,7 @@ function fullTime(s: MatchState) {
 
 function scoreGoal(s: MatchState, team: 0 | 1) {
   const b = s.ball;
-  const pts = doubleGoals(s) ? 2 : 1;
-  s.teams[team].goals += pts;
+  s.teams[team].goals += 1;
   s.scored = team;
   const p = b.lastTeam === team ? b.last : -1;
   // Into the goal a fridge emptied: the bear's super, whoever put it in.
@@ -479,7 +471,7 @@ function scoreGoal(s: MatchState, team: 0 | 1) {
   const fridged = s.fridge !== null && s.fridge.team === team;
   const chained = s.chain !== null && s.chain.gk && s.chain.team === team;
   const sb = b.fire ? undefined : fridged ? BREED_BEAR : chained ? BREED_NINJA : undefined;
-  s.ev.push({ t: "goal", team, p, golden: s.golden, kind: b.kind, sup: b.fire || fridged || chained, how: b.how, pts, ...(sb !== undefined ? { sb } : {}) });
+  s.ev.push({ t: "goal", team, p, golden: s.golden, kind: b.kind, sup: b.fire || fridged || chained, how: b.how, ...(sb !== undefined ? { sb } : {}) });
   s.fridge = null;
   s.chain = null;
   s.phase = Phase.Goal;
