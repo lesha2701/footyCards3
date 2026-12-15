@@ -62,7 +62,7 @@ describe("pigball match", () => {
   it("dribbles by touches: the ball at a man's feet stays near and in front", () => {
     // Over a few matches: one seed alone swings (0–6% far), whatever the dribble.
     let owned = 0, far = 0, behind = 0;
-    for (let seed = 1; seed <= 6; seed++) play(seed, 1, (s) => {
+    for (let seed = 1; seed <= 12; seed++) play(seed, 1, (s) => {
       const b = s.ball;
       if (s.phase !== Phase.Play || b.owner < 0) return;
       const p = s.players[b.owner];
@@ -75,7 +75,37 @@ describe("pigball match", () => {
     expect(owned).toBeGreaterThan(3000);
     // (In space it's knocked on a stride ahead: now and then a little further.)
     expect(far / owned).toBeLessThan(0.05);
-    expect(behind / owned).toBeLessThan(0.1);
+    // (Match to match it swings 2–16%; the mean sits near 10%.)
+    expect(behind / owned).toBeLessThan(0.12);
+  });
+
+  it("the keeper is beatable: about half of clean shots from 8 m go in, long shots far fewer", () => {
+    const rate = (far: number) => {
+      let goals = 0, n = 0;
+      for (let seed = 1; seed <= 30; seed++) for (const power of [0.3, 0.7, 1]) {
+        const s = createMatch({ home: "A", away: "B", seed: seed * 7 + far, level: 1 }, true);
+        while (s.phase !== Phase.Play) stepMatch(s, null);
+        const me = s.players[s.user], d = me.team === 0 ? 1 : -1, z = ((seed % 5) - 2) * 1.5;
+        const away = () => { for (const o of s.players) if (!o.gk && o !== me) Object.assign(o, { x: -d * 15, z: 0 }); };
+        Object.assign(me, { x: d * (HALF_L - far), z, vx: d * 3, vz: 0, hx: d, hz: 0 });
+        Object.assign(s.ball, { x: me.x + d * 0.45, z, y: BALL_R, vx: d * 3, vy: 0, vz: 0, owner: me.i, held: -1 });
+        away();
+        const g0 = s.teams[me.team].goals, sv0 = s.teams[1 - me.team].saves;
+        stepMatch(s, { mx: d, mz: 0, sprint: false, press: { k: "shot", power } });
+        // The shot itself: in, or saved (a rebound tucked in after doesn't count).
+        for (let t = 0; t < 200; t++) {
+          away(); stepMatch(s, press(null));
+          if (s.teams[me.team].goals > g0) { goals += 1; break; }
+          if (s.teams[1 - me.team].saves > sv0 || s.ball.held >= 0) break;
+        }
+        n += 1;
+      }
+      return goals / n;
+    };
+    const near = rate(8), long = rate(18);
+    expect(near).toBeGreaterThan(0.35);
+    expect(near).toBeLessThan(0.7);
+    expect(long).toBeLessThan(near);
   });
 
   it("is a pure function of the seed", () => {

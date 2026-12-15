@@ -119,6 +119,8 @@ const GO_TICKS = 80;
 const GO_ON = 6;
 /** A dive's ball slower than this (m/s) is held, not turned away; he lies with it, then gets up. */
 const DIVE_HOLD = 14;
+/** A dive that's beaten: across his goal this slowly (m/s), against 5.2 for one that gets there. */
+const DIVE_SHORT = 2;
 const DIVE_HOLD_TICKS = 110;
 /** Harder than DIVE_HOLD, up to this, a dive holds it with a chance falling from DIVE_HOLD_CHANCE. */
 const DIVE_HOLD_MAX = 26;
@@ -1253,7 +1255,8 @@ function stepAct(s: MatchState, p: Player) {
       if (p.actT >= p.actLen) p.act = Act.None;
       return;
     case Act.Dive: {
-      const go = p.actT < 18 ? 5.2 : 0;
+      // A dive that's beaten goes short (late, the wrong foot): his body doesn't get there either.
+      const go = p.actT < 18 ? (p.diveGood ? 5.2 : DIVE_SHORT) : 0;
       p.vx = 0; p.vz = p.diveSide * go;
       p.z += p.vz * TICK;
       p.z = clamp(p.z, -GOAL_HALF - 1, GOAL_HALF + 1);
@@ -1505,7 +1508,9 @@ function keeper(s: MatchState, k: Player) {
         const off = zc - k.z;
         if (Math.abs(off) > 0.7 && Math.abs(off) < 0.7 + 4.2 * t + 0.6 && t < 0.5) {
           const v = len(b.vx, b.vz);
-          const chance = clamp(0.92 - (Math.abs(off) / 3.2) * 0.55 - Math.max(0, v - 16) * 0.025 + (s.skill[k.team] - 0.6) * 0.5 - (b.fire ? 0.35 : 0), 0.06, 0.92);
+          const chance = clamp(0.92 - (Math.abs(off) / 3.2) * 0.55 - Math.max(0, v - 16) * 0.025 + (s.skill[k.team] - 0.6) * 0.5 - (b.fire ? 0.35 : 0)
+            // A shot from far off: he's seen it all the way, he's set.
+            + Math.min(b.since / HZ, 0.6) * 0.9, 0.06, 0.92);
           k.act = Act.Dive; k.actT = 0; k.actLen = 46; k.diveSide = off > 0 ? 1 : -1; k.diveGood = rnd(s) < chance;
           return;
         }
