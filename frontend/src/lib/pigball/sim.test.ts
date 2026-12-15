@@ -93,6 +93,8 @@ describe("pigball match", () => {
     return s;
   };
   const press = (p: Press | null): Input => ({ mx: 0, mz: 0, sprint: false, press: p });
+  /** Kept off the boards (a run that ends at them isn't the point here). */
+  const clampX = (v: number) => Math.max(-8, Math.min(8, v));
 
   it("sprinting with it, his touches go further out in front than at a run (EA FC / PES)", () => {
     const lead = (sprint: boolean) => {
@@ -113,6 +115,28 @@ describe("pigball match", () => {
     const run = lead(false), sprint = lead(true);
     expect(sprint).toBeGreaterThan(run + 0.1);
     expect(sprint).toBeLessThan(1.8);
+  });
+
+  it("the human keeps it at his feet: running, sprinting, turning, pulling up — it neither runs off nor stays behind", () => {
+    const s = live();
+    const me = s.players[s.user];
+    // A course: on, sprint, a right angle, right round, pull up, off again (half a second each).
+    const legs: [number, number, boolean][] = [[1, 0, false], [1, 0, true], [0, 1, false], [0.7, -0.7, true], [-1, 0, false], [-1, 0, true], [0, 0, false], [0, -1, false], [1, 0, true], [-1, 0.2, false]];
+    let far = 0, lost = 0, n = 0;
+    for (const [mx, mz, sprint] of legs) {
+      for (let t = 0; t < 40; t++) {
+        for (const o of s.players) if (o.team === 1) Object.assign(o, { x: 40, z: 0, vx: 0, vz: 0 });
+        Object.assign(me, { x: clampX(me.x), z: Math.max(-5, Math.min(5, me.z)) });
+        stepMatch(s, { mx, mz, sprint, press: null });
+        if (me.act !== Act.None) continue;
+        if (s.ball.owner !== me.i) { lost += 1; continue; }
+        far = Math.max(far, Math.hypot(s.ball.x - me.x, s.ball.z - me.z));
+        n += 1;
+      }
+    }
+    expect(lost).toBe(0);
+    expect(n).toBeGreaterThan(300);
+    expect(far).toBeLessThan(1.6);
   });
 
   it("dribbles with both feet: turns hand the ball to the foot that made them (EA FC / PES)", () => {

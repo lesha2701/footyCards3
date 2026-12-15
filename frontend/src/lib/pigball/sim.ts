@@ -437,7 +437,7 @@ export function stepMatch(s: MatchState, input: Input | null, input1: Input | nu
   stepGas(s);
   playBall(s);
   for (const p of s.players) stride(p);
-  if (b.held < 0 && b.owner >= 0) footwork(s);
+  if (b.held < 0 && b.owner >= 0) { footwork(s); keepClose(s); }
   if (b.held >= 0) {
     const k = s.players[b.held];
     b.x = k.x + k.hx * 0.3; b.y = 1.05; b.z = k.z + k.hz * 0.3; b.vx = 0; b.vy = 0; b.vz = 0;
@@ -902,6 +902,29 @@ function footwork(s: MatchState) {
   touched(s, p);
   s.ev.push(cut ? { t: "touch", p: p.i, foot: p.foot, turn: toRight ? 1 : -1, sharp }
     : { t: "touch", p: p.i, foot: p.foot, knock: p.gait === Gait.Sprint && v < KNOCK_BELOW });
+}
+
+/** The human's man on the ball: the touches above play it, but it never gets away from him — run
+ * too far ahead by a touch (in space, sprinting) or left behind as he turns or pulls up, it's
+ * eased back to where his foot will meet it. Within the slack it rolls free (the touches show). */
+const KEEP_AT = [0.42, 0.55, 0.7, 1.0];
+const KEEP_SLACK = [0.12, 0.18, 0.28, 0.45];
+const KEEP_PULL = 9;
+function keepClose(s: MatchState) {
+  const b = s.ball, p = s.players[b.owner];
+  if (!p.human || p.gk || p.act !== Act.None || b.y > 0.45 || s.phase !== Phase.Play) return;
+  const v = len(p.vx, p.vz);
+  const wl = len(p.wantX, p.wantZ);
+  // The way he's going, or (setting off, turning) the way he wants to.
+  const ux = wl > 0.5 ? p.wantX / wl : v > 0.5 ? p.vx / v : p.hx, uz = wl > 0.5 ? p.wantZ / wl : v > 0.5 ? p.vz / v : p.hz;
+  const g = p.gait;
+  const tx = p.x + ux * KEEP_AT[g], tz = p.z + uz * KEEP_AT[g];
+  const ex = b.x - tx, ez = b.z - tz, e = len(ex, ez);
+  if (e <= KEEP_SLACK[g]) return;
+  // Only the part beyond the slack, back towards the spot, on top of his own pace.
+  const k = ((e - KEEP_SLACK[g]) / e) * KEEP_PULL;
+  b.vx = p.vx - ex * k; b.vz = p.vz - ez * k;
+  b.curl = 0;
 }
 
 function charge(s: MatchState, team: 0 | 1, k: number) {
