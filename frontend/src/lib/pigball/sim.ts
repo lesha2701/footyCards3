@@ -119,6 +119,10 @@ const GO_TICKS = 80;
 const GO_ON = 6;
 /** A dive's ball slower than this (m/s) is held, not turned away; he lies with it, then gets up. */
 const DIVE_HOLD = 14;
+/** Combos: a shot within this many ticks of a trick's end / of taking a team-mate's pass; the super's charge it earns. */
+const COMBO_FEINT = 45;
+const COMBO_ONETOUCH = 24;
+const COMBO_POWER = 0.2;
 /** A dive that's beaten: across his goal this slowly (m/s), against 5.2 for one that gets there. */
 const DIVE_SHORT = 2;
 const DIVE_HOLD_TICKS = 110;
@@ -265,7 +269,7 @@ export function createMatch(setup: Setup, human: boolean): MatchState {
       i, team, slot, gk: slot === 0, breed: setup.breeds?.[i] ?? BREED_PIG, x: 0, z: 0, vx: 0, vz: 0, hx: dirOf(team), hz: 0,
       act: Act.None, actT: 0, actLen: 0, kick: null, touchCool: 0, carry: 0, foot: 0, skip: 0, go: 0, goX: 0, goZ: 0,
       gait: 0, cyc: 0, cycPrev: 0, wantX: 0, wantZ: 0, wantV: 0,
-      tackleCool: 0, diveSide: 0, diveGood: false, slid: false, feintSide: 0, queue: 0, queuePass: false, queueX: 0, queueZ: 0, queuePower: 0, scissor: 0,
+      tackleCool: 0, diveSide: 0, diveGood: false, slid: false, feintSide: 0, queue: 0, queuePass: false, queueX: 0, queueZ: 0, queuePower: 0, scissor: 0, feintAt: -1, gotAt: -1,
       think: 0, human: false, sprint: false,
     });
   }
@@ -431,6 +435,7 @@ export function stepMatch(s: MatchState, input: Input | null, input1: Input | nu
     else outfield(s, p, chasers[p.team] === p.i);
   }
   collide(s);
+  jostle(s);
   stepTraps(s);
   stepFridge(s);
   stepChain(s);
@@ -450,6 +455,13 @@ export function stepMatch(s: MatchState, input: Input | null, input1: Input | nu
   if (g !== 0) scoreGoal(s, g > 0 ? 0 : 1);
 }
 
+/** «Золотой мяч»: in the last seconds of normal time a goal counts twice (not in the golden-goal
+ * extra time, which one goal ends anyway). */
+export const DOUBLE_LAST = 10;
+export function doubleGoals(s: MatchState): boolean {
+  return !s.golden && s.clock >= MATCH_SECONDS - DOUBLE_LAST && s.clock < MATCH_SECONDS;
+}
+
 function fullTime(s: MatchState) {
   s.phase = Phase.FullTime;
   s.phaseT = 0;
@@ -458,7 +470,8 @@ function fullTime(s: MatchState) {
 
 function scoreGoal(s: MatchState, team: 0 | 1) {
   const b = s.ball;
-  s.teams[team].goals += 1;
+  const pts = doubleGoals(s) ? 2 : 1;
+  s.teams[team].goals += pts;
   s.scored = team;
   const p = b.lastTeam === team ? b.last : -1;
   // Into the goal a fridge emptied: the bear's super, whoever put it in.
@@ -466,7 +479,7 @@ function scoreGoal(s: MatchState, team: 0 | 1) {
   const fridged = s.fridge !== null && s.fridge.team === team;
   const chained = s.chain !== null && s.chain.gk && s.chain.team === team;
   const sb = b.fire ? undefined : fridged ? BREED_BEAR : chained ? BREED_NINJA : undefined;
-  s.ev.push({ t: "goal", team, p, golden: s.golden, kind: b.kind, sup: b.fire || fridged || chained, how: b.how, ...(sb !== undefined ? { sb } : {}) });
+  s.ev.push({ t: "goal", team, p, golden: s.golden, kind: b.kind, sup: b.fire || fridged || chained, how: b.how, pts, ...(sb !== undefined ? { sb } : {}) });
   s.fridge = null;
   s.chain = null;
   s.phase = Phase.Goal;
@@ -690,7 +703,7 @@ function firstTouch(s: MatchState, p: Player) {
     touched(s, p);
     b.owner = p.i;
     p.touchCool = 14;
-    if (b.to >= 0 && s.players[b.to].team === p.team) { s.teams[p.team].passes += 1; charge(s, p.team, POWER_PASS); }
+    if (b.to >= 0 && s.players[b.to].team === p.team) { s.teams[p.team].passes += 1; charge(s, p.team, POWER_PASS); p.gotAt = s.tick; }
     b.to = -1;
     if (userOf(s, p.team) >= 0 && !p.gk) setUser(s, p.i);
     s.ev.push({ t: "trap", p: p.i, high: true });
@@ -723,7 +736,7 @@ function firstTouch(s: MatchState, p: Player) {
   touched(s, p);
   b.owner = p.i;
   p.touchCool = 6;
-  if (b.to >= 0 && s.players[b.to].team === p.team) { s.teams[p.team].passes += 1; charge(s, p.team, POWER_PASS); }
+  if (b.to >= 0 && s.players[b.to].team === p.team) { s.teams[p.team].passes += 1; charge(s, p.team, POWER_PASS); p.gotAt = s.tick; }
   b.to = -1;
   if (userOf(s, p.team) >= 0 && !p.gk) setUser(s, p.i);
   // The sway: to the side the ball goes off (across the ball's run).
@@ -929,6 +942,36 @@ function keepClose(s: MatchState) {
   b.curl = 0;
 }
 
+/** Two of them running for a loose ball side by side: shoulder to shoulder, and now and then one
+ * goes flying (the slower, or the lighter-footed by luck) — the ball's left to the other. */
+const JOSTLE_R = 0.85;
+const JOSTLE_PACE = 3.2;
+const JOSTLE_CHANCE = 0.05;
+function jostle(s: MatchState) {
+  const b = s.ball;
+  if (s.phase !== Phase.Play || b.owner >= 0 || b.held >= 0 || b.y > 0.8) return;
+  for (const p of s.players) {
+    if (p.gk || p.team !== 0 || p.act !== Act.None) continue;
+    const vp = len(p.vx, p.vz);
+    if (vp < JOSTLE_PACE || dist(p.x, p.z, b.x, b.z) > 3) continue;
+    for (const o of s.players) {
+      if (o.gk || o.team === p.team || o.act !== Act.None) continue;
+      const vo = len(o.vx, o.vz);
+      if (vo < JOSTLE_PACE || dist(o.x, o.z, b.x, b.z) > 3 || dist(p.x, p.z, o.x, o.z) > JOSTLE_R) continue;
+      // Both going the ball's way, not one into the other's back.
+      if ((p.vx * o.vx + p.vz * o.vz) / (vp * vo) < 0.3) continue;
+      if (rnd(s) > JOSTLE_CHANCE) continue;
+      const pFalls = rnd(s) < 0.5 + (vo - vp) * 0.15;
+      const down = pFalls ? p : o, up = pFalls ? o : p;
+      const sx = down.x - up.x, sz = down.z - up.z, sl = len(sx, sz) || 1;
+      down.vx = down.vx * 0.4 + (sx / sl) * 4; down.vz = down.vz * 0.4 + (sz / sl) * 4;
+      down.act = Act.Knocked; down.actT = 0; down.actLen = BARGE_DOWN; down.kick = null;
+      s.ev.push({ t: "barge", p: up.i, on: down.i, loose: true });
+      return;
+    }
+  }
+}
+
 function charge(s: MatchState, team: 0 | 1, k: number) {
   s.power[team] = Math.min(1, s.power[team] + k);
 }
@@ -1011,6 +1054,19 @@ function strike(s: MatchState, p: Player) {
     const t = clamp(0.4 + d * 0.04, 0.5, 1.2);
     speed = (d * 0.9) / t;
     vy = (BALL_R - b.y + (GRAVITY * t * t) / 2) / t;
+  }
+  // Combos: struck at goal straight out of a trick, or first time off a team-mate's pass — harder,
+  // and the super charges (a reward for playing it pretty, not only for hitting it).
+  if (toGoal && !k.sup && (k.kind === Kick.Shot || k.kind === Kick.Volley || k.kind === Kick.Header)) {
+    const combo = p.feintAt >= 0 && s.tick <= p.feintAt + COMBO_FEINT ? "feint"
+      : p.gotAt >= 0 && s.tick <= p.gotAt + COMBO_ONETOUCH ? "onetouch" : null;
+    if (combo) {
+      speed *= combo === "feint" ? 1.15 : 1.1;
+      if (Math.abs(vy) > 0) vy *= 0.97;
+      charge(s, p.team, COMBO_POWER);
+      s.ev.push({ t: "combo", p: p.i, k: combo });
+    }
+    p.feintAt = -1; p.gotAt = -1;
   }
   b.vx = ux * speed; b.vz = uz * speed; b.vy = vy;
   b.curl = 0; b.fire = false; b.dip = 0; b.zig = 0; b.hop = 0; b.dart = 0;
@@ -1378,6 +1434,7 @@ function stepAct(s: MatchState, p: Player) {
  * in his own half: «радуга» over him (side 0). */
 function startFeint(s: MatchState, p: Player, side: number) {
   p.act = Act.Feint; p.actT = 0; p.actLen = FEINT_LEN; p.feintSide = side; p.tackleCool = 80;
+  p.feintAt = s.tick + FEINT_LEN;
   if ((p.x * dirOf(p.team)) < -2) return;
   for (const o of s.players) {
     if (o.team === p.team || o.gk) continue;
@@ -1508,7 +1565,7 @@ function keeper(s: MatchState, k: Player) {
         const off = zc - k.z;
         if (Math.abs(off) > 0.7 && Math.abs(off) < 0.7 + 4.2 * t + 0.6 && t < 0.5) {
           const v = len(b.vx, b.vz);
-          const chance = clamp(0.92 - (Math.abs(off) / 3.2) * 0.55 - Math.max(0, v - 16) * 0.025 + (s.skill[k.team] - 0.6) * 0.5 - (b.fire ? 0.35 : 0)
+          const chance = clamp(0.92 - (Math.abs(off) / 2.6) * 0.68 - Math.max(0, v - 16) * 0.025 + (s.skill[k.team] - 0.6) * 0.5 - (b.fire ? 0.35 : 0)
             // A shot from far off: he's seen it all the way, he's set.
             + Math.min(b.since / HZ, 0.6) * 0.9, 0.06, 0.92);
           k.act = Act.Dive; k.actT = 0; k.actLen = 46; k.diveSide = off > 0 ? 1 : -1; k.diveGood = rnd(s) < chance;
@@ -2076,7 +2133,7 @@ function oneTouch(s: MatchState, p: Player) {
   b.x = p.x + (bx / bl) * at; b.z = p.z + (bz / bl) * at;
   b.owner = p.i; b.vx = p.vx; b.vz = p.vz; b.vy = 0; b.y = BALL_R; b.curl = 0; b.fire = false;
   touched(s, p);
-  if (b.to >= 0 && s.players[b.to].team === p.team) { s.teams[p.team].passes += 1; charge(s, p.team, POWER_PASS); }
+  if (b.to >= 0 && s.players[b.to].team === p.team) { s.teams[p.team].passes += 1; charge(s, p.team, POWER_PASS); p.gotAt = s.tick; }
   b.to = -1;
 }
 

@@ -4,7 +4,7 @@
  * slide); a kick's clip is started so its contact frame plays on the tick the
  * engine strikes the ball; nothing here moves him: the engine does. */
 import type { Moves, Strike } from "@/components/oneOnOne/moves";
-import { Act, BREED_NINJA, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_PENALDO, BREED_SHARK, BREED_WOLF, Gait, HZ, Kick, touchAt, type MatchEvent, type MatchState, type Player } from "@/lib/pigball/core";
+import { Act, BREED_NINJA, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_PENALDO, BREED_SHARK, BREED_WOLF, Gait, HZ, Kick, Phase, touchAt, type MatchEvent, type MatchState, type Player } from "@/lib/pigball/core";
 import { BAT_DOWN, ROUND_HIT, batter, punchHit } from "@/lib/pigball/extras";
 
 import { BAKE_FPS, CLIP_CONTACT, CLIP_SPAN, type Baked, type Pose } from "./baked";
@@ -185,7 +185,11 @@ export class Anim {
       const up = this.cur[i] === "gk_dive_hold_l" ? "gk_up_ball_l" : "gk_up_ball_r";
       if (this.has(up)) this.enter(i, up, false, 1.3, 0, FADE);
     }
-    if (this.busy[i] > 0 && act === Act.None) { /* the one-off plays on */ }
+    // Their keeper, beaten: head down, hands on hips, while they celebrate (up first, after a dive).
+    const beaten = s.phase === Phase.Goal && p.gk && s.scored >= 0 && p.team !== s.scored && s.phaseT > 25
+      && (act === Act.None || (act === Act.Stagger && p.actT >= p.actLen - 1)) && this.has("dejected");
+    if (beaten) { if (this.cur[i] !== "dejected") this.enter(i, "dejected", true, 1, 0, 0.35); }
+    else if (this.busy[i] > 0 && act === Act.None) { /* the one-off plays on */ }
     else if (act === Act.None || (act === Act.Hold && (this.loop[i] === 1 || this.t[i] >= this.duration(this.cur[i]) - FADE)) || (act === Act.Stagger && p.actLen <= 30) || (!this.loop[i] && this.t[i] >= this.duration(this.cur[i]) - FADE && act !== Act.Dive && act !== Act.Slide && !(act === Act.Stagger && LYING.has(this.cur[i])))) this.locomotion(i, p, s);
     this.t[i] += dt * this.rate[i];
     this.prevT[i] += dt * this.prevRate[i];

@@ -754,7 +754,7 @@ function boardTexture(arena: Arena) {
 
 /* ------------------------------------------------------------------ stadium */
 
-type Crowd = { update: (dt: number) => void; cheer: (team: 0 | 1) => void };
+type Crowd = { update: (dt: number) => void; cheer: (team: 0 | 1) => void; ooh: (team: 0 | 1) => void; wave: (team: 0 | 1 | -1) => void };
 
 /** The upper tier's fans, painted: rows of seats with round heads and shirts in both teams'
  * colours (pink and yellow, blue, a few in black), 4 m of deck per tile. */
@@ -952,25 +952,45 @@ function stands(group: THREE.Group, own: Own, people: boolean): Crowd {
 
   let t = 0;
   const jump: [number, number] = [0, 0];
+  // «У-у-у!»: a near thing — that side's fans up off their seats, hands to their heads, a moment.
+  const oohT: [number, number] = [0, 0];
+  // Way ahead: that side's fans do the wave round their stand (−1: nobody).
+  let waving: 0 | 1 | -1 = -1;
+  let still = true;
   return {
     cheer: (team) => { jump[team] = 3; },
+    ooh: (team) => { oohT[team] = 1.1; },
+    wave: (team) => { waving = team; },
     update: (dt) => {
       t += dt;
-      if (jump[0] <= 0 && jump[1] <= 0) {
+      if (jump[0] <= 0 && jump[1] <= 0 && oohT[0] <= 0 && oohT[1] <= 0 && waving < 0) {
         // The cheer just over: everyone back down, arms down (the arms-up torsos are hidden now).
-        if (!upMesh.visible) return;
+        if (still) return;
         for (let i = 0; i < fans.length; i++) place(i, 0, false);
         for (const im of crowd) im.instanceMatrix.needsUpdate = true;
         upMesh.visible = false;
+        still = true;
         return;
       }
+      still = false;
       upMesh.visible = true;
       for (let i = 0; i < fans.length; i++) {
-        const k = jump[fans[i].team];
-        place(i, k > 0 ? Math.abs(Math.sin(t * 9 + fans[i].ph)) * 0.38 * Math.min(1, k) : 0, k > 0);
+        const f = fans[i], k = jump[f.team], o = oohT[f.team];
+        if (k > 0) { place(i, Math.abs(Math.sin(t * 9 + f.ph)) * 0.38 * Math.min(1, k), true); continue; }
+        if (o > 0) { place(i, 0.22 * Math.min(1, o * 3), true); continue; }
+        if (waving === f.team) {
+          // A crest running along the stand: up with arms up as it passes, down after.
+          const w = Math.sin(t * 2.6 - (f.x + f.z) * 0.22);
+          place(i, w > 0.55 ? (w - 0.55) * 0.75 : 0, w > 0.7);
+          continue;
+        }
+        place(i, 0, false);
       }
       for (const im of crowd) im.instanceMatrix.needsUpdate = true;
-      for (const s of [0, 1] as const) if (jump[s] > 0) jump[s] = Math.max(0, jump[s] - dt);
+      for (const s of [0, 1] as const) {
+        if (jump[s] > 0) jump[s] = Math.max(0, jump[s] - dt);
+        if (oohT[s] > 0) oohT[s] = Math.max(0, oohT[s] - dt);
+      }
     },
   };
 }
@@ -981,6 +1001,10 @@ export type Stadium = {
   group: THREE.Group;
   light: Light;
   cheer: (team: 0 | 1) => void;
+  /** A near thing for `team` (a save, the post): its fans up, hands to heads. */
+  ooh: (team: 0 | 1) => void;
+  /** `team`'s fans do the wave (−1: stop). */
+  wave: (team: 0 | 1 | -1) => void;
   /** The ball went into this end's net, at this height and across position, this hard. */
   netHit: (end: 1 | -1, y: number, z: number, speed: number) => void;
   /** The ball hit the boards here: they wobble. */
@@ -1137,6 +1161,8 @@ export function makeStadium(arena: Arena = "beach", people = false): Stadium {
     group,
     light: LIGHT[arena],
     cheer: (team) => crowd?.cheer(team),
+    ooh: (team) => crowd?.ooh(team),
+    wave: (team) => crowd?.wave(team),
     netHit: (end, y, z, speed) => {
       const nt = nets[String(end)];
       nt.y = y; nt.z = end > 0 ? z : -z;

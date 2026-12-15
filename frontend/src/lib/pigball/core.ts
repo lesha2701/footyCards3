@@ -185,6 +185,9 @@ export type Player = {
   queuePower: number;
   /** «Ножницы»: the ball flicked up, he waits under it this many ticks more to strike it over his head. */
   scissor: number;
+  /** Combos: the tick his last trick ends, the tick a team-mate's pass reached him (−1: none). */
+  feintAt: number;
+  gotAt: number;
   /** The AI's next decision on the ball, in ticks. */
   think: number;
   /** The human tells him where to run: none of the AI's legs. */
@@ -266,9 +269,12 @@ export type MatchEvent =
   | { t: "net"; end: 1 | -1; y: number; z: number; speed: number }
   /** `kind` / `sup` / `how`: the last kick into the net (an overhead kick, a super strike, a diving header...). */
   /** `sb`: the breed the super goes to when it isn't the scorer's (into the goal the fridge emptied). */
-  | { t: "goal"; team: 0 | 1; p: number; golden: boolean; kind: Kick; sup: boolean; how: number; sb?: number }
+  /** `pts`: 2 for a goal in the last seconds of normal time («Золотой мяч»). */
+  | { t: "goal"; team: 0 | 1; p: number; golden: boolean; kind: Kick; sup: boolean; how: number; sb?: number; pts: number }
+  /** A strike after a trick (`feint`) or first time off a team-mate's pass (`onetouch`): harder, and it charges the super. */
+  | { t: "combo"; p: number; k: "feint" | "onetouch" }
   /** A tackle shrugged off: the man on the ball (`p`) shoulders the tackler (`on`) away. */
-  | { t: "barge"; p: number; on: number }
+  | { t: "barge"; p: number; on: number; loose?: boolean }
   | { t: "whistle"; n: number }
   | { t: "kickoff" }
   | { t: "super"; p: number; breed: number }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Act, BALL_R, GOAL_H, GROUND_ROLL, Kick, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, stepBall, type Ground, type MatchEvent, type MatchState } from "./core";
+import { Act, BALL_R, GOAL_H, GROUND_ROLL, Kick, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, MATCH_SECONDS, NET_DEPTH, Phase, stepBall, type Ground, type MatchEvent, type MatchState } from "./core";
 import { createMatch, stepMatch, type Input, type Press } from "./sim";
 import { CHAIN_FLY, CHAIN_PULL, FRIDGE_FALL } from "./extras";
 
@@ -18,16 +18,18 @@ const play = (seed: number, level = 1, each?: (s: MatchState) => void) => {
 describe("pigball match", () => {
   it("plays to the final whistle with goals, passes, tackles and saves", () => {
     let goals = 0, passes = 0, tackles = 0, saves = 0, shots = 0;
-    for (let seed = 1; seed <= 6; seed++) {
+    // (Twelve matches: six alone swing too much — 3 to 9 saves.)
+    for (let seed = 1; seed <= 12; seed++) {
       const s = play(seed);
       expect(s.phase).toBe(Phase.FullTime);
       for (const t of s.teams) { goals += t.goals; passes += t.passes; tackles += t.tackles; saves += t.saves; shots += t.shots; }
     }
     console.log({ goals, passes, tackles, saves, shots });
-    expect(goals).toBeGreaterThan(6);
-    expect(passes).toBeGreaterThan(40);
-    expect(tackles).toBeGreaterThan(6);
-    expect(saves).toBeGreaterThan(3);
+    expect(goals).toBeGreaterThan(12);
+    expect(passes).toBeGreaterThan(80);
+    expect(tackles).toBeGreaterThan(12);
+    // (Only the turned-away ones count: most good dives now hold it.)
+    expect(saves).toBeGreaterThan(2);
   });
 
   it("keeps the ball inside the boards (or the nets) and never lets it jump", () => {
@@ -544,6 +546,56 @@ describe("pigball match", () => {
     }
     expect(kicked).toBe(true);
     expect(s.ball.vx).toBeGreaterThan(12);
+  });
+
+  it("a shot straight out of a trick is a combo: harder, and it charges the super", () => {
+    const s = live();
+    const me = s.players[s.user];
+    for (const o of s.players) if (o.team === 1 && !o.gk) Object.assign(o, { x: -15, z: 0 });
+    Object.assign(me, { x: 6, z: 0, hx: 1, hz: 0, vx: 0, vz: 0 });
+    Object.assign(s.ball, { x: 6.4, z: 0, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: me.i, held: -1 });
+    s.power[0] = 0;
+    stepMatch(s, press({ k: "feint" }));
+    for (let i = 0; i < 40 && me.act === Act.Feint; i++) stepMatch(s, press(null));
+    let combo: MatchEvent | undefined;
+    stepMatch(s, { mx: 1, mz: 0, sprint: false, press: { k: "shot", power: 0.6 } });
+    for (let i = 0; i < 40 && !combo; i++) { stepMatch(s, press(null)); combo = s.ev.find((e) => e.t === "combo"); }
+    expect(combo).toMatchObject({ t: "combo", p: me.i, k: "feint" });
+    expect(s.power[0]).toBeGreaterThan(0.15);
+  });
+
+  it("«Золотой мяч»: a goal in the last ten seconds counts twice, one earlier once", () => {
+    const score = (clock: number) => {
+      const s = live();
+      s.clock = clock;
+      // Their keeper out of the way: the point is the count, not the save.
+      Object.assign(s.players.find((q) => q.gk && q.team === 1)!, { x: HALF_L - 3, z: -6, vx: 0, vz: 0 });
+      Object.assign(s.ball, { x: HALF_L - 0.3, z: 0, y: BALL_R, owner: -1, held: -1, vx: 10, vz: 0, vy: 0 });
+      let goal: MatchEvent | undefined;
+      for (let i = 0; i < 20 && !goal; i++) { stepMatch(s, press(null)); goal = s.ev.find((e) => e.t === "goal"); }
+      return { goal, goals: s.teams[0].goals };
+    };
+    expect(score(MATCH_SECONDS - 5)).toMatchObject({ goal: { pts: 2 }, goals: 2 });
+    expect(score(20)).toMatchObject({ goal: { pts: 1 }, goals: 1 });
+  });
+
+  it("two of them racing for a loose ball side by side: now and then one is shouldered off his feet", () => {
+    let barges = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = createMatch({ home: "A", away: "B", seed, level: 1 }, false);
+      while (s.phase !== Phase.Play) stepMatch(s, null);
+      const a = s.players.find((q) => q.team === 0 && !q.gk)!, b = s.players.find((q) => q.team === 1 && !q.gk)!;
+      for (const o of s.players) if (!o.gk && o !== a && o !== b) Object.assign(o, { x: o.team === 0 ? -14 : 14, z: 7 });
+      Object.assign(a, { x: 0, z: 0.3, vx: 5, vz: 0, hx: 1, hz: 0 });
+      Object.assign(b, { x: 0, z: -0.3, vx: 5, vz: 0, hx: 1, hz: 0 });
+      Object.assign(s.ball, { x: 3, z: 0, y: BALL_R, vx: 3, vy: 0, vz: 0, owner: -1, held: -1 });
+      for (let i = 0; i < 30; i++) {
+        stepMatch(s, null);
+        if (s.ev.some((e) => e.t === "barge" && e.loose)) { barges += 1; break; }
+      }
+    }
+    expect(barges).toBeGreaterThan(2);
+    expect(barges).toBeLessThan(20);
   });
 
   it("does a trick on the ball and keeps it", () => {

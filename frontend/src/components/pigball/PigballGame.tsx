@@ -714,6 +714,21 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
           </div>
         )}
         {hud && HUD_SKIN !== "classic" && <Scoreboard g0={hud.g0} g1={hud.g1} clock={hud.clock} labels={labels} />}
+        {hud && stage === "play" && !hud.replay && (hud.double || hud.task) && (
+          <div style={{ position: "absolute", top: 40, left: "50%", transform: "translateX(-50%)", display: "flex", gap: 6, alignItems: "center", pointerEvents: "none", whiteSpace: "nowrap" }}>
+            {hud.double && (
+              <span style={{ padding: "2px 9px", borderRadius: 999, background: "linear-gradient(90deg,#ffb300,#ff5d6c)", color: "#fff", fontWeight: 900, fontSize: 12, letterSpacing: 0.5,
+                boxShadow: "0 0 10px rgba(255,179,0,.7)", animation: "pigx2 .6s ease-in-out infinite alternate" }}>⚽ ГОЛ ×2</span>
+            )}
+            {hud.task && (
+              <span style={{ padding: "2px 9px", borderRadius: 999, fontSize: 11, fontWeight: 800,
+                background: hud.task.done ? "rgba(40,170,90,.85)" : "rgba(10,20,40,.55)", color: hud.task.done ? "#fff" : "#ffe14d" }}>
+                {hud.task.done ? "✓ " : "🎯 "}{hud.task.text}
+              </span>
+            )}
+            <style>{"@keyframes pigx2{from{transform:scale(1)}to{transform:scale(1.12)}}"}</style>
+          </div>
+        )}
         {hud?.replay && stage === "play" && (
           <button type="button" onPointerDown={() => gameRef.current?.skipReplay()} style={{ position: "absolute", inset: 0, border: 0, background: "transparent", padding: 0, zIndex: 5 }} aria-label="Пропустить повтор">
             <span style={{ position: "absolute", top: 40, left: 12, padding: "4px 10px", borderRadius: 8, background: "rgba(214,40,58,.85)", color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: 1 }}>⏪ ПОВТОР</span>
@@ -730,7 +745,8 @@ export default function PigballGame({ onExit, demo = false, auto = false, flat =
             // The goal big in the middle; the other shouts (a super, an empty goal, a kick) low and blue, off the play.
             ...(message.goal ? { top: "28%", padding: "8px 22px", background: "linear-gradient(90deg, #ff5c8a, #ff9f1c)", fontWeight: 900, fontSize: 26 }
               : message.big ? { bottom: 34, left: "40%", padding: "5px 16px", background: "linear-gradient(90deg, #1e6fd9, #33c3f0)", fontWeight: 900, fontSize: 17 }
-              : { top: 40, padding: "4px 12px", background: "rgba(10,30,50,.6)", fontWeight: 600, fontSize: 13 }), textShadow: message.big ? "0 2px 0 rgba(0,0,0,.25)" : undefined }}>
+              // (Under the task / «×2» line when it's up.)
+              : { top: hud && (hud.task || hud.double) ? 66 : 40, padding: "4px 12px", background: "rgba(10,30,50,.6)", fontWeight: 600, fontSize: 13 }), textShadow: message.big ? "0 2px 0 rgba(0,0,0,.25)" : undefined }}>
             {message.text}
           </div>
         )}
