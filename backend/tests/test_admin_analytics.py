@@ -210,3 +210,50 @@ async def test_mode_stats_reads_every_mode_by_day(db_session):
     await db_session.commit()
     modes = await mode_stats.days_by_mode(db_session, TODAY)
     assert modes["21: Добавленное время"][user.id] == {TODAY}
+
+
+async def test_the_first_request_of_the_day_keeps_the_telegram_platform(client, db_session, bot_token):
+    headers = {**telegram_headers(850011, bot_token), "X-Tg-Platform": "android"}
+    assert (await client.post(f"{API}/auth/session", headers=headers)).status_code == 200
+    user = (await db_session.execute(select(User).where(User.telegram_id == 850011))).scalar_one()
+    row = (await db_session.execute(select(UserDailyActivity).where(UserDailyActivity.user_id == user.id))).scalar_one()
+    assert row.platform == "android"
+    # A made-up value is only an analytics label: anything odd is dropped.
+    headers = {**telegram_headers(850012, bot_token), "X-Tg-Platform": "<script>"}
+    assert (await client.post(f"{API}/auth/session", headers=headers)).status_code == 200
+    user = (await db_session.execute(select(User).where(User.telegram_id == 850012))).scalar_one()
+    row = (await db_session.execute(select(UserDailyActivity).where(UserDailyActivity.user_id == user.id))).scalar_one()
+    assert row.platform is None
+
+
+async def test_devices_count_each_player_once_by_his_usual_platform(db_session):
+    phone = await _user(db_session, 850401, TODAY - timedelta(days=5))
+    pc = await _user(db_session, 850402, TODAY - timedelta(days=5))
+    both = await _user(db_session, 850403, TODAY - timedelta(days=5))
+    old = await _user(db_session, 850404, TODAY - timedelta(days=5))
+    for d in (TODAY, TODAY - timedelta(days=1)):
+        db_session.add(UserDailyActivity(user_id=phone.id, day=d, platform="ios"))
+        db_session.add(UserDailyActivity(user_id=pc.id, day=d, platform="tdesktop"))
+    # Mostly a phone, once from the desktop: counted on the phone, and as «several».
+    for d, p in ((TODAY, "android"), (TODAY - timedelta(days=1), "android"), (TODAY - timedelta(days=2), "tdesktop")):
+        db_session.add(UserDailyActivity(user_id=both.id, day=d, platform=p))
+    db_session.add(UserDailyActivity(user_id=old.id, day=TODAY))  # before the platform was recorded
+    db_session.add(GameSession(user_id=pc.id, game_type=GameType.memory_sequence, status=GameSessionStatus.won, created_at=at(TODAY)))
+    db_session.add(GameSession(user_id=phone.id, game_type=GameType.memory_sequence, status=GameSessionStatus.won, created_at=at(TODAY)))
+    await db_session.commit()
+
+    d = (await analytics_report(db_session, 7, today=TODAY))["devices"]
+    assert d["known_players"] == 3 and d["unknown_players"] == 1 and d["several"] == 1
+    groups = {g["key"]: g for g in d["groups"]}
+    assert groups["phone"]["players"] == 2 and groups["pc"]["players"] == 1
+    assert groups["phone"]["share"] == round(2 / 3, 3)
+    platforms = {p["label"]: p["players"] for p in d["platforms"]}
+    assert platforms == {"Android": 1, "iPhone / iPad": 1, "Telegram Desktop": 1}
+    memory = next(m for m in d["modes"] if m["label"] == "Memory Sequence")
+    assert memory["players"] == 2 and memory["phone"] == 0.5 and memory["pc"] == 0.5
+
+
+async def test_analytics_endpoint_returns_devices(client, bot_token):
+    resp = await client.get(f"{API}/admin/dashboard/analytics?days=7", headers=await _admin_auth(client, bot_token))
+    assert resp.status_code == 200
+    assert {"known_players", "groups", "platforms", "modes"} <= set(resp.json()["devices"])

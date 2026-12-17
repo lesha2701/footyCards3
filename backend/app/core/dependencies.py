@@ -34,7 +34,7 @@ def clean_source(value: Optional[str]) -> Optional[str]:
 
 async def _get_or_create_user(
     db: AsyncSession, tg_user: TelegramUser, referral_code: Optional[str] = None,
-    start_source: Optional[str] = None,
+    start_source: Optional[str] = None, platform: Optional[str] = None,
 ) -> User:
     result = await db.execute(select(User).where(User.telegram_id == tg_user.id))
     user = result.scalar_one_or_none()
@@ -102,7 +102,7 @@ async def _get_or_create_user(
 
                         await notify_joined(db, referrer, user)
 
-            await record_daily_activity(db, user.id, local_today())
+            await record_daily_activity(db, user.id, local_today(), platform)
             await db.commit()
             await db.refresh(user)
             return user
@@ -148,7 +148,7 @@ async def _get_or_create_user(
 
         await note_streak_change(db, user, old_streak, previous_day, today)
         # Same once-a-day trigger feeds the analytics activity history.
-        await record_daily_activity(db, user.id, today)
+        await record_daily_activity(db, user.id, today, platform)
         changed = True
 
     # Everything reading last_seen_at works in days, so it is written at most
@@ -236,6 +236,7 @@ async def get_current_user(
     x_dev_mode: Optional[str] = Header(default=None, alias="X-Dev-Mode"),
     x_referral_code: Optional[str] = Header(default=None, alias="X-Referral-Code"),
     x_start_source: Optional[str] = Header(default=None, alias="X-Start-Source"),
+    x_tg_platform: Optional[str] = Header(default=None, alias="X-Tg-Platform"),
 ) -> User:
     if x_telegram_init_data:
         try:
@@ -253,7 +254,8 @@ async def get_current_user(
     else:
         raise UnauthorizedError("Missing Telegram init data")
 
-    user = await _get_or_create_user(db, tg_user, referral_code=x_referral_code, start_source=x_start_source)
+    user = await _get_or_create_user(db, tg_user, referral_code=x_referral_code, start_source=x_start_source,
+                                     platform=x_tg_platform)
     if user.is_banned:
         raise ForbiddenError("This account has been banned")
     from app.services import anti_bot_service

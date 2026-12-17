@@ -2,7 +2,7 @@ import axios, { AxiosError } from "axios";
 
 import { useAuthStore } from "@/store/authStore";
 import { friendlyMessage } from "@/lib/friendlyErrors";
-import { getRawInitData, isInsideTelegram } from "@/lib/telegram";
+import { getRawInitData, getTelegramWebApp, isInsideTelegram } from "@/lib/telegram";
 import type { ApiError } from "@/types";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000/api/v1";
@@ -23,6 +23,9 @@ export function apiUrl(path: string): string {
 api.interceptors.request.use((config) => {
   if (isInsideTelegram()) {
     config.headers.set("X-Telegram-Init-Data", getRawInitData());
+    // The admin's «Устройства»: the server keeps the platform of the day's first request.
+    const platform = getTelegramWebApp()?.platform;
+    if (platform) config.headers.set("X-Tg-Platform", platform);
   } else {
     config.headers.set("X-Dev-Mode", "true");
   }

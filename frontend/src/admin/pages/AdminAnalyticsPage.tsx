@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
-import { fetchAnalyticsReport, type AnalyticsReport, type DayCount } from "@/admin/api";
+import { fetchAnalyticsReport, type AnalyticsReport, type DayCount, type DeviceGroup } from "@/admin/api";
 
 const PERIODS = [7, 30, 90];
 
@@ -52,6 +52,7 @@ export default function AdminAnalyticsPage() {
           <ActivitySection data={data} />
           <RetentionSection data={data} />
           <FunnelSection data={data} />
+          <DevicesSection data={data} />
           <ModesSection data={data} />
           <SectionTimeSection data={data} />
           <MonetizationSection data={data} />
@@ -250,6 +251,73 @@ const SECTION_LABELS: Record<string, string> = {
   "play/fut-draft": "FUT Draft",
   other: "Другое",
 };
+
+const DEVICE_COLOR: Record<DeviceGroup, string> = {
+  phone: "bg-emerald-400", pc: "bg-sky-400", web: "bg-violet-400", other: "bg-slate-500",
+};
+const DEVICE_EMOJI: Record<DeviceGroup, string> = { phone: "📱", pc: "💻", web: "🌐", other: "❔" };
+
+function DevicesSection({ data }: { data: AnalyticsReport }) {
+  const d = data.devices;
+  if (!d) return null;
+  const groups = d.groups.filter((g) => g.players > 0);
+  return (
+    <section className="rounded-2xl border border-white/5 bg-bg-surface p-4" data-testid="admin-devices">
+      <p className="font-display text-base font-bold">Устройства</p>
+      <p className="mb-3 text-xs text-slate-400">
+        На чём играют за {data.days} дн. Каждый игрок считается один раз — по платформе, с которой заходил чаще.
+        Платформу сообщает Telegram, учёт идёт с момента запуска
+        {d.unknown_players > 0 ? ` — у ${players(d.unknown_players)} она ещё неизвестна.` : "."}
+        {d.several > 0 && ` С разных типов устройств заходят ${players(d.several)}.`}
+      </p>
+      {d.known_players === 0 ? (
+        <p className="text-sm text-slate-400">Данных пока нет — появятся с первыми заходами после обновления.</p>
+      ) : (
+        <>
+          <div className="mb-3 flex h-3 overflow-hidden rounded-full bg-white/5">
+            {groups.map((g) => (
+              <div key={g.key} className={DEVICE_COLOR[g.key]} style={{ width: `${(g.share ?? 0) * 100}%` }} title={g.label} />
+            ))}
+          </div>
+          <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {d.groups.filter((g) => g.key !== "other" || g.players > 0).map((g) => (
+              <Stat key={g.key} label={`${DEVICE_EMOJI[g.key]} ${g.label}`} value={`${Math.round((g.share ?? 0) * 100)}%`} hint={players(g.players)} />
+            ))}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {d.platforms.map((p) => (
+              <div key={p.label} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-sm">
+                <span className="truncate text-slate-300">{DEVICE_EMOJI[p.group]} {p.label}</span>
+                <span className="font-mono text-xs text-slate-400">{pct(p.share)} · {players(p.players)}</span>
+              </div>
+            ))}
+          </div>
+          {d.modes.length > 0 && (
+            <div className="mt-4">
+              <p className="mb-1 text-sm font-semibold text-slate-200">Режимы по устройствам</p>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-3 gap-y-1 text-xs">
+                <span className="text-slate-500">Режим · игроков</span>
+                <span className="text-right">📱</span>
+                <span className="text-right">💻</span>
+                <span className="text-right">🌐</span>
+                {d.modes.map((m) => (
+                  <Fragment key={m.label}>
+                    <span className="truncate border-t border-white/5 pt-1 text-slate-300">
+                      {m.label} <span className="text-slate-500">· {m.players}</span>
+                    </span>
+                    <span className="border-t border-white/5 pt-1 text-right font-mono text-slate-300">{Math.round(m.phone * 100)}%</span>
+                    <span className="border-t border-white/5 pt-1 text-right font-mono text-slate-300">{Math.round(m.pc * 100)}%</span>
+                    <span className="border-t border-white/5 pt-1 text-right font-mono text-slate-300">{Math.round(m.web * 100)}%</span>
+                  </Fragment>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 function hours(seconds: number): string {
   const h = seconds / 3600;

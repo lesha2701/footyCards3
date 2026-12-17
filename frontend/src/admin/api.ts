@@ -151,6 +151,20 @@ export interface AnalyticsReport {
     rows: SuspiciousTradeRow[];
   };
   section_time: { section: string; players: number; seconds: number; minutes_per_player_day: number }[];
+  devices?: DevicesReport;
+}
+
+export type DeviceGroup = "phone" | "pc" | "web" | "other";
+
+/** Players by Telegram platform (each once, on the platform of most of his days). */
+export interface DevicesReport {
+  known_players: number;
+  unknown_players: number;
+  /** Played on more than one kind of device in the window. */
+  several: number;
+  groups: { key: DeviceGroup; label: string; players: number; share: number | null }[];
+  platforms: { label: string; group: DeviceGroup; players: number; share: number | null }[];
+  modes: ({ label: string; players: number } & Record<DeviceGroup, number>)[];
 }
 
 export interface SuspiciousTradeRow {

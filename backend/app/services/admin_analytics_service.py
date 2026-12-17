@@ -257,8 +257,10 @@ async def _retention(db: AsyncSession, days: int, today: date) -> dict:
 # --- Modes -------------------------------------------------------------------------
 
 
-async def _modes(db: AsyncSession, since: datetime) -> list[dict]:
+async def _modes(db: AsyncSession, since: datetime, sets: Optional[dict[str, set]] = None) -> list[dict]:
+    """`sets`, when given, gets every mode's players (label → user ids) for «Устройства»."""
     rows: list[dict] = []
+    sets = sets if sets is not None else {}
     for src in MODE_SOURCES:
         game_col = src.game_key if src.game_key is not None else None
         games_q = select(func.count(distinct(game_col)) if game_col is not None else func.count()).select_from(src.model)
@@ -266,8 +268,9 @@ async def _modes(db: AsyncSession, since: datetime) -> list[dict]:
             games_q = games_q.join(*src.join)
         games = int((await db.execute(games_q.where(src.ts >= since))).scalar_one())
         players_sub = union_all(*[_source_select(src, col, since) for col in src.user_cols]).subquery()
-        players = int((await db.execute(select(func.count(distinct(players_sub.c.uid))))).scalar_one())
-        rows.append({"key": src.key, "label": src.label, "games": games, "players": players})
+        uids = {uid for (uid,) in (await db.execute(select(distinct(players_sub.c.uid)))) if uid is not None}
+        sets[src.label] = uids
+        rows.append({"key": src.key, "label": src.label, "games": games, "players": len(uids)})
 
     # Solo mini-games share one table, split by game type; several club
     # game types share one label, so players are de-duplicated per label.
@@ -291,9 +294,87 @@ async def _modes(db: AsyncSession, since: datetime) -> list[dict]:
         players_by_label[GAME_TYPE_LABELS.get(value, value)].add(uid)
     for label, entry in by_label.items():
         entry["players"] = len(players_by_label[label])
+        sets[label] = players_by_label[label]
     rows.extend(by_label.values())
 
     return sorted(rows, key=lambda r: (-r["players"], -r["games"], r["label"]))
+
+
+# --- Devices -----------------------------------------------------------------------
+
+# Telegram.WebApp.platform → (label, group). Unknown values keep their own row.
+PLATFORMS: dict[str, tuple[str, str]] = {
+    "android": ("Android", "phone"),
+    "android_x": ("Android (Telegram X)", "phone"),
+    "ios": ("iPhone / iPad", "phone"),
+    "tdesktop": ("Telegram Desktop", "pc"),
+    "macos": ("Telegram для Mac", "pc"),
+    "unigram": ("Unigram", "pc"),
+    "weba": ("Веб-Telegram", "web"),
+    "webk": ("Веб-Telegram", "web"),
+    "web": ("Веб-Telegram", "web"),
+}
+GROUP_LABELS = {"phone": "Телефон", "pc": "Компьютер", "web": "Браузер", "other": "Другое"}
+
+
+def platform_label(code: str) -> tuple[str, str]:
+    return PLATFORMS.get(code, (code, "other"))
+
+
+async def _devices(db: AsyncSession, days: int, today: date, mode_sets: dict[str, set]) -> dict:
+    """Players by the Telegram platform they play on: each player counts once,
+    on the platform of most of his days in the window (a tie → the latest).
+    Days with no platform (before it was recorded) are left out."""
+    first_day, _since = _window(days, today)
+    rows = (await db.execute(
+        select(UserDailyActivity.user_id, UserDailyActivity.platform, func.count(), func.max(UserDailyActivity.day))
+        .where(UserDailyActivity.day >= first_day, UserDailyActivity.day <= today, UserDailyActivity.platform.is_not(None))
+        .group_by(UserDailyActivity.user_id, UserDailyActivity.platform)
+    )).all()
+    best: dict[int, tuple[int, date, str]] = {}
+    multi: dict[int, set] = defaultdict(set)
+    for uid, code, n, last in rows:
+        multi[uid].add(platform_label(code)[1])
+        key = (int(n), _as_date(last), code)
+        if uid not in best or key[:2] > best[uid][:2]:
+            best[uid] = key
+    primary = {uid: v[2] for uid, v in best.items()}
+    known = len(primary)
+    by_label: dict[str, dict] = {}
+    for code in primary.values():
+        label, group = platform_label(code)
+        entry = by_label.setdefault(label, {"label": label, "group": group, "players": 0})
+        entry["players"] += 1
+    platforms = sorted(by_label.values(), key=lambda r: (-r["players"], r["label"]))
+    for r in platforms:
+        r["share"] = round(r["players"] / known, 3) if known else None
+    groups: dict[str, int] = defaultdict(int)
+    for code in primary.values():
+        groups[platform_label(code)[1]] += 1
+    active = int((await db.execute(
+        select(func.count(distinct(UserDailyActivity.user_id)))
+        .where(UserDailyActivity.day >= first_day, UserDailyActivity.day <= today)
+    )).scalar_one())
+    modes = []
+    for label, uids in mode_sets.items():
+        mine = [primary[u] for u in uids if u in primary]
+        if not mine:
+            continue
+        g: dict[str, int] = defaultdict(int)
+        for code in mine:
+            g[platform_label(code)[1]] += 1
+        modes.append({"label": label, "players": len(mine),
+                      **{k: round(g.get(k, 0) / len(mine), 3) for k in GROUP_LABELS}})
+    modes.sort(key=lambda r: (-r["players"], r["label"]))
+    return {
+        "known_players": known,
+        "unknown_players": max(0, active - known),
+        "several": sum(1 for s in multi.values() if len(s) > 1),
+        "groups": [{"key": k, "label": GROUP_LABELS[k], "players": groups.get(k, 0),
+                    "share": round(groups.get(k, 0) / known, 3) if known else None} for k in GROUP_LABELS],
+        "platforms": platforms,
+        "modes": modes,
+    }
 
 
 # --- Funnel ------------------------------------------------------------------------
@@ -509,12 +590,14 @@ async def analytics_report(db: AsyncSession, days: int, today: Optional[date] = 
     today = today or local_today()
     _first, since = _window(days, today)
     activity = await _activity(db, days, today)
+    mode_sets: dict[str, set] = {}
     return {
         "days": days,
         "today": today.isoformat(),
         "activity": activity,
         "retention": await _retention(db, days, today),
-        "modes": await _modes(db, since),
+        "modes": await _modes(db, since, mode_sets),
+        "devices": await _devices(db, days, today, mode_sets),
         "funnel": await _funnel(db, days, today),
         "monetization": await _monetization(db, days, today, activity["active_in_period"]),
         "suspicious_trades": await _suspicious_trades(db, since),

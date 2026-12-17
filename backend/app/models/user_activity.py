@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Optional
 
 from sqlalchemy import Date, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -23,6 +24,10 @@ class UserDailyActivity(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
+    # Telegram.WebApp.platform of the day's first request (android, ios,
+    # tdesktop, macos, weba, …; `activity_service.clean_platform`) — the
+    # admin's «Устройства» report. None for days before migration 0393.
+    platform: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
 
     __table_args__ = (Index("ix_user_daily_activity_day", "day"),)
 

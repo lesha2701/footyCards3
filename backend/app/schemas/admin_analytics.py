@@ -101,6 +101,38 @@ class SectionTimeRowOut(BaseModel):
     minutes_per_player_day: float
 
 
+class DeviceGroupOut(BaseModel):
+    key: str
+    label: str
+    players: int
+    share: Optional[float] = None
+
+
+class DevicePlatformOut(BaseModel):
+    label: str
+    group: str
+    players: int
+    share: Optional[float] = None
+
+
+class DeviceModeOut(BaseModel):
+    label: str
+    players: int
+    phone: float
+    pc: float
+    web: float
+    other: float
+
+
+class DevicesOut(BaseModel):
+    known_players: int
+    unknown_players: int
+    several: int
+    groups: list[DeviceGroupOut]
+    platforms: list[DevicePlatformOut]
+    modes: list[DeviceModeOut]
+
+
 class AnalyticsReportOut(BaseModel):
     days: int
     today: str
@@ -111,3 +143,4 @@ class AnalyticsReportOut(BaseModel):
     monetization: MonetizationOut
     suspicious_trades: SuspiciousTradesOut
     section_time: list[SectionTimeRowOut] = []
+    devices: Optional[DevicesOut] = None
