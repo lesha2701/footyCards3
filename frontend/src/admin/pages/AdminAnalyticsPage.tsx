@@ -332,24 +332,36 @@ function SectionTimeSection({ data }: { data: AnalyticsReport }) {
     <section className="rounded-2xl border border-white/5 bg-bg-surface p-4">
       <p className="font-display text-base font-bold">Где проводят время</p>
       <p className="mb-3 text-xs text-slate-400">
-        Активное время за {data.days} дн.: экран открыт и игрок что-то делал в последние полторы минуты. «Мин/день» —
-        сколько в среднем проводит игрок в разделе в день, когда в него заходит. Считается с момента запуска учёта.
+        Активное время за {data.days} дн.: экран открыт и игрок что-то делал в последние полторы минуты. Считается с
+        момента запуска учёта.
       </p>
       {rows.length === 0 ? (
         <p className="text-sm text-slate-400">Данных пока нет</p>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-3">
           {rows.map((r) => (
-            <div key={r.section} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-sm">
-              <span className="truncate text-slate-300">
-                {SECTION_LABELS[r.section] ?? r.section}{" "}
-                <span className="text-xs text-slate-500">· {pct(r.seconds / total)}</span>
-              </span>
-              <span className="font-mono text-xs text-slate-400">
-                {hours(r.seconds)} · {players(r.players)} · {r.minutes_per_player_day} мин/день
-              </span>
-              <div className="col-span-2 h-1.5 overflow-hidden rounded-full bg-white/5">
+            <div key={r.section} className="text-sm">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="min-w-0 break-words font-semibold text-slate-200">
+                  {SECTION_LABELS[r.section] ?? r.section}
+                </span>
+                <span className="shrink-0 text-xs text-slate-400"><b className="font-mono font-normal text-sky-300">{pct(r.seconds / total)}</b> всего времени</span>
+              </div>
+              <div className="my-1 h-1.5 overflow-hidden rounded-full bg-white/5">
                 <div className="h-full rounded-full bg-sky-400/70" style={{ width: `${(r.seconds / max) * 100}%` }} />
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-caption leading-tight text-slate-400">
+                <span>
+                  <b className="block font-mono text-xs font-normal text-slate-200">{hours(r.seconds)}</b>всего
+                </span>
+                <span>
+                  <b className="block font-mono text-xs font-normal text-slate-200">{r.players}</b>
+                  {plural(r.players, ["игрок", "игрока", "игроков"])}
+                </span>
+                <span>
+                  <b className="block font-mono text-xs font-normal text-slate-200">{r.minutes_per_player_day} мин</b>
+                  в день на игрока
+                </span>
               </div>
             </div>
           ))}
