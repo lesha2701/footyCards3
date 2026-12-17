@@ -55,9 +55,12 @@ services:
     # gunicorn + uvicorn workers: each worker is replaced after ~4000
     # requests (jittered, so they don't all restart at once) — a long-lived
     # worker grew from ~0.5 to ~1 GB and pushed the server into swap.
+    # [::] is a dual-stack socket (IPv4 too): the network has IPv6, so nginx
+    # gets both addresses for `backend`; with 0.0.0.0 every IPv6 try was
+    # refused and retried on IPv4 — an error-log line for half the requests.
     command: [
       "gunicorn", "app.main:app", "-k", "uvicorn_worker.UvicornWorker",
-      "--bind", "0.0.0.0:8000", "--workers", "${UVICORN_WORKERS:-6}",
+      "--bind", "[::]:8000", "--workers", "${UVICORN_WORKERS:-6}",
       "--max-requests", "4000", "--max-requests-jitter", "800",
       "--timeout", "120", "--graceful-timeout", "30", "--keep-alive", "5",
     ]
