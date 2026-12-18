@@ -18,6 +18,8 @@ import { Act, BATTERS, GRAVITY, HALF_L, HALF_W, HZ, TICK, clamp, dirOf, dist, le
 const FARTS = 3;
 export const GAS_LEN = 210;
 export const GAS_R0 = 0.7, GAS_R1 = 2.1;
+/** The hippo's super («Пук»): a cloud this many times wider, puffed out at once round him. */
+export const GAS_BIG = 1.9;
 const CHOKE_LEN = 55;
 /** Each side's punches and tomatoes a match. */
 export const FISTS = 2;
@@ -268,7 +270,7 @@ export function stepGas(s: MatchState) {
     g.t += 1;
     if (g.t > GAS_LEN) continue;
     keep.push(g);
-    const r = gasRadius(g.t);
+    const r = gasRadius(g.t, g.big);
     for (const o of s.players) {
       if (o.team === g.team || (g.hit & (1 << o.i)) || !standing(s, o)) continue;
       if (dist(o.x, o.z, g.x, g.z) > r) continue;
@@ -281,7 +283,20 @@ export function stepGas(s: MatchState) {
 }
 
 /** A cloud's size at `t` ticks: quick to puff out, then slowly wider. */
-export const gasRadius = (t: number) => GAS_R0 + (GAS_R1 - GAS_R0) * Math.min(1, t / 50);
+export const gasRadius = (t: number, big = false) => (big ? GAS_BIG : 1) * (GAS_R0 + (GAS_R1 - GAS_R0) * Math.min(1, t / (big ? 12 : 50)));
+
+/** The hippo's super: a big cloud right where he stands (not behind him: it's for everyone about
+ * him). Theirs in it choke — the man on the ball loses it — and walk into it after, as into any. */
+export function superFart(s: MatchState, p: Player): boolean {
+  if (s.power[p.team] < 1) return false;
+  s.power[p.team] = 0;
+  s.gas.push({ x: p.x, z: p.z, t: 0, team: p.team, by: p.i, hit: 0, big: true });
+  s.ev.push({ t: "super", p: p.i, breed: p.breed }, { t: "fart", p: p.i, big: true });
+  return true;
+}
+
+/** A goal now counts as the hippo's super: his side's big cloud still hangs about. */
+export const fartHangs = (s: MatchState, team: number) => (s.gas ?? []).some((g) => g.big && g.team === team);
 
 // --- tomatoes ----------------------------------------------------------------------------------------------
 

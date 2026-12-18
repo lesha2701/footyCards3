@@ -6,12 +6,12 @@ import * as THREE from "three";
 
 import { ballGeometry } from "@/components/freeKick3d/textures";
 import { haptic } from "@/lib/telegram";
-import { Act, BALL_R, GOAL_H, GOAL_HALF, dirOf, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_NINJA, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, HALF_W, How, Kick, Phase, SIDE, TICK, HZ, clamp, clockText, type MatchEvent, type MatchState, type Player, type Setup } from "@/lib/pigball/core";
+import { Act, BALL_R, GOAL_H, GOAL_HALF, dirOf, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_NINJA, BREED_HIPPO, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, HALF_L, HALF_W, How, Kick, Phase, SIDE, TICK, HZ, clamp, clockText, type MatchEvent, type MatchState, type Player, type Setup } from "@/lib/pigball/core";
 import { aimedMate, attacking, createMatch, stepMatch, type Input, type Press } from "@/lib/pigball/sim";
 
 import { Anim } from "./anim";
 import { jointAt, type Baked } from "./baked";
-import { CHAIN_FLY, CHAIN_PULL, FRIDGE_DOWN, FRIDGE_FALL, GAS_LEN, batter, gasRadius } from "@/lib/pigball/extras";
+import { CHAIN_FLY, CHAIN_PULL, FRIDGE_DOWN, FRIDGE_FALL, GAS_BIG, GAS_LEN, batter, gasRadius } from "@/lib/pigball/extras";
 
 /** The dev stand (pigball-dev.html): punches, boots, tomatoes, snowballs and «пук» without end. */
 const UNLIMITED = import.meta.env.DEV && typeof location !== "undefined" && /pigball-dev/.test(location.pathname);
@@ -57,7 +57,7 @@ const FURS = ["#ffffff", "#f3e9df", "#e8eef3", "#efe4d6", "#f7f7f2"];
 /** Beach girls: their painted tan, a little lighter or warmer from one to the next. */
 const TANS = ["#ffffff", "#fff4ec", "#fbefe6", "#ffffff", "#f6e6da"];
 
-const BREED_CODE: Record<Breed, number> = { pigs: BREED_PIG, people: BREED_MAN, wolves: BREED_WOLF, sharks: BREED_SHARK, bees: BREED_BEE, girls: BREED_GIRL, penaldo: BREED_PENALDO, blondes: BREED_BLONDE, paras: BREED_PARA, bears: BREED_BEAR, ninjas: BREED_NINJA };
+const BREED_CODE: Record<Breed, number> = { pigs: BREED_PIG, people: BREED_MAN, wolves: BREED_WOLF, sharks: BREED_SHARK, bees: BREED_BEE, girls: BREED_GIRL, penaldo: BREED_PENALDO, blondes: BREED_BLONDE, paras: BREED_PARA, bears: BREED_BEAR, ninjas: BREED_NINJA, hippos: BREED_HIPPO };
 
 /** `plain`: the model's shirt has no place for a number (the Meshy footballer). */
 function looks(breed: Breed, seed: number, plain = false): Look[] {
@@ -76,6 +76,12 @@ function looks(breed: Breed, seed: number, plain = false): Look[] {
       // White fur as painted (the boars' side a touch creamier).
       const fur = team ? "#fff3e0" : "#ffffff";
       out.push({ kit, skin: fur, hair: fur, number });
+      continue;
+    }
+    if (breed === "hippos") {
+      // Grey-lilac hide as painted (theirs a touch warmer).
+      const hide = team ? "#fff0e8" : "#ffffff";
+      out.push({ kit, skin: hide, hair: hide, number });
       continue;
     }
     if (breed === "ninjas") {
@@ -136,6 +142,8 @@ export type Hud = {
   task?: { text: string; done: boolean } | null;
   /** Our man is a ninja: his super («Цепь») is there without the ball too. */
   chain?: boolean;
+  /** Our man is a hippo: his super («Пук») is there without the ball too. */
+  gas?: boolean;
   /** Our man swings a bat, not a fist. */
   bat?: boolean;
   /** Our keeper has it in his hands: a tap on a team-mate throws it to him. */
@@ -655,11 +663,13 @@ export class MatchGame {
       const c = this.clouds[k], g = gas[k];
       c.visible = !!g;
       if (!g) continue;
-      const r = gasRadius(g.t), fade = 1 - g.t / GAS_LEN;
+      const r = gasRadius(g.t, g.big), fade = 1 - g.t / GAS_LEN;
       c.position.set(g.x, g.t * 0.004, g.z);
       c.rotation.y = g.t * 0.01;
       for (const m of c.children as THREE.Mesh[]) {
-        m.scale.setScalar(r * 0.55 * (m.userData.size as number));
+        // The puffs grow with the cloud and the cloud spreads with it: a big one's puffs only as big
+        // as a little one's (or it would grow twice over).
+        m.scale.setScalar((g.big ? r / GAS_BIG : r) * 0.55 * (m.userData.size as number));
         (m.material as THREE.MeshBasicMaterial).opacity = 0.5 * Math.min(1, g.t / 8) * fade;
       }
       c.scale.set(r / 1.2, 1, r / 1.2);
@@ -1050,7 +1060,7 @@ export class MatchGame {
         break;
       case "super":
         play(e.breed === BREED_WOLF ? "zigzag" : "hard", 1); haptic("medium");
-        this.hooks.onMessage(e.breed === BREED_PIG ? "ТАРАН!" : e.breed === BREED_MAN ? "СУХОЙ ЛИСТ!" : e.breed === BREED_SHARK ? "ТОРПЕДА!" : e.breed === BREED_BEE ? "ЖАЛО!" : e.breed === BREED_GIRL ? "БАНАН!" : e.breed === BREED_PENALDO ? "НОЖНИЦЫ!" : e.breed === BREED_BLONDE ? "МОЛНИЯ!" : e.breed === BREED_PARA ? "ДЕСАНТ!" : e.breed === BREED_BEAR ? "ХОЛОДИЛЬНИК!" : e.breed === BREED_NINJA ? "ЦЕПЬ!" : "ЗИГЗАГ!", true);
+        this.hooks.onMessage(e.breed === BREED_PIG ? "ТАРАН!" : e.breed === BREED_MAN ? "СУХОЙ ЛИСТ!" : e.breed === BREED_SHARK ? "ТОРПЕДА!" : e.breed === BREED_BEE ? "ЖАЛО!" : e.breed === BREED_GIRL ? "БАНАН!" : e.breed === BREED_PENALDO ? "НОЖНИЦЫ!" : e.breed === BREED_BLONDE ? "МОЛНИЯ!" : e.breed === BREED_PARA ? "ДЕСАНТ!" : e.breed === BREED_BEAR ? "ХОЛОДИЛЬНИК!" : e.breed === BREED_NINJA ? "ЦЕПЬ!" : e.breed === BREED_HIPPO ? "ПУК!" : "ЗИГЗАГ!", true);
         break;
       case "feint":
         if (e.rainbow) {
@@ -1127,6 +1137,13 @@ export class MatchGame {
         else this.hooks.onMessage(s.players[e.p].team === this.me ? "Бац! В звёздочки" : "Тебе прилетело!", true);
         break;
       case "fart":
+        if (e.big) {
+          // The hippo's super: loud, the ground shakes; «ПУК!» is said by the super's own event.
+          play("fart", 1.6); haptic("heavy");
+          this.shake = Math.max(this.shake, 0.25);
+          this.comment(say.onGas());
+          break;
+        }
         play("fart");
         if (s.players[e.p].team === this.me) { this.flash = { slot: "fart", at: performance.now() }; if (e.p === this.uid) this.hooks.onMessage("Газовая атака!"); }
         break;
@@ -1363,6 +1380,7 @@ export class MatchGame {
       power: s.power[this.me],
       task: this.task ? { text: this.task.text, done: this.taskDone } : null,
       chain: this.uid >= 0 && s.players[this.uid]?.breed === BREED_NINJA,
+      gas: this.uid >= 0 && s.players[this.uid]?.breed === BREED_HIPPO,
       bat: this.uid >= 0 && !!s.players[this.uid] && batter(s, s.players[this.uid]),
       keeper: b.held >= 0 && s.players[b.held].team === this.me && this.uid >= 0,
       flash: this.flash && performance.now() - this.flash.at < 420 ? this.flash.slot : null,

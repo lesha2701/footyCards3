@@ -15,12 +15,12 @@
  * - a defender takes it off him with a tackle, or picks off a heavy touch.
  */
 import {
-  Act, BALL_R, BOX_D, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, BOX_HALF, Gait, STRIDE, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, GRAVITY, HALF_L, HALF_W, HZ, How, Kick, MATCH_SECONDS, PLAYERS, Phase, GROUND_ROLL, SIDE, TICK,
+  Act, BALL_R, BOX_D, BREED_BEAR, BREED_NINJA, BREED_HIPPO, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, BOX_HALF, Gait, STRIDE, GOAL_H, GOAL_HALF, GOLDEN_SECONDS, GRAVITY, HALF_L, HALF_W, HZ, How, Kick, MATCH_SECONDS, PLAYERS, Phase, GROUND_ROLL, SIDE, TICK,
   clamp, dirOf, dist, goalLine, len, onIce, rightOnly, rnd, rndN, rollSpeed, rollTime, segDist, stepBall, touchAt,
   type Ball, type MatchState, type PlannedKick, type Player, type Setup,
 } from "./core";
 import { ICE_GRIP, newTraps, stepTraps } from "./traps";
-import { ROUND_HIT, punchHit, startFart, stepGas, aiMischief, dropFridge, stepFridge, stepChain, throwChain, CHAIN_RANGE, newCritters, punchHits, roundhouseHits, startPunch, startRoundhouse, stepCritters, stepTomatoes, throwTomato } from "./extras";
+import { ROUND_HIT, punchHit, startFart, superFart, fartHangs, stepGas, aiMischief, dropFridge, stepFridge, stepChain, throwChain, CHAIN_RANGE, newCritters, punchHits, roundhouseHits, startPunch, startRoundhouse, stepCritters, stepTomatoes, throwTomato } from "./extras";
 
 /** The human's buttons. */
 export type Press =
@@ -470,8 +470,10 @@ function scoreGoal(s: MatchState, team: 0 | 1) {
   // Or one a chain pulled the keeper out of: the ninja's.
   const fridged = s.fridge !== null && s.fridge.team === team;
   const chained = s.chain !== null && s.chain.gk && s.chain.team === team;
-  const sb = b.fire ? undefined : fridged ? BREED_BEAR : chained ? BREED_NINJA : undefined;
-  s.ev.push({ t: "goal", team, p, golden: s.golden, kind: b.kind, sup: b.fire || fridged || chained, how: b.how, ...(sb !== undefined ? { sb } : {}) });
+  // Or one scored while the hippo's big cloud still hangs about: his.
+  const farted = !fridged && !chained && fartHangs(s, team);
+  const sb = b.fire ? undefined : fridged ? BREED_BEAR : chained ? BREED_NINJA : farted ? BREED_HIPPO : undefined;
+  s.ev.push({ t: "goal", team, p, golden: s.golden, kind: b.kind, sup: b.fire || fridged || chained || farted, how: b.how, ...(sb !== undefined ? { sb } : {}) });
   s.fridge = null;
   s.chain = null;
   s.phase = Phase.Goal;
@@ -1772,6 +1774,8 @@ function outfield(s: MatchState, p: Player, chaser: boolean) {
     // A ninja with the super: the chain at the man on the ball coming at our goal.
     if (o && p.breed === BREED_NINJA && s.power[p.team] >= 1 && o.x * dirOf(p.team) < 0 && dist(o.x, o.z, p.x, p.z) > 4
       && dist(o.x, o.z, p.x, p.z) < CHAIN_RANGE && rnd(s) < 0.03 && throwChain(s, p)) return;
+    // A hippo with the super, close to the man on the ball: «Пук» — he chokes and loses it.
+    if (o && p.breed === BREED_HIPPO && s.power[p.team] >= 1 && dist(o.x, o.z, p.x, p.z) < 2.2 && rnd(s) < 0.08 && superFart(s, p)) return;
     if (o && aiMischief(s, p)) return;
     if (o) {
       // Pressing the man on the ball: goal-side of him, then in for it. If he shields it (his body
@@ -1955,6 +1959,8 @@ function onBall(s: MatchState, p: Player) {
   for (const o of s.players) if (o.team !== p.team) press = Math.min(press, dist(o.x, o.z, p.x, p.z));
   p.think -= 1;
   const ready = p.think <= 0 && toBall(p, b) < REACH + 0.1 && b.y < REACH_Y;
+  // A hippo on the ball with the super, hemmed in: «Пук» — those about him choke, and on he goes.
+  if (ready && p.breed === BREED_HIPPO && s.power[p.team] >= 1 && press < 1.8) superFart(s, p);
   if (ready) {
     p.think = 4 + Math.floor((1 - skill) * 8);
     // A shot: close in, or a sight of goal.
@@ -2217,6 +2223,8 @@ function human(s: MatchState, p: Player, input: Input) {
     if (press.k === "super" && p.breed === BREED_BEAR && s.power[p.team] >= 1) { dropFridge(s, p); return; }
     // The ninja's chain: on the ball at their keeper, without it at the man on it.
     if (press.k === "super" && p.breed === BREED_NINJA && s.power[p.team] >= 1) { throwChain(s, p); return; }
+    // The hippo's «Пук»: with the ball or without, anywhere.
+    if (press.k === "super" && p.breed === BREED_HIPPO && s.power[p.team] >= 1) { superFart(s, p); return; }
     if (press.k === "super" && (onIt || near) && s.power[p.team] >= 1) { startKick(s, p, superAt(s, p)); return; }
     if (press.k === "tackle" && !onIt && p.tackleCool === 0) {
       // Close: a poke at it; further (up to a slide away): feet first.

@@ -106,8 +106,8 @@ export default function Controls({ game, hud, w, h, toBox }: { game: MatchGame; 
   const ready = hud.power >= 1;
 
   const defence = !attack && !keeper;
-  // The ninja's chain, ready, without the ball: in the punch's place.
-  const chainD = defence && !!hud.chain && ready;
+  // The ninja's chain or the hippo's «Пук», ready, without the ball: in the punch's place.
+  const chainD = defence && !!(hud.chain || hud.gas) && ready;
   const shown = (k: Slot) => k === "big" || k === "small" || (!keeper && k === "trick") || ((attack || chainD) && k === "super") || (attack && k === "cross")
     || (defence && ((k === "punch" && !chainD) || k === "tomato" || (k === "boot" && hud.boots > 0) || (k === "snowball" && hud.snowballs > 0)));
   const slotAt = (x: number, y: number): Slot | null => {
@@ -242,7 +242,7 @@ ${hud.snowballs}`, "rgba(70,140,210,.85)")}
             ...(ready ? { backgroundColor: "rgba(255,210,63,.85)", backgroundImage: "none", color: "#3a2a00", opacity: 1 }
               : { backgroundImage: `conic-gradient(rgba(255,210,63,.55) ${hud.power * 360}deg, transparent 0deg)`, opacity: 1 }),
             ...lit("super") }}>
-          {ready ? (hud.chain ? "ЦЕПЬ" : "СУПЕР") : `${Math.floor(hud.power * 100)}%`}
+          {ready ? (hud.chain ? "ЦЕПЬ" : hud.gas ? "ПУК" : "СУПЕР") : `${Math.floor(hud.power * 100)}%`}
         </div>
       )}
       {game.auto && (

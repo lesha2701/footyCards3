@@ -51,6 +51,8 @@ export const BREED_BEAR = 9;
 /** A ninja: his super is no strike — «Цепь» pulls their keeper out of goal (on the ball) or the man
  * on it to him (without it); see `throwChain`. */
 export const BREED_NINJA = 10;
+/** A hippo: his super is no strike — «Пук», a big cloud about him: theirs in it choke and lose the ball (`superFart`). */
+export const BREED_HIPPO = 11;
 /** Who swings a bat instead of a fist: the man hit goes down. Nobody yet — the batter is a character of his own to come. */
 export const BATTERS: readonly number[] = [];
 export const NET_DEPTH = 1.4;
@@ -289,7 +291,7 @@ export type MatchEvent =
   | { t: "punch"; p: number; on: number; boot?: boolean; bat?: boolean }
   | { t: "tomato"; p: number; snow?: boolean }
   /** «Пук» let off, and a man caught in a cloud (he chokes). */
-  | { t: "fart"; p: number }
+  | { t: "fart"; p: number; big?: boolean }
   | { t: "gassed"; on: number }
   /** A tomato (a snowball) lands: on a man (`on`), or on the grass (−1). */
   | { t: "splat"; x: number; y: number; z: number; on: number; snow?: boolean }
@@ -300,7 +302,8 @@ export type MatchEvent =
 /** `away`: ticks off the pitch (0: on it); `t`: ticks to its next turn; `cool`: the crab's claw resting. */
 export type Critter = { kind: 0 | 1; x: number; z: number; vx: number; vz: number; t: number; away: number; cool: number };
 /** «Пук»: a green cloud left where he was; `t` ticks old, `hit` the men it has already got (bits by index). */
-export type Gas = { x: number; z: number; t: number; team: 0 | 1; by: number; hit: number };
+/** `big`: the hippo's super, wider (`GAS_BIG`). */
+export type Gas = { x: number; z: number; t: number; team: 0 | 1; by: number; hit: number; big?: boolean };
 
 export type Tomato = { x: number; y: number; z: number; vx: number; vy: number; vz: number; team: 0 | 1; by: number;
   /** A snowball (the snow arena), not a tomato. */

@@ -1,6 +1,6 @@
 /** The commentator: a line now and then on what happened, in the voice of who did it. Words
  * only (nothing in the match depends on them), so `Math.random` picks them. */
-import { BREED_NINJA, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, How, Kick } from "@/lib/pigball/core";
+import { BREED_NINJA, BREED_HIPPO, BREED_BEAR, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_MAN, BREED_PARA, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, How, Kick } from "@/lib/pigball/core";
 
 const pick = (a: readonly string[]) => a[Math.floor(Math.random() * a.length)];
 
@@ -15,6 +15,7 @@ const GOAL: Record<number, readonly string[]> = {
   [BREED_PENALDO]: ["СИУУУУ!", "Пеналду снова делает это!", "Кто-нибудь, остановите Пеналду!"],
   [BREED_BLONDE]: ["Блондинка, а соображает быстрее всех!", "Молниеносно и красиво!", "Вратарь даже моргнуть не успел!"],
   [BREED_PARA]: ["Десант высадился в штрафной!", "Честь имею! Гол!", "Никто, кроме нас!"],
+  [BREED_HIPPO]: ["Соперники ещё кашляют, а мяч уже в сетке!", "Химическая атака сработала!", "Бегемот расчистил себе дорогу!"],
   [BREED_NINJA]: ["Вратаря выдернули из ворот — и мяч в сетке!", "Цепь сработала безотказно!", "Ниндзя пришёл из тени и забил!"],
   [BREED_BEAR]: ["Вратарь ещё под холодильником, а мяч уже в сетке!", "Холодно, но голово!", "Мишка навёл порядок!"],
 };
@@ -43,5 +44,7 @@ const FRIDGE = ["С неба упал холодильник! Вратарь п�
 export const onFridge = () => pick(FRIDGE);
 const CHAIN = ["Цепь! Его тянут через полполя!", "Звенит цепь — и он уже у ниндзя!", "Вот это аркан! Стоит, не понимает, где он!"];
 export const onChain = () => pick(CHAIN);
+const GAS = ["Бегемот пустил газ! Все вокруг задыхаются!", "Вот это аромат! Соперники разбегаются!", "Газовая атака! Дышать нечем!"];
+export const onGas = () => pick(GAS);
 export const onPost = () => pick(POST);
 export const onSave = () => pick(SAVE);

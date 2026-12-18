@@ -21,7 +21,7 @@ const flat = !q.has("turn");
 const arena = ARENAS.find((a) => a.id === q.get("arena"))?.id as Arena | undefined;
 // ?breed=people — footballers instead of the piglets (else the one picked last).
 const asked = q.get("breed");
-const breed = asked === "people" || asked === "wolves" || asked === "sharks" || asked === "bees" || asked === "girls" || asked === "penaldo" || asked === "blondes" || asked === "paras" || asked === "bears" || asked === "ninjas" || asked === "pigs" ? asked : undefined;
+const breed = asked === "people" || asked === "wolves" || asked === "sharks" || asked === "bees" || asked === "girls" || asked === "penaldo" || asked === "blondes" || asked === "paras" || asked === "bears" || asked === "ninjas" || asked === "hippos" || asked === "pigs" ? asked : undefined;
 // `?shop`: the paid players locked, as for a new player.
 const shop = q.has("shop");
 // `?relay=8010&duel=h3` hosts, `?relay=8010&join=g3` joins: tickets seeded into a test relay on that port.
@@ -37,11 +37,11 @@ const duel = relay ? {
   joinCode: q.get("join") ?? undefined,
 } : undefined;
 // `?progress`: the league, the tasks, today's trial, «Вся банда» and the hats, made up.
-const SUPERS = ["Таран", "Сухой лист", "Зигзаг", "Торпеда", "Жало", "Банан", "Ножницы", "Молния", "Десант", "Холодильник", "Цепь"];
-const CODES = ["pigs", "people", "wolves", "sharks", "bees", "girls", "penaldo", "blondes", "paras", "bears", "ninjas"];
+const SUPERS = ["Таран", "Сухой лист", "Зигзаг", "Торпеда", "Жало", "Банан", "Ножницы", "Молния", "Десант", "Холодильник", "Цепь", "Пук"];
+const CODES = ["pigs", "people", "wolves", "sharks", "bees", "girls", "penaldo", "blondes", "paras", "bears", "ninjas", "hippos"];
 const progress = q.has("progress") ? {
   league: { stage: 3, size: 7, cups: 1, cupCoins: 300, cupPaid: false },
-  tasks: CODES.map((breed, k) => ({ breed, super: SUPERS[k], goals: [4, 1, 0, 2, 0, 7, 12, 0, 3, 1, 0][k], target: [3, 3, 3, 3, 3, 10, 25, 3, 3, 3, 3][k], tier: k === 5 ? 2 : k === 6 ? 3 : 1, tiers: 3, done: false, claimable: k === 0 || k === 8, reward: 50 })),
+  tasks: CODES.map((breed, k) => ({ breed, super: SUPERS[k], goals: [4, 1, 0, 2, 0, 7, 12, 0, 3, 1, 0, 2][k], target: [3, 3, 3, 3, 3, 10, 25, 3, 3, 3, 3, 3][k], tier: k === 5 ? 2 : k === 6 ? 3 : 1, tiers: 3, done: false, claimable: k === 0 || k === 8, reward: 50 })),
   feats: { bicycle: 3, fish: 1, rainbow: 5, heel: 2, barge: 4 },
   onClaim: (b: string) => alert(`Забрать: ${b}`), claiming: false,
   trial: "penaldo" as const,
@@ -62,6 +62,6 @@ const progress = q.has("progress") ? {
     onClaim: () => alert("Забрать приз лиги"), claiming: false,
   },
 } : undefined;
-createRoot(document.getElementById("root")!).render(<PigballGame arena={arena} breed={breed} demo={demo} auto={auto} flat={flat} lockedBreeds={shop ? { wolves: 9, girls: 99, penaldo: 199, blondes: 49, paras: 99, bears: 149, ninjas: 149 } : undefined} onBuyBreed={(b) => alert(`Покупка: ${b}`)} onExit={() => location.reload()} duel={duel} progress={progress}
+createRoot(document.getElementById("root")!).render(<PigballGame arena={arena} breed={breed} demo={demo} auto={auto} flat={flat} lockedBreeds={shop ? { wolves: 9, girls: 99, penaldo: 199, blondes: 49, paras: 99, bears: 149, ninjas: 149, hippos: 149 } : undefined} onBuyBreed={(b) => alert(`Покупка: ${b}`)} onExit={() => location.reload()} duel={duel} progress={progress}
       kicks={progress ? { have: 2, perMatch: 3, buy: "+1 за 25 ⭐", onBuy: () => alert("Удар с ноги"), busy: false } : undefined}
       rewards={progress ? { text: "", buy: "+1 попытка за 25 ⭐", onBuy: () => undefined, busy: false } : undefined} onGame={(g) => { (window as unknown as { __g: unknown }).__g = g; }} />);

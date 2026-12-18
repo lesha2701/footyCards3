@@ -44,6 +44,9 @@ import footballerBearUrl from "@/assets/3d/footballer-bear.glb?url";
 import fridgeUrl from "@/assets/3d/pigball-fridge.glb?url";
 // «Пепел» the ninja: the footballer with the Meshy ninja's hood and mask on the head bone, arms in dark wraps.
 import footballerNinjaUrl from "@/assets/3d/footballer-ninja.glb?url";
+// The Meshy hippo: shoulders fitted to the skeleton's, his thick arms turned up and shortened
+// about his own shoulders, the white kit told apart by its colour and cut by his own heights.
+import footballerHippoUrl from "@/assets/3d/footballer-hippo.glb?url";
 // The Meshy golden hen (3k triangles): the chicken that runs about the pitch.
 import henUrl from "@/assets/3d/pigball-hen.glb?url";
 // The AA Soccer Mega Animations Pack (activeanimation, Unity Asset Store, bought): real football
@@ -389,7 +392,7 @@ async function load(onProgress: (share: number) => void): Promise<MatchAssets> {
 /** Each Meshy player's file (pigs: the piglet; `?old=1` on the dev stand: the cartoon pig). */
 const BREED_URLS: Partial<Record<Breed, string>> = {
   wolves: footballerWolfUrl, sharks: footballerSharkUrl, bees: footballerBeeUrl, girls: footballerBeachUrl,
-  penaldo: footballerPenaldoUrl, blondes: footballerBlondeUrl, paras: footballerParaUrl, bears: footballerBearUrl, ninjas: footballerNinjaUrl,
+  penaldo: footballerPenaldoUrl, blondes: footballerBlondeUrl, paras: footballerParaUrl, bears: footballerBearUrl, ninjas: footballerNinjaUrl, hippos: footballerHippoUrl,
   ...(import.meta.env.DEV && /[?&]old=1/.test(location.search) ? {} : { pigs: footballerPigletUrl }),
 };
 
@@ -397,14 +400,18 @@ const BREED_URLS: Partial<Record<Breed, string>> = {
 let rig: { gltf: GLTF; merged: Merged } | null = null;
 
 /** A Meshy model on the footballer's skeleton, with its own texture. */
-function meshy(g: GLTF | null): Players | null {
+/** Drawn at this scale, whatever its height: the hippo stays a head taller than the rest. */
+const OWN_SCALE: Partial<Record<Breed, number>> = { hippos: 0.86 };
+
+function meshy(g: GLTF | null, breed?: Breed): Players | null {
   if (!g || !rig) return null;
   const m = mergeModel(g, rig.gltf).merged;
   let tex: THREE.Texture | null = null;
   g.scene.traverse((o) => { tex ??= ((o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined)?.map ?? null; });
   // Taller than the footballer by more than a touch: drawn down to his height.
   const k = tallest(rig.merged) / tallest(m);
-  return { near: m, far: simplify(m, FAR_TRIS), map: tex, hairMap: tex, hq: true, scale: k < 0.92 ? k : 1 };
+  const own = breed ? OWN_SCALE[breed] : undefined;
+  return { near: m, far: simplify(m, FAR_TRIS), map: tex, hairMap: tex, hq: true, scale: own ?? (k < 0.92 ? k : 1) };
 }
 
 /** The Meshy players of these breeds, each file downloaded once and only when someone plays it
@@ -414,7 +421,7 @@ async function loadBreeds(assets: MatchAssets, breeds: readonly Breed[]): Promis
   const wanted = [...new Set(breeds)].filter((b) => BREED_URLS[b] && !(b in assets.breeds));
   const files = await Promise.all(wanted.map((b) => loader.loadAsync(BREED_URLS[b]!).catch((): GLTF | null => null)));
   await breathe();
-  wanted.forEach((b, i) => { assets.breeds[b] = meshy(files[i]); });
+  wanted.forEach((b, i) => { assets.breeds[b] = meshy(files[i], b); });
 }
 
 /** Another mode's own Meshy footballer (a file put on the same skeleton), once the base is loaded. */

@@ -438,6 +438,8 @@ class GameConfig(TimestampMixin, Base):
     fergie_bear_stars: Mapped[int] = mapped_column(Integer, default=149, nullable=False)
     # «Ниндзя» (super «Цепь»), ⭐ forever; 0: not on sale.
     fergie_ninja_stars: Mapped[int] = mapped_column(Integer, default=149, nullable=False)
+    # «Бегемоты» (hippos, super «Пук»), ⭐ forever; 0: not on sale.
+    fergie_hippo_stars: Mapped[int] = mapped_column(Integer, default=149, nullable=False)
     # «Вся банда»: every paid player not yet owned, at this % of their prices together.
     fergie_gang_pct: Mapped[int] = mapped_column(Integer, default=70, nullable=False)
     # «Вся банда» for the whole set, ⭐ (a share of it if some are owned); 0: by fergie_gang_pct.

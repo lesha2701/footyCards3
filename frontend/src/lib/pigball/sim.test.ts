@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Act, BALL_R, GOAL_H, GROUND_ROLL, Kick, BREED_BEAR, BREED_NINJA, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, stepBall, type Ground, type MatchEvent, type MatchState } from "./core";
+import { Act, BALL_R, GOAL_H, GROUND_ROLL, Kick, BREED_BEAR, BREED_NINJA, BREED_HIPPO, BREED_BEE, BREED_BLONDE, BREED_GIRL, BREED_PARA, BREED_MAN, BREED_PENALDO, BREED_PIG, BREED_SHARK, BREED_WOLF, GOAL_HALF, HALF_L, HALF_W, NET_DEPTH, Phase, stepBall, type Ground, type MatchEvent, type MatchState } from "./core";
 import { createMatch, stepMatch, type Input, type Press } from "./sim";
 import { CHAIN_FLY, CHAIN_PULL, FRIDGE_FALL } from "./extras";
 
@@ -1077,6 +1077,52 @@ describe("«пук»", () => {
     }
     expect(s.farts[me.team]).toBe(left - 1);
     expect(gassed).toBe(1);
+  });
+});
+
+describe("бегемот: «Пук»", () => {
+  const hippos = () => {
+    const s = createMatch({ home: "A", away: "B", seed: 6, level: 1, breeds: Array.from({ length: 8 }, () => BREED_HIPPO) }, true);
+    while (s.phase !== Phase.Play) stepMatch(s, null);
+    return s;
+  };
+  it("the super: a big cloud round him, theirs about him choke and the man on the ball loses it", () => {
+    const s = hippos();
+    const me = s.players[s.user], others = s.players.filter((p) => p.team === 1 && !p.gk);
+    const [o, far] = others;
+    Object.assign(me, { x: 0, z: 0, vx: 0, vz: 0, hx: 1, hz: 0, act: Act.None });
+    // He's on the ball 2.5 m off: out of a little cloud's reach, in the big one's.
+    Object.assign(o, { x: 2.5, z: 0, vx: 0, vz: 0, act: Act.None });
+    Object.assign(far, { x: -12, z: 5, vx: 0, vz: 0, act: Act.None });
+    Object.assign(s.ball, { x: 2.9, z: 0, y: BALL_R, vx: 0, vy: 0, vz: 0, owner: o.i, held: -1, to: -1 });
+    s.power[me.team] = 1;
+    const ev: MatchEvent[] = [];
+    for (let t = 0; t < 30; t++) {
+      stepMatch(s, { mx: 0, mz: 0, sprint: false, press: t === 0 ? { k: "super" } : null });
+      ev.push(...s.ev);
+    }
+    expect(s.power[me.team]).toBeLessThan(0.2);
+    expect(ev.some((e) => e.t === "super" && e.p === me.i && e.breed === BREED_HIPPO)).toBe(true);
+    expect(ev.some((e) => e.t === "gassed" && e.on === o.i)).toBe(true);
+    expect(ev.some((e) => e.t === "gassed" && e.on === far.i)).toBe(false);
+    expect(s.ball.owner).not.toBe(o.i);
+  });
+  it("without the super charged nothing happens", () => {
+    const s = hippos();
+    s.power[0] = 0.5;
+    stepMatch(s, { mx: 0, mz: 0, sprint: false, press: { k: "super" } });
+    expect(s.gas.length).toBe(0);
+  });
+  it("the computer's hippos use it in a match", () => {
+    let used = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const s = createMatch({ home: "A", away: "B", seed, level: 1, breeds: Array.from({ length: 8 }, () => BREED_HIPPO) }, false);
+      for (let n = 0; s.phase !== Phase.FullTime && n < 60 * 60 * 5; n++) {
+        stepMatch(s, null);
+        used += s.ev.filter((e) => e.t === "fart" && e.big).length;
+      }
+    }
+    expect(used).toBeGreaterThan(0);
   });
 });
 
