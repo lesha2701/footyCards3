@@ -334,6 +334,8 @@ export class MatchGame {
   private water: THREE.Mesh | null = null;
   /** Each man's model size and whether he is the old cartoon pig (a big head): for the hats. */
   private readonly sizeOf: number[] = Array.from({ length: PEOPLE }, () => 1);
+  /** Each player's baked clips (a breed on its own skeleton has its own): where his hands and head are. */
+  private readonly bakedOf: Baked[] = [];
   private readonly cartoonOf: boolean[] = Array.from({ length: PEOPLE }, () => false);
   /** New Year hats on our side (`wearHats`), by man (null: none). */
   private hats: (THREE.Group | null)[] = [];
@@ -458,9 +460,9 @@ export class MatchGame {
       // A Meshy player; pigs without one: the cartoon pig, the rest: the footballers.
       const people = breed === "people" ? assets.people : breed === "pigs" ? (assets.breeds.pigs ?? null) : (assets.breeds[breed] ?? assets.people);
       const model = people ?? assets;
-      const squad = makeSquad(model.near, model.far, assets.baked, people?.map ?? assets.map, people?.hairMap ?? assets.hairMap, looks(breed, setup.seed, !!people?.hq), breed, !people, people?.scale ?? 1);
+      const squad = makeSquad(model.near, model.far, people?.baked ?? assets.baked, people?.map ?? assets.map, people?.hairMap ?? assets.hairMap, looks(breed, setup.seed, !!people?.hq), breed, !people, people?.scale ?? 1);
       this.squads.push(squad);
-      for (let i = 0; i < PEOPLE; i++) if (breedOf(i) === breed) { this.squadOf[i] = squad; this.sizeOf[i] = people?.scale ?? 1; this.cartoonOf[i] = !people; }
+      for (let i = 0; i < PEOPLE; i++) if (breedOf(i) === breed) { this.squadOf[i] = squad; this.sizeOf[i] = people?.scale ?? 1; this.cartoonOf[i] = !people; this.bakedOf[i] = people?.baked ?? assets.baked; }
       this.scene.add(squad.group);
     }
     setOinks(Array.from({ length: PEOPLE }, (_, i) => breedOf(i)).includes("pigs"));
@@ -686,8 +688,8 @@ export class MatchGame {
       m.visible = on;
       if (!on) continue;
       const turn = this.handTurn.set(this.pitch[k], this.yaw[k], this.roll[k], "YXZ"), size = this.sizeOf[k];
-      const l = jointAt(this.baked, this.anim.pose[k], this.handBones[0], this.handL).multiplyScalar(size).applyEuler(turn);
-      const r = jointAt(this.baked, this.anim.pose[k], this.handBones[1], this.handR).multiplyScalar(size).applyEuler(turn);
+      const l = jointAt(this.bakedOf[k] ?? this.baked, this.anim.pose[k], this.handBones[0], this.handL).multiplyScalar(size).applyEuler(turn);
+      const r = jointAt(this.bakedOf[k] ?? this.baked, this.anim.pose[k], this.handBones[1], this.handR).multiplyScalar(size).applyEuler(turn);
       const ax = this.batAxis.subVectors(r, l);
       if (ax.lengthSq() < 1e-4) ax.set(p.hx, 0.3, p.hz);
       ax.normalize();
@@ -765,7 +767,7 @@ export class MatchGame {
   }
 
   private placeHat(i: number, x: number, z: number) {
-    const v = jointAt(this.baked, this.anim.pose[i], this.headBone, this.hatAt).multiplyScalar(this.sizeOf[i]);
+    const v = jointAt(this.bakedOf[i] ?? this.baked, this.anim.pose[i], this.headBone, this.hatAt).multiplyScalar(this.sizeOf[i]);
     // Over the crown: the head joint is at the neck end of the head. Turned and leant as he is.
     const up = (this.cartoonOf[i] ? 0.36 : 0.2) * this.sizeOf[i];
     const h = this.hats[i]!;
@@ -1233,8 +1235,8 @@ export class MatchGame {
     // In the keeper's hands: between his palms, wherever the clip has them (held, wound up, thrown).
     if (b.held >= 0 && this.handBones[0] >= 0 && this.handBones[1] >= 0) {
       const k = b.held, p = s.players[k];
-      const l = jointAt(this.baked, this.anim.pose[k], this.handBones[0], this.handL);
-      const r = jointAt(this.baked, this.anim.pose[k], this.handBones[1], this.handR);
+      const l = jointAt(this.bakedOf[k] ?? this.baked, this.anim.pose[k], this.handBones[0], this.handL);
+      const r = jointAt(this.bakedOf[k] ?? this.baked, this.anim.pose[k], this.handBones[1], this.handR);
       const v = l.add(r).multiplyScalar(this.sizeOf[k] / 2);
       v.applyEuler(this.handTurn.set(this.pitch[k], this.yaw[k], this.roll[k], "YXZ"));
       bx = this.px[k] + (p.x - this.px[k]) * alpha + v.x; by = v.y; bz = this.pz[k] + (p.z - this.pz[k]) * alpha + v.z;

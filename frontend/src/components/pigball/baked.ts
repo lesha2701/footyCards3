@@ -334,8 +334,12 @@ function nodder(byName: Map<string, THREE.Bone>, nod: Nod) {
   };
 }
 
-export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>, boneNames: string[], touches: Record<string, Touch[]> = {}, turns: Record<string, number> = {}, postures: Record<string, Posture> = {}, grips: Record<string, number> = {}, nods: Record<string, Nod> = {}): Baked {
+/** `space`: a model on its own skeleton (the footballer's bones, turned as his, its joints moved to
+ * its own body — the hippo's shoulders): baked on that skeleton for vertices in the footballer's
+ * bind space (`mergeModel` onto him) — this maps them to the world (his bone's world × its inverse bind). */
+export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>, boneNames: string[], touches: Record<string, Touch[]> = {}, turns: Record<string, number> = {}, postures: Record<string, Posture> = {}, grips: Record<string, number> = {}, nods: Record<string, Nod> = {}, space?: THREE.Matrix4): Baked {
   const model = cloneSkinned(gltf.scene);
+  model.updateMatrixWorld(true);
   const mixer = new THREE.AnimationMixer(model);
   const byName = new Map<string, THREE.Bone>();
   let mesh: THREE.SkinnedMesh | null = null;
@@ -347,7 +351,9 @@ export function bakeClips(gltf: GLTF, clips: Record<string, THREE.AnimationClip>
   // Straight from the file: skeleton.pose() would rewrite the bones' local
   // scale, and the clips, which key only rotations and positions, keep it.
   const skeleton = (mesh as unknown as THREE.SkinnedMesh).skeleton;
-  const restInv = boneNames.map((n) => skeleton.boneInverses[skeleton.bones.findIndex((b) => b.name === n)]);
+  const restInv = space
+    ? boneNames.map((n) => byName.get(n)!.matrixWorld.clone().invert().multiply(space))
+    : boneNames.map((n) => skeleton.boneInverses[skeleton.bones.findIndex((b) => b.name === n)]);
 
   const hips = [...byName.values()].find((b) => /Hips$/.test(b.name));
   const wq = new THREE.Quaternion(), tq = new THREE.Quaternion();

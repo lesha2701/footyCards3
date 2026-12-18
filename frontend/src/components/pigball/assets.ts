@@ -227,7 +227,8 @@ function narrower(clip: THREE.AnimationClip, k: number): THREE.AnimationClip {
 }
 
 /** `scale`: drawn this size, so that he stands as tall as the footballer. */
-export type Players = { near: Merged; far: Merged; map: THREE.Texture | null; hairMap: THREE.Texture | null; hq: boolean; scale?: number };
+/** `baked`: the clips baked on the model's own skeleton (its joints moved to its body), else the footballer's. */
+export type Players = { near: Merged; far: Merged; map: THREE.Texture | null; hairMap: THREE.Texture | null; hq: boolean; scale?: number; baked?: Baked };
 
 export type MatchAssets = {
   near: Merged;
@@ -370,7 +371,8 @@ async function load(onProgress: (share: number) => void): Promise<MatchAssets> {
     // Walking it: the jog drawn in further, the same stance.
     if (clips.jog) clips.dribble_walk = narrower(clips.jog, DRIBBLE_WALK_SWING);
   }
-  const baked = bakeClips(gltf, clips, boneNames, aa ? AA_TOUCH : CARRY_TOUCH, { run_back: 180, baseball_hit: BAT_TURN }, postures, { baseball_hit: BAT_GRIP }, DRIBBLE_NODS);
+  const bakeOn = (g: GLTF, space?: THREE.Matrix4) => bakeClips(g, space ? ownClips(clips) : clips, boneNames, aa ? AA_TOUCH : CARRY_TOUCH, { run_back: 180, baseball_hit: BAT_TURN }, postures, { baseball_hit: BAT_GRIP }, DRIBBLE_NODS, space);
+  const baked = bakeOn(gltf);
   let map: THREE.Texture | null = null, hairMap: THREE.Texture | null = null;
   gltf.scene.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -380,7 +382,7 @@ async function load(onProgress: (share: number) => void): Promise<MatchAssets> {
     else map ??= mat.map;
   });
   onProgress(1);
-  rig = { gltf, merged };
+  rig = { gltf, merged, bakeOn };
   return {
     near, far, people, breeds: {}, hen: henGltf?.scene ?? null, fridge: fridgeGltf?.scene ?? null, baked, moves, map, hairMap,
     paces: {
@@ -397,7 +399,30 @@ const BREED_URLS: Partial<Record<Breed, string>> = {
 };
 
 /** The footballer the Meshy players are put on (set once the base is loaded). */
-let rig: { gltf: GLTF; merged: Merged } | null = null;
+let rig: { gltf: GLTF; merged: Merged; bakeOn: (g: GLTF, space?: THREE.Matrix4) => Baked } | null = null;
+
+/** Breeds on a skeleton of their own (the footballer's bones, its arm joints at their shoulders). */
+const OWN_RIG: Partial<Record<Breed, true>> = { hippos: true };
+
+/** The clips for a skeleton of its own: its joints stay where it has them (no bone's position
+ * keyed but the hips', which carries him). */
+function ownClips(clips: Record<string, THREE.AnimationClip>): Record<string, THREE.AnimationClip> {
+  const out: Record<string, THREE.AnimationClip> = {};
+  for (const [name, c] of Object.entries(clips)) {
+    const tracks = c.tracks.filter((t) => !t.name.endsWith(".position") || HIPS.test(t.name));
+    out[name] = tracks.length === c.tracks.length ? c : new THREE.AnimationClip(c.name, c.duration, tracks);
+  }
+  return out;
+}
+
+/** The footballer's bind space in the world (his first skinned mesh's bone × its inverse bind). */
+function bindSpace(g: GLTF): THREE.Matrix4 {
+  let mesh: THREE.SkinnedMesh | null = null;
+  g.scene.updateMatrixWorld(true);
+  g.scene.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh ??= o as THREE.SkinnedMesh; });
+  const sk = (mesh as unknown as THREE.SkinnedMesh).skeleton;
+  return sk.bones[0].matrixWorld.clone().multiply(sk.boneInverses[0]);
+}
 
 /** A Meshy model on the footballer's skeleton, with its own texture. */
 /** Drawn at this scale, whatever its height: the hippo stays a head taller than the rest. */
@@ -411,7 +436,8 @@ function meshy(g: GLTF | null, breed?: Breed): Players | null {
   // Taller than the footballer by more than a touch: drawn down to his height.
   const k = tallest(rig.merged) / tallest(m);
   const own = breed ? OWN_SCALE[breed] : undefined;
-  return { near: m, far: simplify(m, FAR_TRIS), map: tex, hairMap: tex, hq: true, scale: own ?? (k < 0.92 ? k : 1) };
+  const baked = breed && OWN_RIG[breed] ? rig.bakeOn(g, bindSpace(rig.gltf)) : undefined;
+  return { near: m, far: simplify(m, FAR_TRIS), map: tex, hairMap: tex, hq: true, scale: own ?? (k < 0.92 ? k : 1), baked };
 }
 
 /** The Meshy players of these breeds, each file downloaded once and only when someone plays it
