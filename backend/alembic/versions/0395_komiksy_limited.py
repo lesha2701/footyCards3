@@ -9,6 +9,8 @@ collection_service.drop_window). The collection stays out of the
 Revision ID: 0395
 Revises: 0394
 """
+from datetime import datetime, timezone
+
 from alembic import op
 import sqlalchemy as sa
 
@@ -18,14 +20,14 @@ branch_labels = None
 depends_on = None
 
 COLLECTION = "Комиксы"
-UNTIL = "2026-12-25 21:00:00+00"  # 26.12 00:00 по Москве
+UNTIL = datetime(2026, 12, 25, 21, 0, tzinfo=timezone.utc)  # 26.12 00:00 по Москве
 
 
 def upgrade() -> None:
     op.add_column("card_collections", sa.Column("available_until", sa.DateTime(timezone=True), nullable=True))
     conn = op.get_bind()
     conn.execute(sa.text(
-        "UPDATE card_collections SET available_until = CAST(:u AS timestamptz), scout_enabled = false, "
+        "UPDATE card_collections SET available_until = :u, scout_enabled = false, "
         "is_active = true, updated_at = now() WHERE name = :c"
     ), {"u": UNTIL, "c": COLLECTION})
     conn.execute(sa.text(
