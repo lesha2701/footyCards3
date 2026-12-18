@@ -78,8 +78,14 @@ export default {
         "claim-glow": "claimGlow 2.4s ease-in-out infinite",
         // Grid tiles fade/slide in (delay set per tile).
         "card-in": "cardIn 0.32s ease-out both",
+        // A shine sweeping across an advert ribbon (OnboardingScreen).
+        "ribbon-shine": "ribbonShine 2.8s ease-in-out infinite",
       },
       keyframes: {
+        ribbonShine: {
+          "0%, 55%": { transform: "translateX(0) skewX(-20deg)" },
+          "100%": { transform: "translateX(500%) skewX(-20deg)" },
+        },
         claimGlow: {
           "0%, 100%": { boxShadow: "0 0 0 0 rgba(200, 242, 76, 0)" },
           "50%": { boxShadow: "0 0 14px 2px rgba(200, 242, 76, 0.55)" },
