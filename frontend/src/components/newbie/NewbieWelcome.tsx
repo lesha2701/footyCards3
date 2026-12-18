@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { fetchNewbie, openNewbieFirstPack } from "@/api/newbie";
 import LoadingScreen from "@/components/common/LoadingScreen";
 import OnboardingScreen from "@/components/common/OnboardingScreen";
-import stadium from "@/assets/newbie/welcome-stadium.webp";
+import { Floating, LEGENDS, Ribbon, ShowCard, WarmBackdrop } from "@/components/common/WelcomeShowcase";
 import { staticUrl } from "@/lib/api";
 import { formatGameError } from "@/lib/errors";
 import { takeStartPath } from "@/lib/startLink";
@@ -50,10 +50,8 @@ export default function NewbieWelcome({ onFinish }: { onFinish: () => void }) {
   const top = state.first_pack_top;
   return (
     <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-bg-base">
-      {/* A night stadium under the floodlights, darkened towards the text. */}
-      <img src={stadium} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />
-      <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/20 to-bg-base" />
-      <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-bg-base via-bg-base/90 to-transparent" />
+      {/* The warm shop window of the game: the night stadium, the modes drifting by. */}
+      <WarmBackdrop />
 
       <div className="safe-top relative flex items-center justify-center gap-2 pt-5">
         <img src="/brand/victor-fc-crest.jpg" alt="" className="h-8 w-8 rounded-full ring-1 ring-white/20" />
@@ -62,10 +60,12 @@ export default function NewbieWelcome({ onFinish }: { onFinish: () => void }) {
         </span>
       </div>
 
-      <div className="relative flex flex-1 flex-col items-center justify-center gap-5 px-8 text-center">
-        <DebutPack opening={open.isPending} />
+      <div className="relative flex flex-1 flex-col items-center justify-center gap-5 px-8 text-center [@media(max-height:760px)]:gap-3">
+        <div className="[@media(max-height:760px)]:-my-4 [@media(max-height:760px)]:scale-[0.82]">
+          <DebutPack opening={open.isPending} />
+        </div>
+        <Ribbon>{top ? `Гарантированно ${RARITY_LABELS[top].toLowerCase()}` : "Подарок новичку"}</Ribbon>
         <div className="space-y-2">
-          <p className="font-mono text-micro uppercase tracking-[0.2em] text-accent-lime/90">Добро пожаловать в клуб</p>
           <p className="font-display text-2xl font-black leading-tight text-ink-chalk drop-shadow-[0_2px_12px_rgba(0,0,0,0.8)]">
             Твой первый пак уже&nbsp;ждёт
           </p>
@@ -99,8 +99,9 @@ export default function NewbieWelcome({ onFinish }: { onFinish: () => void }) {
   );
 }
 
-/** «Пак дебютанта» floating in the light: slow rays behind, a soft lime
- * glow, a gentle hover — and a shake while it opens. */
+/** «Пак дебютанта» floating in the light with two legends peeking from
+ * behind it: slow rays, a soft lime glow, a gentle hover — and a shake
+ * while it opens. */
 function DebutPack({ opening }: { opening: boolean }) {
   const reduce = useReducedMotion();
   return (
@@ -118,6 +119,12 @@ function DebutPack({ opening }: { opening: boolean }) {
         transition={{ duration: 40, repeat: Infinity, ease: "linear" }}
       />
       <div aria-hidden="true" className="absolute h-44 w-44 rounded-full bg-accent-lime/30 blur-3xl" />
+      <Floating delay={0.5} className="absolute -left-6 top-10 -rotate-[16deg]">
+        <ShowCard src={LEGENDS[0]} className="h-40 w-[120px]" />
+      </Floating>
+      <Floating delay={1.1} className="absolute -right-6 top-10 rotate-[16deg]">
+        <ShowCard src={LEGENDS[2]} className="h-40 w-[120px]" />
+      </Floating>
       <motion.img
         src={staticUrl("packs/debut.webp")}
         alt="Пак дебютанта"
