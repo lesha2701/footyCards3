@@ -36,6 +36,10 @@ class CardCollection(TimestampMixin, Base):
     # Off = the «Скаутский пак» can't search this collection (its cards still
     # drop from regular packs); pack_service.focus_collections.
     scout_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    # A limited-time collection: its cards drop from packs (and the scout)
+    # only until this moment; afterwards the album keeps it as an archive
+    # (pack_service.collection_drops_open). Null = no end.
+    available_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     players: Mapped[list["Player"]] = relationship(back_populates="collection")
 

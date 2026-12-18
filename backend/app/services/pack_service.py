@@ -11,6 +11,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.core.exceptions import ConflictError, NotFoundError
 from app.models.card import UserCard
 from app.models.card_collection import CardCollection
+from app.models.mixins import utcnow
 from app.models.coach import Coach
 from app.models.enums import RARITY_ORDER, BingoGoalType, CardSource, NotificationType, Rarity, TransactionType
 from app.models.pack import Pack, PackOpening, PackOpeningCard, PackRarityProbability
@@ -200,8 +201,14 @@ def scout_adjusted(probabilities, bonus: float) -> list:
     ]
 
 
+def collection_drops_open():
+    """A limited-time collection (CardCollection.available_until) drops
+    nothing once its window is over."""
+    return or_(CardCollection.available_until.is_(None), CardCollection.available_until > utcnow())
+
+
 def _collection_active_filter():
-    return or_(Player.collection_id.is_(None), CardCollection.is_active.is_(True))
+    return or_(Player.collection_id.is_(None), and_(CardCollection.is_active.is_(True), collection_drops_open()))
 
 
 def edition_open_filter():
@@ -314,7 +321,7 @@ async def focus_collections(db: AsyncSession, user_id: Optional[int] = None) -> 
     totals = {cid: n for cid, n in (await db.execute(
         select(CardCollection.id, func.count(Player.id))
         .join(Player, Player.collection_id == CardCollection.id)
-        .where(CardCollection.is_active.is_(True), CardCollection.scout_enabled.is_(True), reachable)
+        .where(CardCollection.is_active.is_(True), CardCollection.scout_enabled.is_(True), collection_drops_open(), reachable)
         .group_by(CardCollection.id)
     )).all() if cid not in excluded}
     if not totals:
@@ -356,7 +363,7 @@ async def _pick_focus_player(db: AsyncSession, rarity: Rarity, collection_id: in
         select(Player).join(CardCollection, Player.collection_id == CardCollection.id)
         .where(
             Player.collection_id == collection_id, Player.rarity == rarity, CardCollection.is_active.is_(True),
-            CardCollection.scout_enabled.is_(True), _focus_player_filter(),
+            CardCollection.scout_enabled.is_(True), collection_drops_open(), _focus_player_filter(),
         )
         .order_by(func.random()).limit(1)
     )).scalar_one_or_none()

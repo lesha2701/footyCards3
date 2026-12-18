@@ -10,6 +10,7 @@ from app.core.pagination import Page, PageParams
 from app.models.card import UserCard
 from app.models.card_collection import CardCollection, UserCollectionReward
 from app.models.coach import Coach
+from app.models.mixins import utcnow
 from app.models.muse import Muse, UserMuse
 from app.models.stadium import Stadium
 from app.models.user_coach_card import UserCoachCard
@@ -704,7 +705,8 @@ async def get_album_overview(db: AsyncSession, user_id: int, search: Optional[st
                 is_complete=owned >= total, reward_coins=collection.reward_coins,
                 reward_pack_name=await _pack_name(db, collection.reward_pack_id),
                 reward_claimed=await _reward_claimed(db, user_id, collection.id),
-                archived=not collection.is_active and collection.id in archived,
+                archived=(not collection.is_active and collection.id in archived) or drop_window(collection)[1],
+                available_until=drop_window(collection)[0],
                 first_collector=await first_collector(db, user_id, collection.id),
             )
         )
@@ -760,6 +762,7 @@ async def get_album_collection_detail(
         reward_coins = collection.reward_coins
         reward_pack_name = await _pack_name(db, collection.reward_pack_id)
         player_query = select(Player).where(Player.collection_id == collection_id, _in_album())
+    window_until, window_ended = drop_window(collection) if collection_id != OTHER_COLLECTION_ID else (None, False)
 
     owned, total = await _collection_progress(db, user_id, None if collection_id == OTHER_COLLECTION_ID else collection_id)
 
@@ -857,7 +860,20 @@ async def get_album_collection_detail(
         players=slots,
         finished_count=len(finished_players) if not search else 0,
         first_collector=await first_collector(db, user_id, collection_id),
+        available_until=window_until, archived=window_ended,
     )
+
+
+def drop_window(collection: Optional[CardCollection]) -> tuple[Optional["datetime"], bool]:
+    """(until, ended) of a limited-time collection (available_until): while
+    it runs the album shows «выпадает до …», after it — an archive."""
+    until = getattr(collection, "available_until", None)
+    if until is None:
+        return None, False
+    if until.tzinfo is None:
+        from datetime import timezone
+        until = until.replace(tzinfo=timezone.utc)
+    return (None, True) if until <= utcnow() else (until, False)
 
 
 # ---- The owner's «замок» and card filters ----

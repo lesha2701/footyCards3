@@ -316,3 +316,39 @@ async def test_coming_soon_cards_keep_the_collection_open(client, db_session, bo
     detail = (await client.get(f"/api/v1/collection/album/{collection.id}", headers=headers)).json()
     slot = next(p for p in detail["players"] if p["player"]["id"] == soon.id)
     assert slot["owned"] is False and slot["player"]["coming_soon"] is True
+
+
+async def test_limited_collection_drops_until_its_end_then_is_an_archive(client, db_session, bot_token):
+    """A limited-time collection (CardCollection.available_until) drops from
+    packs and shows «выпадает до …» while it runs; after the end its cards
+    drop no more and the album keeps it as an archive."""
+    from datetime import timedelta
+
+    from app.models.mixins import utcnow
+
+    collection = CardCollection(name="Comics Set", is_active=True, available_until=utcnow() + timedelta(days=3))
+    db_session.add(collection)
+    await db_session.flush()
+    limited = await create_player(db_session, rarity=Rarity.epic, collection_id=collection.id)
+    pack = await create_pack(db_session, "limited-pack", price=0, card_count=1, probabilities={Rarity.epic: 1.0})
+    await db_session.commit()
+
+    user, headers = await _register(client, db_session, 880091, bot_token)
+    resp = await client.post(f"/api/v1/packs/{pack.id}/open", headers=headers, json={})
+    assert resp.status_code == 200
+    assert resp.json()["cards"][0]["card"]["player"]["id"] == limited.id
+    entry = next(c for c in (await client.get("/api/v1/collection/album", headers=headers)).json()["collections"]
+                 if c["id"] == collection.id)
+    assert entry["available_until"] and entry["archived"] is False
+
+    collection.available_until = utcnow() - timedelta(minutes=1)
+    other = await create_player(db_session, rarity=Rarity.epic)
+    await db_session.commit()
+    resp = await client.post(f"/api/v1/packs/{pack.id}/open", headers=headers, json={})
+    assert resp.status_code == 200
+    assert resp.json()["cards"][0]["card"]["player"]["id"] == other.id
+    entry = next(c for c in (await client.get("/api/v1/collection/album", headers=headers)).json()["collections"]
+                 if c["id"] == collection.id)
+    assert entry["available_until"] is None and entry["archived"] is True
+    detail = (await client.get(f"/api/v1/collection/album/{collection.id}", headers=headers)).json()
+    assert detail["archived"] is True

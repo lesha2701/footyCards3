@@ -134,6 +134,11 @@ function availableFromLabel(iso: string): string {
   return new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Moscow" });
 }
 
+/** Last day a limited collection drops (its end is the next midnight, Moscow). */
+function availableUntilLabel(iso: string): string {
+  return availableFromLabel(new Date(new Date(iso).getTime() - 1000).toISOString());
+}
+
 /** «Первым собрал коллекцию» medal (backend/static/badges). */
 const FIRST_COLLECTOR_ICON = "badges/first_collector.webp";
 
@@ -188,6 +193,8 @@ function CollectionSpread({ collection, page, onClick }: { collection: AlbumColl
           <p className="mt-1 text-micro font-bold text-amber-300">🔒 Доступна с {availableFromLabel(collection.available_from)}</p>
         ) : collection.archived ? (
           <p className="mt-1 text-micro font-bold text-amber-200/90" data-testid="album-archived">🏛 Архив события · больше не выпадает</p>
+        ) : collection.available_until ? (
+          <p className="mt-1 text-micro font-bold text-amber-300" data-testid="album-limited">⏳ Лимитная · выпадает до {availableUntilLabel(collection.available_until)}</p>
         ) : collection.is_complete ? (
           <p className="mt-1 text-micro font-bold uppercase tracking-wide text-accent-lime">Собрана</p>
         ) : collection.reward_coins > 0 ? (

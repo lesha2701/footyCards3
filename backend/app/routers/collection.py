@@ -125,7 +125,7 @@ async def get_album_collection_detail_route(
     out = await get_album_collection_detail(db, user.id, collection_id, search, archived)
     if collection_id in upcoming:
         out.available_from = upcoming[collection_id]
-    out.archived = collection_id in archived
+    out.archived = out.archived or collection_id in archived
     return out
 
 

@@ -257,6 +257,8 @@ class AlbumCollectionSummaryOut(BaseModel):
     available_from: Optional[datetime] = None
     # An ended event's collection kept in the album: shown, its cards drop no more.
     archived: bool = False
+    # A limited-time collection still dropping: its cards drop until then.
+    available_until: Optional[datetime] = None
     first_collector: Optional[AlbumFirstCollectorOut] = None
 
 
@@ -287,6 +289,7 @@ class AlbumCollectionDetailOut(BaseModel):
     players: List[AlbumPlayerOut]
     available_from: Optional[datetime] = None
     archived: bool = False
+    available_until: Optional[datetime] = None
     # Footballers of the page held in a «редкая версия»; all of them = «Золотая страница».
     finished_count: int = 0
     # Coaches and stadiums of the collection (they count toward it too).

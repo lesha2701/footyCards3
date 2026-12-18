@@ -2376,6 +2376,8 @@ export interface AlbumCollectionSummary {
   available_from?: string | null;
   /** An ended event's collection kept on show: its cards drop no more. */
   archived?: boolean;
+  /** A limited-time collection: its cards drop only until this moment. */
+  available_until?: string | null;
   first_collector?: AlbumFirstCollector | null;
 }
 
@@ -2405,6 +2407,7 @@ export interface AlbumCollectionDetail {
   reward_claimed: boolean;
   available_from?: string | null;
   archived?: boolean;
+  available_until?: string | null;
   players: AlbumPlayer[];
   /** Footballers of the page held in a «редкая версия»; all = «Золотая страница». */
   finished_count?: number;
